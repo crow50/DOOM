@@ -4,9 +4,6 @@
 # ---------------------------------------------------------------------------
 FROM python:3.14.7-alpine3.23@sha256:218761489de417a6eb0808e264cbdd7043ec6659fe5a61898815e9848536541d AS builder
 
-ARG ZLIB_COMMIT=df84af25dc1942490e1d1c899a07619152a46148
-ARG ZLIB_SOURCE_SHA256=03a76732cfaa124c58b67600699d935d081604385c03aa282f81a101b7536161
-
 ENV PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
@@ -14,31 +11,7 @@ WORKDIR /build
 
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 
-RUN apk add --no-cache \
-    build-base=0.5-r3 \
-    ca-certificates=20261020-r0 \
-    curl=8.23.0-r0
-
-# Alpine 3.23 currently ships zlib 1.3.2-r0, which contains the
-# CVE-2026-85091 non-blocking gzwrite overflow. Build the upstream fix at an
-# immutable commit and verify the downloaded source before compiling it.
-# The exact runtime image is then checked below to ensure Python loads this
-# patched shared library instead of the APK's original copy.
-RUN curl --fail --location --silent --show-error \
-      "https://github.com/madler/zlib/archive/${ZLIB_COMMIT}.tar.gz" \
-      --output /tmp/zlib.tar.gz \
- && echo "${ZLIB_SOURCE_SHA256}  /tmp/zlib.tar.gz" | sha256sum -c - \
- && mkdir -p /build/zlib \
- && tar -xzf /tmp/zlib.tar.gz --strip-components=1 -C /build/zlib
-
-WORKDIR /build/zlib
-RUN ./configure --prefix=/opt/zlib --shared \
- && make -j"$(nproc)" \
- && make test \
- && make install
-
-WORKDIR /build
-RUN rm -f /tmp/zlib.tar.gz && rm -rf /build/zlib
+RUN apk add --no-cache build-base=0.5-r3
 
 COPY requirements.txt requirements-dev.txt ./
 RUN python -m venv --upgrade-deps /opt/venv \
@@ -64,29 +37,20 @@ FROM python:3.14.7-alpine3.23@sha256:218761489de417a6eb0808e264cbdd7043ec6659fe5
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PATH="/opt/venv/bin:$PATH" \
-    LD_LIBRARY_PATH="/usr/local/lib"
+    PATH="/opt/venv/bin:$PATH"
 
 # The file package provides libmagic, which identifies uploads by their content
 # rather than their filename (T-12).
 # Upgrade the pinned Alpine branch before installing libmagic. Renovate keeps
 # the language and distro tag current while the package manager takes security
-# updates from that same stable branch.
+# updates from that same stable branch. That includes zlib: Alpine's own
+# package carries the CVE-2026-85091 fix, so no patched copy is built here.
 RUN apk upgrade --no-cache \
  && apk add --no-cache file=5.46-r2 \
  && addgroup -S -g 10001 doom \
  && adduser -S -u 10001 -G doom -H -D -s /sbin/nologin doom
 
 COPY --from=builder /opt/venv /opt/venv
-COPY --from=builder /opt/zlib/lib/libz.so.1.3.2.1-motley /usr/local/lib/libz.so.1.3.2.1-motley
-
-# Override the unpatched APK library for every process in this image. Verify
-# the dynamic loader maps the upstream-built shared object into Python before
-# this image can be scanned or shipped. The package inventory remains intact;
-# the narrow VEX statement used by both image gates is generated from this
-# build's SBOM and only covers its exact zlib package PURL.
-RUN ln -s libz.so.1.3.2.1-motley /usr/local/lib/libz.so.1 \
- && python -c 'import zlib; maps = open("/proc/self/maps", encoding="utf-8").read(); assert "/usr/local/lib/libz.so.1.3.2.1-motley" in maps, maps; assert zlib.ZLIB_RUNTIME_VERSION == "1.3.2.1-motley", zlib.ZLIB_RUNTIME_VERSION; print("patched zlib loaded:", zlib.ZLIB_RUNTIME_VERSION)'
 
 # pip is a build-time tool; nothing in the runtime image ever installs anything.
 # Removing it removes its *vendored* dependency tree with it, which is where every
