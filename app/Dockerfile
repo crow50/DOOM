@@ -16,8 +16,8 @@ SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 
 RUN apk add --no-cache \
     build-base=0.5-r3 \
-    ca-certificates=20260909-r0 \
-    curl=8.22.0-r0
+    ca-certificates=20261020-r0 \
+    curl=8.23.0-r0
 
 # Alpine 3.23 currently ships zlib 1.3.2-r0, which contains the
 # CVE-2026-85091 non-blocking gzwrite overflow. Build the upstream fix at an
