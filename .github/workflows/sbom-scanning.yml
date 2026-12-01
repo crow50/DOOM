@@ -211,7 +211,7 @@ jobs:
           CLAMAV_SARIF: ${{ steps.grype_clamav.outputs.sarif }}
         run: |
           python3 - <<'PY'
-          import json, os
+          import json, os, re
 
           for label, var in (("app", "APP_SARIF"), ("clamav", "CLAMAV_SARIF")):
               path = os.environ.get(var, "")
@@ -227,11 +227,15 @@ jobs:
                   for result in run.get("results", []):
                       rule = rules.get(result.get("ruleId"), {})
                       score = float(rule.get("properties", {}).get("security-severity", 0) or 0)
-                      rows.append((score, result.get("ruleId", "?"), result.get("message", {}).get("text", "")))
+                      # grype writes "Fix Version: <v>" into each rule's help
+                      # text, empty when no fixed release exists yet.
+                      match = re.search(r"Fix Version:[ \t]*(\S*)", rule.get("help", {}).get("text", ""))
+                      fix = (match.group(1) if match else "") or "none"
+                      rows.append((score, result.get("ruleId", "?"), fix, result.get("message", {}).get("text", "")))
               if not rows:
                   print("  no matches")
-              for score, rule_id, text in sorted(rows, reverse=True):
-                  print(f"  {score:4.1f}  {rule_id}  {' '.join(text.split())}")
+              for score, rule_id, fix, text in sorted(rows, reverse=True):
+                  print(f"  {score:4.1f}  {rule_id}  fix: {fix}  {' '.join(text.split())}")
           PY
 
       - name: Upload app grype scan results to GitHub Security tab
