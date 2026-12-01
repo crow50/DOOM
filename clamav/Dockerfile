@@ -8,7 +8,7 @@
 # ---------------------------------------------------------------------------
 FROM alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
 
-RUN apk add --no-cache clamav=1.4.6-r0 clamav-daemon=1.4.6-r0 \
+RUN apk add --no-cache clamav=1.4.7-r0 clamav-daemon=1.4.7-r0 \
  && mkdir -p /run/clamav \
  && chown clamav:clamav /run/clamav /var/lib/clamav
 
