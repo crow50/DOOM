@@ -56,11 +56,15 @@ logger = logging.getLogger(__name__)
 _CHAIN_LOCK_KEY = 0x0D00_4D17
 
 
-def _chain_head():
+class AuditFailed(Exception):
+    """An audit row could not be written and the caller asked to be told (``strict``)."""
+
+
+def _chain_head(session=None):
     """Current tail of the chain, or None when the log is empty."""
     from ..models import AuditLog
 
-    return db.session.execute(
+    return (session or db.session).execute(
         select(AuditLog).order_by(AuditLog.seq.desc()).limit(1)
     ).scalar_one_or_none()
 
@@ -73,14 +77,27 @@ def record_audit(
     detail: str | None = None,
     actor_id=None,
     commit: bool = False,
+    session=None,
+    strict: bool = False,
 ) -> None:
     """Append an audit row, linked to the one before it.
 
-    Never raises.  An audit failure must not be able to break the request it is
-    describing — a logging bug that turns a successful login into a 500 would
-    be a self-inflicted denial of service.
+    Never raises unless asked to (``strict``, below).  An audit failure must not
+    be able to break the request it is describing — a logging bug that turns a
+    successful login into a 500 would be a self-inflicted denial of service.
+
+    ``session`` writes through a session other than the request's, so a row can
+    be committed without committing whatever the request has pending - the
+    denial rows in ``doom.movements`` need exactly that.
+
+    ``strict`` is for a change that must not exist without its audit row
+    (D-45): the failure is raised as :class:`AuditFailed` and the caller's
+    session is left alone, so the caller - not this function - decides to roll
+    back, and no success is reported over a lost row.
     """
     from ..models import GENESIS_HASH, AuditLog, utcnow
+
+    sess = session or db.session
 
     try:
         actor_username = None
@@ -89,19 +106,19 @@ def record_audit(
                 actor_id = current_user.id
                 actor_username = current_user.username
         elif actor_id is not None:
-            actor_username = _username_for(actor_id)
+            actor_username = _username_for(actor_id, sess)
 
         # Serialise appends. Two concurrent writers would otherwise read the
         # same head and produce two rows claiming the same predecessor, forking
         # the chain and making verification fail on honest data. The lock is
         # transaction-scoped, so it releases on commit or rollback either way.
-        db.session.execute(
+        sess.execute(
             text("SELECT pg_advisory_xact_lock(:key)").bindparams(
                 key=_CHAIN_LOCK_KEY
             )
         )
 
-        head = _chain_head()
+        head = _chain_head(sess)
         next_seq = (head.seq + 1) if head else 1
         prev_hash = head.row_hash if head else GENESIS_HASH
 
@@ -122,29 +139,31 @@ def record_audit(
         # Hashed before insert: the digest covers the values actually written.
         entry.row_hash = entry.compute_hash()
 
-        db.session.add(entry)
+        sess.add(entry)
 
         # Usually left to the caller's transaction so the audit row commits
         # atomically with the change it describes. Failed logins pass
         # commit=True because there is no other write to ride along with.
         if commit:
-            db.session.commit()
+            sess.commit()
 
-    except Exception:
+    except Exception as exc:
         logger.exception(
             "audit_write_failed", extra={"extra_fields": {"action": action}}
         )
+        if strict:
+            raise AuditFailed(f"audit row for {action} could not be written") from exc
         try:
-            db.session.rollback()
+            sess.rollback()
         except Exception:
             pass
 
 
-def _username_for(actor_id) -> str | None:
+def _username_for(actor_id, session=None) -> str | None:
     from ..models import User
 
     try:
-        user = db.session.get(User, actor_id)
+        user = (session or db.session).get(User, actor_id)
         return user.username if user else None
     except Exception:
         return None

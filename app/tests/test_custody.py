@@ -5,8 +5,9 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from conftest import login, sync
+from doom import movements
 from doom.extensions import db
-from doom.models import Checkout, Item, Location, utcnow
+from doom.models import Checkout, Item, Location, Movement, utcnow
 
 
 def _checkout(client, item, holder="Sam Baker", qty=1, **extra):
@@ -138,12 +139,19 @@ class TestReturn:
         _checkout(client, alice_item)
         record = db.session.query(Checkout).filter_by(item_id=alice_item.id).one()
 
-        alice_item.location_id = elsewhere.id
+        movements.relocate(alice.id, alice_item.id, elsewhere.id)  # moved while it was out
         db.session.commit()
 
         client.post(f"/items/{alice_item.id}/return/{record.id}", follow_redirects=True)
         sync()
         assert alice_item.location_id == alice_bin.id
+
+        last = db.session.query(Movement).filter_by(item_id=alice_item.id).order_by(
+            Movement.created_at.desc()
+        ).first()
+        assert (last.kind, last.from_location_id, last.to_location_id) == (
+            "returned", elsewhere.id, alice_bin.id
+        )
 
 
 class TestOverdue:

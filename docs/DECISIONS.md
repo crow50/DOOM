@@ -1833,7 +1833,12 @@ checked inside the module, and a miss raises one `MovementRefused` with the
 same answer as "not found" (D-06). The `access_denied` row that
 `get_owned_or_404` writes (ASVS 1.4.4) is kept, written through its own
 short-lived session so it persists without committing whatever the caller has
-pending.
+pending. One edge is accepted: if the caller already wrote an audit row in the
+same transaction it holds the chain's advisory lock, and the denial's own
+session would wait on a caller that is waiting on it. The wait is capped at
+1.5 s, after which the denial row is dropped with a log line and the refusal
+still happens. Every view calls the module before writing its own audit row, so
+this is a guard, not a path.
 
 **Rejected:**
 - *One `apply(actor, change)` entry point.* Fewer entry points, but the

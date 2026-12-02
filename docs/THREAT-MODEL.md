@@ -123,7 +123,7 @@ Each threat carries the control that answers it. `T-##` identifiers are cited by
 | T-12 | Malicious upload (polyglot, embedded script, web shell) | Magic-byte sniff, allowlist, full decode-and-re-encode. SVG and archives rejected outright |
 | T-13 | NFC tag rewritten by a passer-by | `makeReadOnly()` offered after writing; tags are treated as untrusted input regardless |
 | T-14 | Host header poisoning of generated label URLs | URLs built from a configured `PUBLIC_BASE_URL`, never `request.host_url` |
-| T-15 | Lost quantity update under concurrent scans | Atomic `UPDATE … SET quantity = quantity + :delta`; never read-modify-write |
+| T-15 | Lost quantity update under concurrent scans | Row lock, then atomic `UPDATE … SET quantity = quantity + :delta`; never read-modify-write (D-18, D-45) |
 | T-39 | Oversubscribed checkout - two people signing out the last unit at once | The invariant spans two tables, so arithmetic in SQL cannot carry it: the item row is taken with `SELECT … FOR UPDATE` before availability is computed |
 | T-40 | SSRF via the barcode lookup | Provider from a dict in code, never a request; no user-supplied URL; redirects refused; private, loopback and link-local ranges blocked (CWE-918) |
 | T-41 | Hostile or broken lookup upstream | Connect and read timeouts, streamed body capped at 256 KB, only expected keys read, our own length limits applied (CWE-400) |

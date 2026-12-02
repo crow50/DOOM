@@ -32,10 +32,12 @@ from sqlalchemy import or_, select
 from . import validation as v
 from .extensions import db
 from .models import AuditLog, Checkout, Item, Location, Movement
+from .movements import Kind
 
 #: Audit actions already represented by a movement or checkout row. Showing
 #: both would double every entry, so the richer row wins.
 _REDUNDANT_ACTIONS = {
+    "item_created",
     "item_quantity_adjusted",
     "item_moved",
     "item_checked_out",
@@ -43,7 +45,6 @@ _REDUNDANT_ACTIONS = {
 }
 
 _AUDIT_LABELS = {
-    "item_created": "Item created",
     "item_updated": "Details edited",
     "item_deleted": "Item deleted",
     "location_created": "Location created",
@@ -101,12 +102,41 @@ def _actor_label(actor, current_user_id) -> str:
     return actor.label
 
 
+#: What an item's own history says for each kind of Movement.
+_ITEM_SUMMARY = {
+    Kind.CAPTURED: "Captured",
+    Kind.CREATED: "Created",
+    Kind.FILED: "Filed",
+    Kind.MOVED: "Moved",
+    Kind.UNFILED: "Unfiled",
+    Kind.RETURNED: "Returned",
+    Kind.ADJUSTED: "Count adjusted",
+    Kind.CORRECTED: "Count corrected",
+}
+
+
 def _movement_summary(m: Movement) -> str:
-    if m.from_location_id and m.to_location_id and m.from_location_id != m.to_location_id:
-        return "Moved"
-    if m.delta_qty:
-        return "Quantity adjusted"
-    return "Movement recorded"
+    return _ITEM_SUMMARY[Kind(m.kind)]
+
+
+def _location_summary(m: Movement, location: Location) -> str:
+    """What happened to an item at ``location``, for that location's history."""
+    name = m.item.name if m.item else "an item"
+    kind = Kind(m.kind)
+
+    if kind in (Kind.ADJUSTED, Kind.CORRECTED):
+        return f"{name} - count {kind.value}"
+    if kind is Kind.CAPTURED:
+        return f"{name} captured here"
+    if kind is Kind.CREATED:
+        return f"{name} added here"
+    if kind is Kind.UNFILED:
+        return f"{name} unfiled"
+    if kind is Kind.RETURNED and m.to_location_id == location.id:
+        return f"{name} returned here"
+    if kind is Kind.FILED:
+        return f"{name} filed here"
+    return f"{name} moved in" if m.to_location_id == location.id else f"{name} moved out"
 
 
 def item_timeline(item: Item, current_user_id, limit: int | None = None) -> list[Event]:
@@ -182,13 +212,7 @@ def location_timeline(location: Location, current_user_id, limit: int | None = N
     ).scalars().all()
 
     for m in movements:
-        name = m.item.name if m.item else "an item"
-        if m.to_location_id == location.id and m.from_location_id != location.id:
-            summary = f"{name} moved in"
-        elif m.from_location_id == location.id and m.to_location_id != location.id:
-            summary = f"{name} moved out"
-        else:
-            summary = f"{name} - quantity adjusted"
+        summary = _location_summary(m, location)
         events.append(Event(
             at=m.created_at,
             kind="movement",

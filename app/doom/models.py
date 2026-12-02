@@ -574,6 +574,10 @@ class Movement(UUIDMixin, db.Model):
     delta_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     reason: Mapped[str | None] = mapped_column(String(v.MOVEMENT_REASON_MAX))
 
+    #: What kind of change this was.  Closed: the set is ``validation.MOVEMENT_KINDS``
+    #: and ``doom.movements.Kind`` is its enum.
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -587,6 +591,10 @@ class Movement(UUIDMixin, db.Model):
 
     __table_args__ = (
         Index("ix_movements_item_created", "item_id", "created_at"),
+        CheckConstraint(
+            "kind IN (" + ", ".join(f"'{k}'" for k in v.MOVEMENT_KINDS) + ")",
+            name="ck_movements_kind",
+        ),
     )
 
 

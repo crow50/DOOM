@@ -109,7 +109,7 @@ maintains, not a header copied in.
 |---|---|---|
 | T-18 IDOR | Ownership is a `WHERE` clause; `get_owned_or_404` | `security/authz.py` |
 | T-18 | Misses return **404, never 403** - 403 confirms existence | `security/authz.py` |
-| T-18 | Cross-account writes: both ends of a move are checked | `blueprints/items.py` |
+| T-18 | Cross-account writes: both ends of a move are checked | `movements.py` (`blueprints/items.py` resolves the item first) |
 | Enumeration | UUID primary keys; no sequential ids to walk | `models.py` |
 | T-26 Open redirect | `?next=` must be a single-slash relative path | `security/redirects.py` |
 | T-09 CSRF | `CSRFProtect` globally; no state change on GET; POST + token for every mutation | `extensions.py` |
@@ -248,7 +248,7 @@ client and an SSRF hole.
 | T-14 Host header poisoning | Label URLs from `PUBLIC_BASE_URL`, never `request.host_url` | `blueprints/labels.py` |
 | T-33 Limiter fails open | `swallow_errors=False` - a cache outage is a 503, not a silent bypass | `extensions.py` |
 | T-27 Secret leakage | `.gitignore` / `.dockerignore`; `make init` generates; placeholders fail loudly | `.env.example`, `config.py` |
-| T-15 Lost update | Atomic `UPDATE ... SET quantity = quantity + :delta` | `blueprints/items.py` |
+| T-15 Lost update | Every count change takes the item's row lock, then does `UPDATE ... SET quantity = quantity + :delta` (D-18, amended by D-45) | `movements.py` |
 
 **Verified** - `id` → `uid=10001(doom)`; writing to `/srv/doom` → *Read-only
 file system*; `docker compose ps` shows no published port for `db` or `cache`.
