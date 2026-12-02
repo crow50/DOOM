@@ -233,3 +233,31 @@ class TestRecentGroupInTheLocationPicker:
         client.post(f"/items/{alice_item.id}/adjust", data={"delta": "-1"})
 
         assert b"- all locations -" not in self.picker(client)
+
+
+class TestBackRedirectsStayOnOrigin:
+    """A failed Filing sends the user back where they came from - but only if that is this site (D-15)."""
+
+    def fail_to_file(self, client, item, referer):
+        return client.post(
+            f"/items/{item.id}/file",
+            data={"location_id": "not-one-of-my-locations"},   # fails the form's own choices
+            headers={"Referer": referer},
+        )
+
+    def test_a_foreign_referrer_is_not_followed(self, client, alice):
+        item = an_unfiled_item(alice)
+        login(client, "alice")
+
+        response = self.fail_to_file(client, item, "https://evil.example/phish")
+
+        assert response.status_code == 302
+        assert "evil.example" not in response.headers["Location"]
+
+    def test_our_own_referrer_is_followed_as_a_relative_path(self, client, alice):
+        item = an_unfiled_item(alice)
+        login(client, "alice")
+
+        response = self.fail_to_file(client, item, "https://test.invalid/items/?q=screws")
+
+        assert response.headers["Location"] == "/items/?q=screws"

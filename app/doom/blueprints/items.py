@@ -341,14 +341,14 @@ def file_item(item_id: str):
 
     if not form.validate_on_submit():
         flash("That location was not valid.", "error")
-        return redirect(request.referrer or url_for("items.index"))
+        return redirect(safe_referrer_path("items.index"))
 
     try:
         outcome = movements.relocate(current_user.id, item.id, form.location_id.data)
     except movements.MovementRefused as refused:
         db.session.rollback()
         flash(str(refused), "error")
-        return redirect(request.referrer or url_for("items.index"))
+        return redirect(safe_referrer_path("items.index"))
     db.session.commit()
 
     flash(f"Filed under {outcome.item.location.name}.", "success")
