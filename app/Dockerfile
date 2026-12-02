@@ -50,12 +50,21 @@ ENV PYTHONUNBUFFERED=1 \
 # library's sqlite3 module can load; this application talks to PostgreSQL and
 # imports sqlite3 nowhere (SQLAlchemy's sqlite dialect is never loaded), so
 # the library is code that is shipped, scanned and patched for nothing
-# (ASVS 14.2.2: unneeded features are removed). The checks that follow fail
-# the build if the removal took out anything Python needs, or did not take
-# effect.
+# (ASVS 14.2.2: unneeded features are removed).
+#
+# apk will not delete it directly: the base image's virtual package
+# .python-rundeps depends on it ("not removed due to: .python-rundeps"). So
+# every other installed package is first made an explicit entry in apk's
+# world, and only then are .python-rundeps and sqlite-libs deleted; with
+# nothing left depending on the virtual package, the delete cannot cascade into
+# libraries Python needs. The checks that follow fail the build if sqlite-libs
+# is still installed, if sqlite3 still imports, or if anything Python needs is
+# missing.
+SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 RUN apk upgrade --no-cache \
  && apk add --no-cache file=5.46-r2 \
- && apk del sqlite-libs \
+ && apk info | grep -v -x -e sqlite-libs -e '\.python-rundeps' | xargs apk add --no-cache \
+ && apk del --no-cache .python-rundeps sqlite-libs \
  && ! apk info -e sqlite-libs \
  && ! python -c "import sqlite3" 2>/dev/null \
  && python -c "import ssl, ctypes, zlib, bz2, lzma, pyexpat" \
