@@ -96,7 +96,7 @@ plaintext behind the network boundary (see [SECURITY.md](docs/SECURITY.md) §4).
 TLS is a functional requirement rather than polish: Web NFC only runs in a
 secure context, and a phone reaching this host by LAN IP is not one.
 
-**Stack:** Python 3.14, Flask, SQLAlchemy, PostgreSQL 18, Redis 8, Caddy 2,
+**Stack:** Python 3.15, Flask, SQLAlchemy, PostgreSQL 18, Redis 8, Caddy 2,
 Docker Compose. Exact pins live in `app/Dockerfile` and `docker-compose.yml`;
 `app/requirements.txt` is a hash-pinned `pip-compile` lockfile.
 
