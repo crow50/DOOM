@@ -254,10 +254,12 @@ class TestBackRedirectsStayOnOrigin:
         assert response.status_code == 302
         assert "evil.example" not in response.headers["Location"]
 
-    def test_our_own_referrer_is_followed_as_a_relative_path(self, client, alice):
+    def test_our_own_referrer_is_followed_as_a_relative_path(self, app, client, alice):
         item = an_unfiled_item(alice)
         login(client, "alice")
+        # "Ours" is whatever PUBLIC_BASE_URL says: it differs between a local run and CI.
+        origin = app.config["PUBLIC_BASE_URL"].rstrip("/")
 
-        response = self.fail_to_file(client, item, "https://test.invalid/items/?q=screws")
+        response = self.fail_to_file(client, item, f"{origin}/items/?q=screws")
 
         assert response.headers["Location"] == "/items/?q=screws"
