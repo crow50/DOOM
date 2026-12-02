@@ -45,8 +45,20 @@ ENV PYTHONUNBUFFERED=1 \
 # the language and distro tag current while the package manager takes security
 # updates from that same stable branch. That includes zlib: Alpine's own
 # package carries the CVE-2026-85091 fix, so no patched copy is built here.
+#
+# sqlite-libs is removed. The base image installs it only so the standard
+# library's sqlite3 module can load; this application talks to PostgreSQL and
+# imports sqlite3 nowhere (SQLAlchemy's sqlite dialect is never loaded), so
+# the library is code that is shipped, scanned and patched for nothing
+# (ASVS 14.2.2: unneeded features are removed). The checks that follow fail
+# the build if the removal took out anything Python needs, or did not take
+# effect.
 RUN apk upgrade --no-cache \
  && apk add --no-cache file=5.46-r2 \
+ && apk del sqlite-libs \
+ && ! apk info -e sqlite-libs \
+ && ! python -c "import sqlite3" 2>/dev/null \
+ && python -c "import ssl, ctypes, zlib, bz2, lzma, pyexpat" \
  && addgroup -S -g 10001 doom \
  && adduser -S -u 10001 -G doom -H -D -s /sbin/nologin doom
 
