@@ -121,34 +121,6 @@ jobs:
           path: candidate-image-inspect-clamav.json
           if-no-files-found: error
 
-      - name: Generate app-image SBOM for exact-PURL VEX
-        if: steps.changes.outputs.relevant == 'true'
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c  # v0.24.3
-        with:
-          image: doom-organizer-app:${{ github.sha }}
-          format: cyclonedx-json
-          output-file: sbom-app.cyclonedx.json
-          upload-artifact: false
-
-      # The package inventory remains at Alpine zlib 1.3.2-r0, but the app
-      # image ships the verified upstream-patched library. The generated
-      # statement is bound to the exact PURL from this image's SBOM and fails
-      # closed on any distro/version change. clamav gets a separate, static
-      # VEX below (clamav/clamav-vex.json) - it isn't pointed at this one,
-      # since it covers different findings for a different reason (D-43).
-      - name: Generate exact-PURL VEX for patched app-image zlib
-        if: steps.changes.outputs.relevant == 'true'
-        run: python3 tools/generate_runtime_vex.py sbom-app.cyclonedx.json --output runtime-zlib.vex.json
-
-      - name: Configure Trivy to consume the exact-PURL VEX
-        if: steps.changes.outputs.relevant == 'true'
-        run: |
-          cat > trivy-vex.yaml <<'EOF'
-          vulnerability:
-            vex:
-              - ./runtime-zlib.vex.json
-          EOF
-
         # clamav/clamav-vex.json is committed, not generated - both findings
         # it covers are source-verified dead ends (D-43), not a build-specific
         # patch, so there is nothing here to compute per run.
@@ -177,7 +149,6 @@ jobs:
           exit-code: '1'
           ignore-unfixed: 'false'
           severity: 'CRITICAL,HIGH'
-          trivy-config: trivy-vex.yaml
 
       - name: Run Trivy scan on clamav image
         if: steps.changes.outputs.relevant == 'true'
@@ -205,7 +176,6 @@ jobs:
           ignore-unfixed: 'false'
           exit-code: '0'
           skip-setup-trivy: 'true' # Reuse Trivy binary from the action's cache to speed up setup
-          trivy-config: trivy-vex.yaml
 
       - name: Run Trivy and generate SARIF report for clamav image
         if: steps.changes.outputs.relevant == 'true'

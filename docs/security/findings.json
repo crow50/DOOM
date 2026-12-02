@@ -356,7 +356,6 @@
     "evidence": [
       "app/Dockerfile",
       "docs/security/RELEASE-ASSESSMENT.md"
-    ],
-    "exception": "EXC-DEP-release-0.1.0"
+    ]
   }
 ]
