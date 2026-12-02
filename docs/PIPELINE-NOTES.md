@@ -26,8 +26,8 @@ So this is now a record of what runs, and a much shorter list of what does not.
 | **pip-audit** | Known CVEs in pinned dependencies | [`pip-audit.yml`](../.github/workflows/pip-audit.yml) | push and PR touching the lockfile; **gates** |
 | **semgrep** | `p/flask` + `p/owasp-top-ten` over our own code | [`semgrep.yml`](../.github/workflows/semgrep.yml) | every push and PR; **gates** (`--error`) |
 | **hadolint** | Dockerfile smells — root users, unpinned tags | [`hadolint-docker-linting.yml`](../.github/workflows/hadolint-docker-linting.yml) | push and PR touching `app/Dockerfile` |
-| **trivy** | Image and OS-package CVEs; fails on HIGH/CRITICAL, uploads SARIF | [`trivy-image-scanning.yaml`](../.github/workflows/trivy-image-scanning.yaml) | push, PR, and **weekly** |
-| **syft** + **grype** | Third-party library inventory (CycloneDX SBOM), then known CVEs against it | [`sbom-scanning.yml`](../.github/workflows/sbom-scanning.yml) | push and PR touching `app/**` etc., and **weekly**; **gates** on HIGH+, including unfixed, uploads the SBOM as a build artifact and SARIF to the Security tab |
+| **trivy** | Image and OS-package CVEs; fails on HIGH/CRITICAL, uploads SARIF | [`trivy-image-scanning.yaml`](../.github/workflows/trivy-image-scanning.yaml) | every push and PR (a "Check for relevant changes" step skips the build when the diff touches no image input), and **weekly**; **gates** on HIGH+, unfixed included |
+| **syft** + **grype** | Third-party library inventory (CycloneDX SBOM), then known CVEs against it | [`sbom-scanning.yml`](../.github/workflows/sbom-scanning.yml) | every push and PR (same relevance step as trivy), and **weekly**; **gates** on HIGH+, including unfixed, uploads the SBOM as a build artifact and SARIF to the Security tab |
 | **Renovate** | Dependency currency — pinning as a maintained position, not a snapshot | [`renovate.json`](../.github/renovate.json) | scheduled |
 | **Lockfile drift** | A hand-edited `requirements.txt` | [`diff-and-make-test.yml`](../.github/workflows/diff-and-make-test.yml) | every push and PR |
 | **Hash-pinned installs** | A substituted artifact, not merely a wrong version | `app/requirements.txt` — every pin carries `--hash=sha256:` | every build |
@@ -193,9 +193,10 @@ because its `severity:` input filters what is *found*, not just the exit code
 — the gate step only looks at HIGH/CRITICAL and a second, always-run step at
 every severity feeds the SARIF upload. `anchore/scan-action`'s `severity-cutoff`
 only decides `fail-build`; the SARIF it writes carries every severity grype
-found regardless. One `grype` step, gated on HIGH-and-above with unfixed
-findings ignored (parity with Trivy's `ignore-unfixed`, and for the same
-reason — see I-9 in the 2026-09-12 audit), covers both the gate and the report.
+found regardless. One `grype` step, gated on HIGH-and-above, covers both the gate
+and the report. It runs with `only-fixed: false`, and Trivy with
+`ignore-unfixed: 'false'`: an unavailable patch is still a risk and stays visible
+(`security/POLICIES.md` section 7).
 
 **The runtime image ships no tests either.** `make test` builds and runs the
 `test` stage of `app/Dockerfile` - the runtime image plus `tests/`, `pytest.ini`
@@ -213,17 +214,21 @@ of which this application imports. If you need to add a package, it goes in
 import check, so the build fails immediately if something still wanted
 `pkg_resources`. The **OS** packages are a separate surface — see the next note.
 
-**The runtime image runs `apt-get upgrade`.** hadolint DL3005 says not to, and
-the ignore is deliberate — see D-39. A pinned base tag freezes the OS packages at
-whatever shipped the day that tag was last rebuilt, and Debian keeps publishing
-security updates in between: a scan found twelve fixed CVEs (three CRITICAL) in
-`perl-base`, `libsqlite3-0`, `libpcre2-8-0` and `gzip` on a commit that touched
-only migrations and documentation. Pinning the fixed versions instead does not
-work, because Debian's archive holds only the current version of each package and
-an exact pin stops resolving the day it is superseded. So expect Trivy to go red
-occasionally with nothing in the diff to explain it; the usual cause is a CVE
-Debian has published but not yet fixed, and the usual fix is to wait or to remove
-the package.
+**The runtime image runs `apk upgrade`.** The base is `python:3.15.2-alpine3.23`
+(it was Debian `-slim`, where the same step was `apt-get upgrade` and hadolint's
+DL3005 was ignored on purpose; D-39 records that decision and its reasoning). A
+pinned base tag freezes the OS packages at whatever shipped the day that tag was
+last rebuilt, and the distribution keeps publishing security updates in
+between, so without an upgrade step the image is reproducibly vulnerable. The
+clamav image does the same. Expect a scan to go red occasionally with nothing in
+the diff to explain it; the usual cause is a CVE published but not yet fixed
+in Alpine, and the usual fix is to wait or to remove the package.
+
+**Exact `apk add` pins rot.** `build-base`, `file` and `clamav` carry exact
+revisions (`file=5.46-r2`). Alpine's index holds only the current revision of a
+package, so a pin stops resolving the day it is superseded; that has broken CI
+three times (`clamav`, `curl`, `ca-certificates`). The pins are not the source
+of reproducibility: the digest-pinned base and the per-build SBOM are.
 
 **Every action is pinned to a commit SHA.** `uses: actions/checkout@v6` trusts
 whatever `v6` points at *today*: a tag is a mutable pointer the publisher can
@@ -257,12 +262,14 @@ that the two do not update the same file twice, which means a skipped lockfile
 gets no Python updates at all. Regenerate a lockfile with exactly the command its
 header shows.
 
-**Base images are version-pinned but not digest-pinned.** `python:3.14.7-slim`,
-`postgres:18.6-alpine`, `redis:8.10.1-alpine` and `caddy:2.11.4-alpine` are
-reproducible to a tag, not to a digest, so a re-pushed tag would go unnoticed.
-This is the same hole the action pins above just closed, still open one layer
-down; Renovate keeps the versions current, and digest pinning is the next
-increment.
+**Base images: two are digest-pinned, three are not.** The app image
+(`python:3.15.2-alpine3.23@sha256:...`) and the clamav image
+(`alpine:3.24@sha256:...`) are pinned to a digest, so a re-pushed tag cannot change
+them unnoticed, and Renovate bumps the digest in its own pull request.
+`postgres:18.6-alpine`, `redis:8.10.1-alpine` and `caddy:2.11.9-alpine` are
+version-pinned only: reproducible to a tag, not to a digest. That is the same
+hole the action pins above closed, still open for those three; Renovate keeps
+their versions current.
 
 **The weekly scans exist because the repository is not the only thing that
 changes.** Trivy and the SBOM scan run on a cron as well as on push and pull
