@@ -385,6 +385,10 @@ take the count out of range matches no row and changes nothing - rather than
 writing an invalid value and relying on the CHECK constraint to raise an
 exception the user then has to see.
 
+*Amended by D-45:* the arithmetic stays in SQL, but every count change now
+takes the Item's row lock first, because the floor ("not below what is checked
+out") spans two tables.
+
 ---
 
 ## D-19 - Redis runs as an unprivileged user rather than dropping capabilities
@@ -637,6 +641,9 @@ because the caller has already resolved the object through
 referencing it is by definition about that object. Adding an
 `actor_user_id == current_user.id` filter would have looked more careful and
 would have hidden exactly the anonymous events that matter most.
+
+*Amended by D-45:* Movement summaries are read from a typed `kind`, not
+inferred from the two Locations.
 
 None of this reaches a shared page. The public serializer has no history in
 it at all (D-11) - visit timestamps describe when a place is occupied and
@@ -1770,3 +1777,78 @@ identity-checked the same two ways (revision label, `__version__` inside the
 image) and recorded in `release-candidate.json`. Every finding, exception and
 reassessment trigger above is unchanged; only the publishing tag is not the
 one first assumed.
+
+---
+
+## D-45 — One module changes an Item's place or count
+
+Six handlers in `blueprints/items.py` each open-coded the same sequence: set
+`location_id` or `quantity`, add a `Movement`, call `record_audit`, commit.
+Three paths that relocate an Item wrote no Movement at all (a return, a
+Location delete, `seed`), `edit` changed a count with a read-modify-write
+that D-18 says not to do, and nothing stopped `adjust` or `edit` from taking
+`quantity` below what D-29's open Checkouts had signed out. A Movement's
+`reason` was a free string that the timeline could not read, so a first
+Filing rendered as "Movement recorded".
+
+`doom/movements.py` is now the only code that changes where an Item is or how
+many there are, including its first appearance. Entry points are named verbs
+(`capture`, `relocate`, `adjust`, `set_count`, `unfile_all`) plus the read
+`recent_destinations`. Callers pass ids and an actor id, never `current_user`.
+
+**A typed `kind`, derived where it can be.** `movements.kind` is a closed set
+(captured, created, filed, moved, unfiled, returned, adjusted, corrected);
+`reason` stays as the free-text note. `relocate` derives filed, moved or
+unfiled from the two Locations, so a wrong kind is unrepresentable. Callers
+state intent only for what cannot be derived. A change of both Location and
+count is two Movements, because a Movement is one change of Location *or*
+count (`CONTEXT.md`). Put-away is not in the vocabulary until it exists.
+
+**Every count change takes the row lock — D-18 is amended.** D-18's
+`SET quantity = quantity + :delta` still does the arithmetic, but it no longer
+stands alone. The floor ("not below the open-Checkout sum") spans two tables,
+which is the shape D-29 says needs `SELECT ... FOR UPDATE`. An atomic `UPDATE`
+with the sum in a subquery was rejected: after waiting on the row lock it can
+evaluate the subquery against a snapshot that predates the Checkout that was
+just committed. One mechanism for every count change is simpler than two that
+have to agree.
+
+**An audit failure aborts the change.** `record_audit` used to catch every
+exception and roll back the caller's session, which discarded the Item and
+Movement rows and left the view flashing success. The module calls it in
+strict mode: the failure propagates, nothing is committed, the request fails.
+The paired Movement and audit row exist together or not at all, which is what
+D-33's "provable history" has to mean. Other callers keep today's behaviour
+until that is decided for them.
+
+**Deleting a Location leaves a trace.** The FKs make the subtree vanish and
+every Item in it an Unfiled Item. `unfile_all` runs first and writes one
+`unfiled` Movement per Item, with the deleted path in the note, because
+`from_location_id` is `ON DELETE SET NULL` and will not remember it. The caller
+supplies the affected ids (it already computes them); the module has no
+dependency on the Location tree.
+
+**The denial audit survives.** Ownership of the Item and the destination is
+checked inside the module, and a miss raises one `MovementRefused` with the
+same answer as "not found" (D-06). The `access_denied` row that
+`get_owned_or_404` writes (ASVS 1.4.4) is kept, written through its own
+short-lived session so it persists without committing whatever the caller has
+pending.
+
+**Rejected:**
+- *One `apply(actor, change)` entry point.* Fewer entry points, but the
+  interface moves into a wide record with a "leave the Location alone vs
+  unfile" sentinel and field combinations that are illegal at runtime.
+- *A `Ledger` object with a per-kind behaviour table and batch recording.*
+  Pays now for Put-away, which does not exist. Plain tables beside the enum
+  (which kinds put an Item into a Location, timeline labels, audit actions)
+  give the timeline, the audit trail and the Recent destinations one
+  vocabulary. Batching waits for the first multi-Item caller.
+- *Backfilling `kind` on existing rows.* D-38 applies: the baseline is
+  regenerated and the development and demo database is recreated.
+
+**What the timeline reads.** D-28's merge of three ledgers is unchanged;
+`timeline.py` now takes its Movement summaries and Location "moved in / moved
+out / count adjusted" wording from `kind` instead of inferring them from the
+two Locations. Recent destinations count only Movements that put an Item into
+a Location, so adjusting a count no longer promotes a bin to "Recent".
