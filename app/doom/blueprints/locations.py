@@ -12,7 +12,7 @@ from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import func, select
 
-from .. import validation as v
+from .. import movements, validation as v
 from ..extensions import db, limiter
 from ..forms import ConfirmForm, DocLinkForm, LocationForm
 from ..models import Attachment, DocLink, Item, Location
@@ -343,6 +343,14 @@ def delete(location_id: str):
 
     parent_id = location.parent_id
     name = location.name
+
+    # The delete takes the whole subtree with it and would leave every Item in
+    # it unfiled with nothing recorded, so say so first.  The path goes in the
+    # note because the Movements' own Location ends are about to be nulled.
+    path = " / ".join(node.name for node in _ancestors(location))
+    movements.unfile_all(
+        current_user.id, _descendant_ids(location), note=f"location deleted: {path}"
+    )
 
     record_audit(
         action="location_deleted", object_type="location",

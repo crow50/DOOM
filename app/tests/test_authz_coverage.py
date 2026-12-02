@@ -29,6 +29,7 @@ from doom.models import Attachment, DocLink
 
 VETTED = "vetted"           # calls get_owned_or_404 / get_owned_for_update / owned_query
 DELEGATED = "delegated"     # calls a module-level query builder that does
+MOVEMENTS = "movements"     # hands ids to doom.movements, which owner-scopes both ends
 HAND_ROLLED = "hand-rolled"  # writes the ownership predicate inline
 NO_OBJECT = "no-object"     # reaches no user-owned row addressed by the request
 CAPABILITY = "capability"   # deliberately unauthenticated, guarded by a token
@@ -71,9 +72,9 @@ SCOPING: dict[str, str] = {
     "items.index": VETTED,
     "items.detail": VETTED,
     "items.barcode_lookup": VETTED,
-    "items.quick": VETTED,
+    "items.quick": MOVEMENTS,                   # the destination Location is checked there
     "items.file_item": VETTED,
-    "items.create": VETTED,
+    "items.create": MOVEMENTS,                  # the destination Location is checked there
     "items.edit": VETTED,
     "items.adjust": VETTED,
     "items.move": VETTED,                       # both ends checked
@@ -161,6 +162,22 @@ class TestEveryEndpointIsClassified:
         assert any(helper in source for helper in VETTED_HELPERS), (
             f"{endpoint} is classified {VETTED!r} but calls none of "
             f"{VETTED_HELPERS}"
+        )
+
+    @pytest.mark.parametrize(
+        "endpoint",
+        sorted(name for name, how in SCOPING.items() if how == MOVEMENTS),
+    )
+    def test_endpoints_that_hand_ids_to_movements_still_do(self, app, endpoint):
+        """Classified as scoped by ``doom.movements``, so the view must call it.
+
+        Whether the module scopes both ends is proved against the module itself
+        (``test_movements.TestOwnership``); this only keeps the classification
+        honest if someone writes the destination straight onto the row again.
+        """
+        source = inspect.getsource(app.view_functions[endpoint])
+        assert "movements.capture(" in source, (
+            f"{endpoint} is classified {MOVEMENTS!r} but does not call movements.capture"
         )
 
     def test_delegated_endpoints_reach_a_helper_in_their_module(self, app):

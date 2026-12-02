@@ -11,9 +11,9 @@ from flask import (
     request, url_for,
 )
 from flask_login import current_user, login_required
-from sqlalchemy import func, select, text, update
+from sqlalchemy import func, select, text
 
-from .. import validation as v
+from .. import movements, validation as v
 from ..extensions import db, limiter
 from ..forms import (
     CheckoutForm,
@@ -26,7 +26,7 @@ from ..forms import (
     ReturnForm,
     SearchForm,
 )
-from ..models import Attachment, Checkout, DocLink, Item, Location, Movement, utcnow
+from ..models import Attachment, Checkout, DocLink, Item, Location, utcnow
 from ..security.audit import record_audit
 from ..security.authz import (
     get_owned_for_update,
@@ -83,27 +83,15 @@ def _location_choices(include_unassigned: bool = True) -> list[tuple[str, str]]:
     #
     # The fix for "filing is hard" is fewer decisions, not encouragement: most
     # filing goes somewhere used minutes ago, and that should be one click
-    # rather than a scroll through a tree. Read from the movement ledger that
-    # already exists.
-    recent_ids = db.session.execute(
-        select(Movement.to_location_id)
-        .join(Item, Item.id == Movement.item_id)
-        .where(
-            Item.owner_id == current_user.id,
-            Movement.to_location_id.is_not(None),
+    # rather than a scroll through a tree. Read from the movement ledger, which
+    # knows what counts as putting an Item somewhere (D-45).
+    recent = [
+        by_id[location_id]
+        for location_id in movements.recent_destinations(
+            current_user.id, v.RECENT_LOCATION_COUNT
         )
-        .order_by(Movement.created_at.desc())
-        .limit(60)
-    ).scalars().all()
-
-    seen, recent = set(), []
-    for location_id in recent_ids:
-        if location_id in seen or location_id not in by_id:
-            continue
-        seen.add(location_id)
-        recent.append(by_id[location_id])
-        if len(recent) >= v.RECENT_LOCATION_COUNT:
-            break
+        if location_id in by_id
+    ]
 
     if recent:
         choices.extend(option(r) for r in recent)
@@ -291,19 +279,16 @@ def quick():
             flash("Add a photo or a name - either is enough.", "error")
             return render_template("items/quick.html", form=form)
 
-        location = None
-        if form.location_id.data:
-            location = get_owned_or_404(Location, form.location_id.data)
-
-        item = Item(
-            owner_id=current_user.id,
-            location_id=location.id if location else None,
-            name=name or None,
-            barcode=form.barcode.data or None,
-            quantity=1,
-        )
-        db.session.add(item)
-        db.session.flush()
+        try:
+            item = movements.capture(
+                current_user.id, name=name or None,
+                location_id=form.location_id.data or None,
+                barcode=form.barcode.data or None,
+            ).item
+        except movements.MovementRefused as refused:
+            db.session.rollback()
+            flash(str(refused), "error")
+            return render_template("items/quick.html", form=form)
 
         stored = 0
         upload_dir = current_app.config["UPLOAD_DIR"]
@@ -337,12 +322,6 @@ def quick():
             db.session.rollback()
             return render_template("items/quick.html", form=form)
 
-        db.session.add(Movement(
-            item_id=item.id, actor_id=current_user.id,
-            to_location_id=item.location_id, delta_qty=1, reason="captured",
-        ))
-        record_audit(action="item_created", object_type="item",
-                     object_id=str(item.id), detail="quick capture")
         db.session.commit()
 
         flash(f"Captured {item.display_name}.", "success")
@@ -362,22 +341,17 @@ def file_item(item_id: str):
 
     if not form.validate_on_submit():
         flash("That location was not valid.", "error")
-        return redirect(request.referrer or url_for("items.index"))
+        return redirect(safe_referrer_path("items.index"))
 
-    destination = get_owned_or_404(Location, form.location_id.data)
-    previous = item.location_id
-    item.location_id = destination.id
-
-    db.session.add(Movement(
-        item_id=item.id, actor_id=current_user.id,
-        from_location_id=previous, to_location_id=destination.id,
-        reason="filed",
-    ))
-    record_audit(action="item_moved", object_type="item",
-                 object_id=str(item.id), detail=f"filed to {destination.name}")
+    try:
+        outcome = movements.relocate(current_user.id, item.id, form.location_id.data)
+    except movements.MovementRefused as refused:
+        db.session.rollback()
+        flash(str(refused), "error")
+        return redirect(safe_referrer_path("items.index"))
     db.session.commit()
 
-    flash(f"Filed under {destination.name}.", "success")
+    flash(f"Filed under {outcome.item.location.name}.", "success")
     return redirect(safe_referrer_path("items.index"))
 
 
@@ -392,31 +366,20 @@ def create():
         form.location_id.data = request.args.get("location")
 
     if form.validate_on_submit():
-        location = None
-        if form.location_id.data:
-            location = get_owned_or_404(Location, form.location_id.data)
-
-        item = Item(
-            owner_id=current_user.id,
-            location_id=location.id if location else None,
-            name=(form.name.data or "").strip() or None,
-            barcode=form.barcode.data or None,
-            description=(form.description.data or "").strip() or None,
-            quantity=form.quantity.data,
-        )
-        db.session.add(item)
-        db.session.flush()  # assign the PK so the movement can reference it
-
-        db.session.add(
-            Movement(
-                item_id=item.id,
-                actor_id=current_user.id,
-                to_location_id=item.location_id,
-                delta_qty=item.quantity,
-                reason="created",
-            )
-        )
-        record_audit(action="item_created", object_type="item", object_id=str(item.id))
+        try:
+            item = movements.capture(
+                current_user.id,
+                name=(form.name.data or "").strip() or None,
+                location_id=form.location_id.data or None,
+                quantity=form.quantity.data,
+                barcode=form.barcode.data or None,
+                description=(form.description.data or "").strip() or None,
+                kind=movements.Kind.CREATED,
+            ).item
+        except movements.MovementRefused as refused:
+            db.session.rollback()
+            flash(str(refused), "error")
+            return render_template("items/form.html", form=form, item=None)
         db.session.commit()
 
         flash(f"Added {item.display_name}.", "success")
@@ -437,41 +400,19 @@ def edit(item_id: str):
         form.location_id.data = str(item.location_id) if item.location_id else ""
 
     if form.validate_on_submit():
-        location = None
-        if form.location_id.data:
-            location = get_owned_or_404(Location, form.location_id.data)
-
-        previous_location = item.location_id
-        new_location = location.id if location else None
-
         item.name = (form.name.data or "").strip() or None
         item.barcode = form.barcode.data or None
         item.description = (form.description.data or "").strip() or None
-        item.location_id = new_location
 
-        # Quantity is edited here for correction, but every change is still
-        # written to the ledger so the history stays complete.
-        if form.quantity.data != item.quantity:
-            db.session.add(
-                Movement(
-                    item_id=item.id,
-                    actor_id=current_user.id,
-                    delta_qty=form.quantity.data - item.quantity,
-                    reason="corrected",
-                )
-            )
-            item.quantity = form.quantity.data
-
-        if previous_location != new_location:
-            db.session.add(
-                Movement(
-                    item_id=item.id,
-                    actor_id=current_user.id,
-                    from_location_id=previous_location,
-                    to_location_id=new_location,
-                    reason="edited",
-                )
-            )
+        # Where it is and how many are the module's business: each change is
+        # its own Movement, written with its audit row (D-45).
+        try:
+            movements.relocate(current_user.id, item.id, form.location_id.data or None)
+            movements.set_count(current_user.id, item.id, form.quantity.data)
+        except movements.MovementRefused as refused:
+            db.session.rollback()
+            flash(str(refused), "error")
+            return render_template("items/form.html", form=form, item=item)
 
         record_audit(action="item_updated", object_type="item", object_id=str(item.id))
         db.session.commit()
@@ -486,18 +427,11 @@ def edit(item_id: str):
 @login_required
 @limiter.limit(v.WRITE_RATE_LIMIT)
 def adjust(item_id: str):
-    """Apply a signed quantity change atomically.
+    """Apply a signed quantity change.
 
-    The update is computed by the database, not by Python:
-
-        UPDATE items SET quantity = quantity + :delta WHERE ...
-
-    Read-modify-write loses updates whenever two requests overlap, which is
-    the normal case here rather than an exotic one - two people with phones
-    are scanning the same bin (T-15). The WHERE clause also enforces the
-    bounds, so a decrement below zero or above the ceiling matches no row and
-    changes nothing, instead of writing an out-of-range value and relying on
-    the CHECK constraint to raise.
+    ``movements.adjust`` takes the Item's row lock and works the new count out
+    in SQL, so two people scanning the same bin cannot lose an update, and the
+    count cannot go below what is signed out (D-18, D-29, D-45).
     """
     item = get_owned_or_404(Item, item_id)
     form = QuantityAdjustForm()
@@ -506,47 +440,18 @@ def adjust(item_id: str):
         flash("That adjustment was not valid.", "error")
         return redirect(url_for("items.detail", item_id=item.id))
 
-    delta = form.delta.data
-
-    result = db.session.execute(
-        update(Item)
-        .where(
-            Item.id == item.id,
-            Item.owner_id == current_user.id,          # ownership, again, in SQL
-            Item.quantity + delta >= v.QUANTITY_MIN,
-            Item.quantity + delta <= v.QUANTITY_MAX,
+    try:
+        outcome = movements.adjust(
+            current_user.id, item.id, form.delta.data,
+            note=(form.reason.data or "").strip() or None,
         )
-        .values(quantity=Item.quantity + delta)
-        .returning(Item.quantity)
-    )
-    updated = result.scalar_one_or_none()
-
-    if updated is None:
+    except movements.MovementRefused as refused:
         db.session.rollback()
-        flash(
-            f"That change would put the count outside "
-            f"{v.QUANTITY_MIN}–{v.QUANTITY_MAX}.",
-            "error",
-        )
+        flash(str(refused), "error")
         return redirect(url_for("items.detail", item_id=item.id))
-
-    db.session.add(
-        Movement(
-            item_id=item.id,
-            actor_id=current_user.id,
-            from_location_id=item.location_id,
-            to_location_id=item.location_id,
-            delta_qty=delta,
-            reason=(form.reason.data or "").strip() or None,
-        )
-    )
-    record_audit(
-        action="item_quantity_adjusted", object_type="item",
-        object_id=str(item.id), detail=f"delta {delta:+d} -> {updated}",
-    )
     db.session.commit()
 
-    flash(f"Count is now {updated}.", "success")
+    flash(f"Count is now {outcome.item.quantity}.", "success")
     return redirect(url_for("items.detail", item_id=item.id))
 
 
@@ -569,26 +474,18 @@ def move(item_id: str):
         flash("That move was not valid.", "error")
         return redirect(url_for("items.detail", item_id=item.id))
 
-    destination = get_owned_or_404(Location, form.location_id.data)
-    previous = item.location_id
-    item.location_id = destination.id
-
-    db.session.add(
-        Movement(
-            item_id=item.id,
-            actor_id=current_user.id,
-            from_location_id=previous,
-            to_location_id=destination.id,
-            reason=(form.reason.data or "").strip() or None,
+    try:
+        outcome = movements.relocate(
+            current_user.id, item.id, form.location_id.data,
+            note=(form.reason.data or "").strip() or None,
         )
-    )
-    record_audit(
-        action="item_moved", object_type="item", object_id=str(item.id),
-        detail=f"to {destination.name}",
-    )
+    except movements.MovementRefused as refused:
+        db.session.rollback()
+        flash(str(refused), "error")
+        return redirect(url_for("items.detail", item_id=item.id))
     db.session.commit()
 
-    flash(f"Moved to {destination.name}.", "success")
+    flash(f"Moved to {outcome.item.location.name}.", "success")
     return redirect(url_for("items.detail", item_id=item.id))
 
 
@@ -701,7 +598,10 @@ def check_in(item_id: str, checkout_id: str):
             owned_query(Location).where(Location.id == record.from_location_id)
         ).scalar_one_or_none()
         if still_exists is not None:
-            item.location_id = record.from_location_id
+            movements.relocate(
+                current_user.id, item.id, record.from_location_id,
+                kind=movements.Kind.RETURNED,
+            )
 
     record_audit(
         action="item_returned", object_type="item", object_id=str(item.id),

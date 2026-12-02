@@ -101,6 +101,12 @@ URL_MAX = 2_000
 SEARCH_QUERY_MAX = 100
 MOVEMENT_REASON_MAX = 200
 
+#: What a Movement can be (D-45).  ``doom.movements.Kind`` is the same set as an
+#: enum, and a test keeps the two equal; the column's CHECK reads this tuple.
+MOVEMENT_KINDS = (
+    "captured", "created", "filed", "moved", "unfiled", "returned", "adjusted", "corrected",
+)
+
 # ---------------------------------------------------------------------------
 # Custody (checkout / return)
 # ---------------------------------------------------------------------------

@@ -53,6 +53,10 @@ _Avoid_: Pile (reserved for the real-world Doom pile), batch, lot
 Giving one or more Unfiled Items a Location. Always optional and always deferrable.
 _Avoid_: Sorting, organizing
 
+**Unfiling**:
+Removing an Item's Location so it becomes an Unfiled Item again, either deliberately or because its Location was deleted.
+_Avoid_: Orphaning, detaching
+
 **Put-away**:
 Filing by choosing the destination Location first, then Capturing or scanning Items into it. The main way Items get filed.
 _Avoid_: Drop, stocking
@@ -60,5 +64,5 @@ _Avoid_: Drop, stocking
 ### History
 
 **Movement**:
-One recorded change of an Item's Location or count. Filing and Put-away both produce Movements.
+One recorded change of an Item's Location or count. Filing, Put-away and Unfiling all produce Movements, as does a move between Locations or a change of count.
 _Avoid_: Transfer, transaction

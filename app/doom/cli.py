@@ -16,9 +16,9 @@ import click
 from flask import Flask
 from sqlalchemy import func, select
 
-from . import validation as v
+from . import movements, validation as v
 from .extensions import db
-from .models import Item, Location, User, UserSession, utcnow
+from .models import Location, User, UserSession, utcnow
 from .security.audit import record_audit
 from .security.passwords import (
     PasswordPolicyError,
@@ -326,14 +326,9 @@ def register_cli(app: Flask) -> None:
             db.session.flush()
 
             for item_name, description, qty in spec.get("items", []):
-                db.session.add(
-                    Item(
-                        owner_id=user.id,
-                        location_id=node.id,
-                        name=item_name,
-                        description=description,
-                        quantity=qty,
-                    )
+                movements.capture(
+                    user.id, name=item_name, location_id=node.id, quantity=qty,
+                    description=description, kind=movements.Kind.CREATED,
                 )
 
             for child_name, child_spec in spec.get("children", {}).items():
