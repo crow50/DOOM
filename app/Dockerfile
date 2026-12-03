@@ -11,7 +11,13 @@ WORKDIR /build
 
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 
-RUN apk add --no-cache build-base=0.5-r3
+# The exact revision is a Renovate-managed pin (renovate.json, custom manager
+# for the repology datasource): Alpine's index keeps only the current revision of
+# a package, so a stale pin stops resolving and the build fails. The alpine_3_23
+# in depName is the Alpine release of the base image above; change it with it.
+# renovate: datasource=repology depName=alpine_3_23/build-base versioning=apk
+ARG BUILD_BASE_VERSION=0.5-r3
+RUN apk add --no-cache build-base=${BUILD_BASE_VERSION}
 
 COPY requirements.txt requirements-dev.txt ./
 RUN python -m venv --upgrade-deps /opt/venv \
@@ -61,8 +67,11 @@ ENV PYTHONUNBUFFERED=1 \
 # is still installed, if sqlite3 still imports, or if anything Python needs is
 # missing.
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
+# Renovate-managed exact pin; see the note on BUILD_BASE_VERSION above.
+# renovate: datasource=repology depName=alpine_3_23/file versioning=apk
+ARG FILE_VERSION=5.46-r2
 RUN apk upgrade --no-cache \
- && apk add --no-cache file=5.46-r2 \
+ && apk add --no-cache file=${FILE_VERSION} \
  && apk info | grep -v -x -e sqlite-libs -e '\.python-rundeps' | xargs apk add --no-cache \
  && apk del --no-cache .python-rundeps sqlite-libs \
  && ! apk info -e sqlite-libs \
