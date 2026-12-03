@@ -17,7 +17,7 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 # package, so a stale pin stops resolving and the build fails. alpine_3_24 is
 # the Alpine release of the base image above; change it with it. clamav and
 # clamav-daemon are released together and share one version.
-# renovate: datasource=repology depName=alpine_3_24/clamav versioning=apk
+# renovate: datasource=repology depName=alpine_3_24/clamav versioning=loose
 ARG CLAMAV_VERSION=1.4.7-r0
 RUN apk upgrade --no-cache \
  && apk add --no-cache clamav=${CLAMAV_VERSION} clamav-daemon=${CLAMAV_VERSION} \

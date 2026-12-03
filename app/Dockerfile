@@ -15,7 +15,7 @@ SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 # for the repology datasource): Alpine's index keeps only the current revision of
 # a package, so a stale pin stops resolving and the build fails. The alpine_3_23
 # in depName is the Alpine release of the base image above; change it with it.
-# renovate: datasource=repology depName=alpine_3_23/build-base versioning=apk
+# renovate: datasource=repology depName=alpine_3_23/build-base versioning=loose
 ARG BUILD_BASE_VERSION=0.5-r3
 RUN apk add --no-cache build-base=${BUILD_BASE_VERSION}
 
@@ -68,7 +68,7 @@ ENV PYTHONUNBUFFERED=1 \
 # missing.
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 # Renovate-managed exact pin; see the note on BUILD_BASE_VERSION above.
-# renovate: datasource=repology depName=alpine_3_23/file versioning=apk
+# renovate: datasource=repology depName=alpine_3_23/file versioning=loose
 ARG FILE_VERSION=5.46-r2
 RUN apk upgrade --no-cache \
  && apk add --no-cache file=${FILE_VERSION} \
