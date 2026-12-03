@@ -266,7 +266,7 @@ header shows.
 (`python:3.15.2-alpine3.23@sha256:...`) and the clamav image
 (`alpine:3.24@sha256:...`) are pinned to a digest, so a re-pushed tag cannot change
 them unnoticed, and Renovate bumps the digest in its own pull request.
-`postgres:18.6-alpine`, `redis:8.10.1-alpine` and `caddy:2.11.9-alpine` are
+`postgres:18.6-alpine`, `redis:8.12.0-alpine` and `caddy:2.11.9-alpine` are
 version-pinned only: reproducible to a tag, not to a digest. That is the same
 hole the action pins above closed, still open for those three; Renovate keeps
 their versions current.

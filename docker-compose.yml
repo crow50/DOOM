@@ -278,7 +278,7 @@ services:
   # defence in depth costs one flag here.
   # ---------------------------------------------------------------------------
   cache:
-    image: redis:8.10.1-alpine
+    image: redis:8.12.0-alpine
     restart: unless-stopped
     # requirepass lives in a mounted config file, not on the command line.
     # A command-line password is visible to anything that can read `ps` inside
@@ -323,7 +323,11 @@ services:
       # on a command line the process table would show. --cacert, not
       # --insecure: the healthcheck verifies the same certificate chain a
       # real client would, rather than merely confirming the process answers.
-      test: ["CMD-SHELL", "redis-cli --tls --cacert /run/secrets/doom_internal_ca_cert -a \"$$(grep -m1 '^requirepass' /etc/redis/redis.conf | cut -d' ' -f2)\" ping | grep -q PONG"]
+      # -h cache: the certificate is issued for DNS:cache only (see `make init`),
+      # and a redis-cli that verifies the hostname rejects a connection made to
+      # 127.0.0.1 with "bad certificate". Dialling the name on the certificate
+      # keeps the check strict without widening the certificate.
+      test: ["CMD-SHELL", "redis-cli -h cache --tls --cacert /run/secrets/doom_internal_ca_cert -a \"$$(grep -m1 '^requirepass' /etc/redis/redis.conf | cut -d' ' -f2)\" ping | grep -q PONG"]
       interval: 5s
       timeout: 5s
       retries: 10
