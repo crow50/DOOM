@@ -28,11 +28,24 @@ So this is now a record of what runs, and a much shorter list of what does not.
 | **hadolint** | Dockerfile smells — root users, unpinned tags | [`hadolint-docker-linting.yml`](../.github/workflows/hadolint-docker-linting.yml) | push and PR touching `app/Dockerfile` |
 | **trivy** | Image and OS-package CVEs; fails on HIGH/CRITICAL, uploads SARIF | [`ci.yml`](../.github/workflows/ci.yml) (`trivy-scan`) | every push and PR (a "Check for relevant changes" step skips the build when the diff touches no image input), and **weekly**; **gates** on HIGH+, unfixed included |
 | **syft** + **grype** | Third-party library inventory (CycloneDX SBOM), then known CVEs against it | [`ci.yml`](../.github/workflows/ci.yml) (`sbom-scan`) | every push and PR (same relevance step as trivy), and **weekly**; **gates** on HIGH+, including unfixed, uploads the SBOM as a build artifact and SARIF to the Security tab |
-| **Renovate** | Dependency currency — pinning as a maintained position, not a snapshot | [`renovate.json`](../.github/renovate.json) | scheduled |
+| **Renovate** | Dependency currency — pinning as a maintained position, not a snapshot. One weekly non-major PR, one majors PR, a lock-file-maintenance PR, and a separate auto-merged PR for the exact `apk` pins (D-46) | [`renovate.json`](../.github/renovate.json) | weekly; `apk` pins at any time |
 | **Lockfile drift** | A hand-edited `requirements.txt` | [`ci.yml`](../.github/workflows/ci.yml) (`lint-and-compile`) | every push and PR |
 | **Hash-pinned installs** | A substituted artifact, not merely a wrong version | `app/requirements.txt` — every pin carries `--hash=sha256:` | every build |
 | **`make lint`** | `\|safe` / `Markup(` in templates, and the ASVS ledger against the code it cites | [`Makefile`](../Makefile), [`tools/security_assessment.py`](../tools/security_assessment.py) | every push and PR |
 | **`make test`** | Executable application regressions; operator and unassessed controls require separate evidence | `ci.yml` (`test`) | every push and PR |
+
+### How the workflows are laid out (D-46)
+
+`ci.yml` holds lint-and-compile, test, `build-images`, `sbom-scan` and
+`trivy-scan`, on pull requests, `main`, the weekly cron and manual runs.
+`build-images` builds the app and clamav images once; both scan jobs load that
+exact build (checked against its recorded image IDs) rather than building their
+own. The cheap scans (semgrep, gitleaks, bandit, hadolint, pip-audit) stay in
+their own files and run on every push as well, so a branch with no pull request
+is still scanned. `sbom-scan` is the required check and always reports: it passes
+when no image input changed, and fails, rather than skipping, when the build it
+needed did not succeed. `trivy-scan` is advisory. The CI tooling Python comes
+from `.python-version`.
 
 The strongest control in that list is the least obvious one: the lockfile check
 recompiles `app/requirements.in` and diffs the result against the committed
@@ -77,7 +90,7 @@ does not exist is indistinguishable, from the outside, from one that works.
 
 Two bits of hygiene that were applied to one workflow each and never to the rest:
 
-- **`timeout-minutes` on every job.** The default is six hours. `diff-and-make-test.yml`
+- **`timeout-minutes` on every job.** The default is six hours. `diff-and-make-test.yml` (now `ci.yml`)
   had been given a bound after a hung step burned an afternoon of runner time;
   the other seven workflows had not, and a hung `docker build` in the Trivy or
   SBOM job would have done exactly the same thing.
