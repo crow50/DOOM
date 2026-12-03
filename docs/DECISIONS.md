@@ -1857,3 +1857,81 @@ this is a guard, not a path.
 out / count adjusted" wording from `kind` instead of inferring them from the
 two Locations. Recent destinations count only Movements that put an Item into
 a Location, so adjusting a count no longer promotes a bin to "Recent".
+
+---
+
+## D-46 — One CI workflow, one image build, and a dependency flow that moves together
+
+`main` was red for about two weeks before #172, for three unrelated reasons (an
+exact `clamav=` pin, exact `curl=`/`ca-certificates=` pins, an expired ledger
+exception), and the pipeline around that had grown wasteful: every commit on a
+pull-request branch ran the image jobs twice (once for `push`, once for
+`pull_request`; the concurrency group is keyed on `github.ref`, which differs
+between the two events, so they never cancelled each other), the same two
+images were built three times per commit (`test`, `sbom-scan`, `trivy-scan`),
+and two dependency bots were opening overlapping pull requests. Priorities, in
+order: stop `main` going red from rot, stop duplicated work, then time to green.
+
+**One `ci.yml`.** `lint-and-compile`, `test`, `build-images`, `sbom-scan` and
+`trivy-scan` are one workflow, on `pull_request`, `main`, one weekly cron
+(Mondays 06:00 UTC, where the two scans had 06:00 and 06:30) and manual runs.
+It has to be one file: an artifact cannot be handed between workflow files.
+
+**The cheap scans stay in their own files.** Semgrep, gitleaks, bandit,
+hadolint and pip-audit keep their `push` triggers, so a branch with no pull
+request is still scanned (the reason `semgrep.yml` runs on every push). Folding
+them into `ci.yml` would have meant skipping the image jobs on branch pushes,
+and a skipped job leaves a second check run under the same name beside the real
+`pull_request` one. A required check must not have two outcomes to choose from.
+
+**Build once, scan the same bytes.** `build-images` builds the app and clamav
+images once, with no layer cache (a cached `apk upgrade` layer would hide the
+fresh OS patches the scan exists to find, the point of D-39), and uploads them
+as a one-day artifact with their image IDs. `sbom-scan` and `trivy-scan` download
+it with `gh run download` rather than `actions/download-artifact`, because every
+action here is pinned to a commit SHA and that one has no pin to copy; they
+load it and refuse to scan if a loaded image's ID differs from the recorded one.
+
+**`sbom-scan` stays the one required check, and still always reports.** When
+the diff touches no image input it passes saying so. When it does, `sbom-scan`
+fails unless `build-images` succeeded: a job whose `needs` failed would be
+skipped, and a skipped required check is not a failed one. `trivy-scan` stays
+advisory. The scan policy is untouched: both gates run without ignoring unfixed
+findings (`POLICIES.md` section 7), and the ruleset was not changed.
+
+**Exact `apk` pins stay, and Renovate owns them.** They are ARGs with a
+`# renovate:` comment, matched by a regex custom manager against the repology
+datasource (`versioning=loose`, which orders Alpine revisions correctly; Renovate
+has no `apk` scheme). They get one PR, opened at any time and without the
+release-age wait, because a stale pin breaks the build on any day, and Renovate
+merges it itself when every check is green. Native auto-merge is off on purpose:
+it waits only for the required checks, and `test` and `trivy-scan` are not
+required. Dropping the pins was rejected because it trades a loud failure for a
+quiet drift that the weekly scan would only report afterwards.
+
+**One weekly train, one majors PR, Renovate only.** Every non-major update
+(docker tags and digests, GitHub Actions) arrives in one weekly PR and every
+major in one more, so a red check on the majors PR points at the major. The
+Python lockfile keeps its own lock-file-maintenance PR (Renovate cannot group
+those), and the anchore pair keeps its own group so syft and grype still move
+together. Dependabot version updates are turned off in repository settings;
+its security alerts stay on.
+
+**CI follows the image's Python.** `.python-version` (3.15) drives the tooling
+Python, so there is one place to move. The lockfile drift filter now ignores
+indented comments (`^[[:space:]]*#`): `pip-compile` under 3.15 adds an indented
+`#   psycopg` annotation, which is what failed Renovate's #149.
+
+**The Redis health check dials `cache`.** The cache certificate is issued for
+`DNS:cache` only, and the health check ran `redis-cli` with no `-h`, so it
+connected to `127.0.0.1`. Redis 8.12.0 fails that with "bad certificate"; 8.10.1
+did not. The fix passes in CI. The cause (8.12's `redis-cli` verifying the
+hostname) is inferred, not read from the release notes.
+
+**What this does not do.** `test` still builds its own images through
+`make build`; sharing the build with it needs Makefile and compose changes. The
+`db` image (postgres plus `entrypoint.sh`) is built by neither scan. Adding
+`test` and `lint-and-compile` to the required checks is the maintainer's
+decision and should wait until the job names here have settled. Unproven until
+Renovate's first run: the repology lookup for Alpine package names, and how it
+treats GitHub's queued or neutral code-scanning checks when judging a PR green.

@@ -164,8 +164,8 @@ lives only in the database.
 **The scanner's own image is scanned too.** `clamav`'s image was outside
 CI's reach until a review found it - no workflow ever built it, so a change
 under `clamav/` triggered no vulnerability scan at all, on push, PR, or the
-weekly cron. `sbom-scanning.yml` and `trivy-image-scanning.yaml` now build
-and scan it alongside app's. Doing so found twelve HIGH findings against the
+weekly cron. `ci.yml` now builds it once (`build-images`) and scans it
+alongside app's, in both `sbom-scan` and `trivy-scan`. Doing so found twelve HIGH findings against the
 pinned ClamAV package (CVE-2026-20213 through -20217, -20243, -20244,
 -20339, and -20345 through -20348); bumping to Alpine 3.24's
 `clamav-daemon 1.4.6-r0` - cross-checked against ClamAV's own changelogs,

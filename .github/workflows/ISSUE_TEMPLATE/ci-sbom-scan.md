@@ -13,9 +13,11 @@ The weekly SBOM scan failed on `{{ env.GITHUB_REF_NAME }}`.
 
 This is a scheduled run, so **nothing in the repository changed to cause it**.
 A new CVE has been published against a third-party library already pinned in
-`app/requirements.txt`. The gate gates on fixed findings only (`only-fixed`), so
-a fix exists: bump the pin in `app/requirements.in`, then recompile the lockfile
-**from the repository root** so the drift check in `diff-and-make-test.yml`
+`app/requirements.txt`, or in an OS package in the image. The gate includes
+unfixed findings (`only-fixed: false`), so a fix may not exist yet: the job log
+lists each finding with its fix version, or `none`. Where one exists, bump the
+pin in `app/requirements.in`, then recompile the lockfile
+**from the repository root** so the drift check in `ci.yml` (`lint-and-compile`)
 agrees with it:
 
 ```

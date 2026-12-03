@@ -19,27 +19,46 @@
   "lockFileMaintenance": {
     "enabled": true
   },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Exact 'apk add' pins. Each pin is an ARG with a '# renovate:' comment above it; Alpine's index keeps only the current revision of a package, so a stale pin stops resolving and the build fails.",
+      "managerFilePatterns": [
+        "/^app/Dockerfile$/",
+        "/^clamav/Dockerfile$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+?) depName=(?<depName>[^\\s]+?)(?: versioning=(?<versioning>[a-z-]+?))?\\s+ARG [A-Z_]+=(?<currentValue>[^\\s]+)"
+      ]
+    }
+  ],
   "packageRules": [
     {
-      "description": "One PR for every non-major action bump; setup-python's python-version and trivy-action's version input are 'uses-with' and stay separate",
-      "matchManagers": ["github-actions"],
-      "matchDepTypes": ["action"],
-      "matchUpdateTypes": ["minor", "patch", "digest"],
-      "groupName": "github-actions (non-major)"
+      "description": "The weekly train: one PR for every non-major update (docker tags and digests, GitHub Actions). The Python lockfile moves in its own lock-file-maintenance PR, which Renovate cannot fold into a group.",
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "groupName": "weekly (non-major)"
     },
     {
-      "description": "The docker/* actions moved to their node24 majors together",
-      "matchManagers": ["github-actions"],
-      "matchDepTypes": ["action"],
-      "matchPackageNames": ["docker/**"],
+      "description": "Majors in one PR of their own, kept out of the weekly train so a red check points at the major.",
       "matchUpdateTypes": ["major"],
-      "groupName": "docker actions (major)"
+      "groupName": "majors"
     },
     {
       "description": "syft (sbom-action) writes the SBOM that grype (scan-action) reads; a newer syft can emit a CycloneDX version an older grype rejects, so they always move in one PR, majors included",
       "matchPackageNames": ["anchore/sbom-action", "anchore/scan-action"],
       "groupName": "anchore sbom + scan actions",
       "separateMajorMinor": false
+    },
+    {
+      "description": "apk pins in both Dockerfiles: one PR, opened as soon as Alpine publishes (a stale pin breaks the build on any day, not just Monday), without the release-age wait (the repology datasource carries no release timestamps), and merged by Renovate itself only when every check on the PR is green. Native auto-merge is off on purpose: it waits only for the required checks, and 'test' and 'trivy-scan' are not required.",
+      "matchDatasources": ["repology"],
+      "groupName": "apk pins",
+      "schedule": ["at any time"],
+      "minimumReleaseAge": null,
+      "automerge": true,
+      "automergeType": "pr",
+      "automergeStrategy": "squash",
+      "platformAutomerge": false
     }
   ]
 }
