@@ -26,13 +26,13 @@ So this is now a record of what runs, and a much shorter list of what does not.
 | **pip-audit** | Known CVEs in pinned dependencies | [`pip-audit.yml`](../.github/workflows/pip-audit.yml) | push and PR touching the lockfile; **gates** |
 | **semgrep** | `p/flask` + `p/owasp-top-ten` over our own code | [`semgrep.yml`](../.github/workflows/semgrep.yml) | every push and PR; **gates** (`--error`) |
 | **hadolint** | Dockerfile smells — root users, unpinned tags | [`hadolint-docker-linting.yml`](../.github/workflows/hadolint-docker-linting.yml) | push and PR touching `app/Dockerfile` |
-| **trivy** | Image and OS-package CVEs; fails on HIGH/CRITICAL, uploads SARIF | [`trivy-image-scanning.yaml`](../.github/workflows/trivy-image-scanning.yaml) | every push and PR (a "Check for relevant changes" step skips the build when the diff touches no image input), and **weekly**; **gates** on HIGH+, unfixed included |
-| **syft** + **grype** | Third-party library inventory (CycloneDX SBOM), then known CVEs against it | [`sbom-scanning.yml`](../.github/workflows/sbom-scanning.yml) | every push and PR (same relevance step as trivy), and **weekly**; **gates** on HIGH+, including unfixed, uploads the SBOM as a build artifact and SARIF to the Security tab |
+| **trivy** | Image and OS-package CVEs; fails on HIGH/CRITICAL, uploads SARIF | [`ci.yml`](../.github/workflows/ci.yml) (`trivy-scan`) | every push and PR (a "Check for relevant changes" step skips the build when the diff touches no image input), and **weekly**; **gates** on HIGH+, unfixed included |
+| **syft** + **grype** | Third-party library inventory (CycloneDX SBOM), then known CVEs against it | [`ci.yml`](../.github/workflows/ci.yml) (`sbom-scan`) | every push and PR (same relevance step as trivy), and **weekly**; **gates** on HIGH+, including unfixed, uploads the SBOM as a build artifact and SARIF to the Security tab |
 | **Renovate** | Dependency currency — pinning as a maintained position, not a snapshot | [`renovate.json`](../.github/renovate.json) | scheduled |
-| **Lockfile drift** | A hand-edited `requirements.txt` | [`diff-and-make-test.yml`](../.github/workflows/diff-and-make-test.yml) | every push and PR |
+| **Lockfile drift** | A hand-edited `requirements.txt` | [`ci.yml`](../.github/workflows/ci.yml) (`lint-and-compile`) | every push and PR |
 | **Hash-pinned installs** | A substituted artifact, not merely a wrong version | `app/requirements.txt` — every pin carries `--hash=sha256:` | every build |
 | **`make lint`** | `\|safe` / `Markup(` in templates, and the ASVS ledger against the code it cites | [`Makefile`](../Makefile), [`tools/security_assessment.py`](../tools/security_assessment.py) | every push and PR |
-| **`make test`** | Executable application regressions; operator and unassessed controls require separate evidence | `diff-and-make-test.yml` | every push and PR |
+| **`make test`** | Executable application regressions; operator and unassessed controls require separate evidence | `ci.yml` (`test`) | every push and PR |
 
 The strongest control in that list is the least obvious one: the lockfile check
 recompiles `app/requirements.in` and diffs the result against the committed

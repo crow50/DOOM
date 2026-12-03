@@ -1,0 +1,656 @@
+name: CI
+
+# One workflow for what used to be three: lint-and-compile and test (formerly
+# diff-and-make-test.yml), and sbom-scan and trivy-scan (formerly
+# sbom-scanning.yml and trivy-image-scanning.yaml). They are one file so the
+# images are built ONCE per run by build-images and handed to the scan jobs as
+# an artifact; an artifact cannot be shared between two workflow files.
+#
+# Triggers: pull_request, main, the weekly cron and manual runs. Not a push to
+# an arbitrary branch: that would run this file twice for every commit on a
+# branch with a pull request. The scans that must see every branch regardless of
+# whether it has a pull request (semgrep.yml, gitleaks-secret-scanning.yml,
+# bandit, hadolint, pip-audit) stay in their own files and keep their push
+# triggers. They are separate files on purpose: a job in this file that was
+# skipped on a branch push would leave a second, "skipped" check run under the
+# same name beside the real pull_request one, and a required check must never
+# have two outcomes to choose from.
+#
+# sbom-scan is a required check in the main branch ruleset, so it ALWAYS reports
+# a real status on every run of this file. When the diff touches no image input,
+# build-images is skipped and sbom-scan passes saying so (the same decision the
+# old per-workflow "Check for relevant changes" step made, now made once in the
+# `changes` job). When the diff does, sbom-scan FAILS unless build-images
+# succeeded: a job whose `needs` failed would otherwise be skipped, and a skipped
+# required check is not a failed one. Do not "simplify" the gate step away.
+#
+# There is deliberately no trigger-level 'paths:' filter: a required check that a
+# commit's trigger never fires for is permanently pending, which blocks the merge
+# (a docs-only merge commit on an up-to-date branch left a stuck PR here once).
+# The weekly run is the point of the schedule, not an extra: a CVE published
+# against a package already in an image turns the scans red with nothing in the
+# diff to explain it, and the tests and lockfile check catch an upstream that
+# moved (a base image, an apk revision) with nothing in the diff either.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 6 * * 1'  # Mondays 06:00 UTC
+  workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Nothing here needs more than a checkout by default; the jobs that upload SARIF
+# or open issues widen their own token.
+permissions:
+  contents: read
+
+jobs:
+  # Decide once whether the diff touches an image input. Schedule and
+  # workflow_dispatch always run in full. For a pull request or a push, diff the
+  # whole change (not per commit) against the base. A base the checkout cannot
+  # find (a force-push, a brand-new branch) counts as relevant: a diff we cannot
+  # compute is not evidence of nothing having changed.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      images: ${{ steps.diff.outputs.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check for relevant changes
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = "schedule" ] || [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "images=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$EVENT" = "pull_request" ]; then base="$PR_BASE"; else base="$PUSH_BEFORE"; fi
+          if [ -z "$base" ] || ! git cat-file -e "$base" 2>/dev/null; then
+            echo "images=true" >> "$GITHUB_OUTPUT"
+            echo "base commit unavailable to diff against; treating as relevant"
+            exit 0
+          fi
+          if git diff --name-only "$base" "$HEAD_SHA" \
+              | grep -qE '^(app/|caddy/|clamav/|db/|\.github/workflows/ci\.yml)'; then
+            echo "images=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "images=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  lint-and-compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with: { python-version-file: ".python-version" }
+      # Pinned: resolution and output formatting both vary between pip-tools
+      # releases, so an unpinned install makes this check fail on its own
+      # upgrade rather than on anything in the repository.
+      - run: pip install 'pip-tools==7.6.1'
+
+      # Seed the output file from the committed lockfile before recompiling.
+      # pip-compile honours the pins already in its output file unless --upgrade
+      # is passed, so this asks "does the lockfile still satisfy
+      # requirements.in?" - which is the repository's business. Compiling into an
+      # empty /tmp file instead asks "has anything on PyPI been released since?",
+      # which turns every upstream publish into a red build with no change here.
+      # That is exactly what happened: wrapt 2.4.1 shipped between two runs.
+      # Upgrades are Renovate's job; pip-audit and Trivy catch vulnerable pins.
+      - run: cp app/requirements.txt /tmp/requirements-hashed.txt
+      - run: pip-compile --generate-hashes app/requirements.in -o /tmp/requirements-hashed.txt
+      - run: diff -I '^[[:space:]]*#' /tmp/requirements-hashed.txt app/requirements.txt
+      # Same check for the test-only lockfile, which is constrained to the
+      # runtime one so the two cannot pin a shared package differently.
+      - run: cp app/requirements-dev.txt /tmp/requirements-dev-hashed.txt
+      - run: pip-compile --generate-hashes app/requirements-dev.in -o /tmp/requirements-dev-hashed.txt
+      - run: diff -I '^[[:space:]]*#' /tmp/requirements-dev-hashed.txt app/requirements-dev.txt
+      - run: python3 -m unittest discover -s tools/tests -v
+      - run: make lint
+
+  test:
+    runs-on: ubuntu-latest
+    # Without this a hung step burns the default six hours of runner time before
+    # anyone finds out. Nothing here legitimately takes more than a few minutes.
+    timeout-minutes: 20
+    env:
+      PUBLIC_BASE_URL: http://localhost
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: make build
+      - run: make init
+
+      # CI always starts from a clean checkout, so nothing here had ever run
+      # init against secrets/ that a prior run already wrote and chmod 444 -
+      # exactly what upgrading a real deployment to internal TLS requires, to
+      # get the new CA and certs. That second run crashed every redirect in
+      # the secret-writing block with "Permission denied".
+      - run: make init
+
+      # Anonymous Docker Hub pulls from GitHub-hosted runners are rate-limited
+      # and occasionally reset mid-handshake. That is exactly how this job last
+      # failed - "connection reset by peer" fetching the postgres manifest,
+      # before a single test ran - and it is not something a code change can
+      # prevent. Retrying only the pull leaves `make up` to fail on its own
+      # merits: a genuinely broken image still fails three times here and then
+      # fails the build.
+      - name: Pre-pull third-party images
+        run: |
+          for attempt in 1 2 3; do
+            if docker compose pull --quiet db cache caddy; then exit 0; fi
+            echo "pull attempt $attempt failed; retrying in $((attempt * 10))s"
+            sleep $((attempt * 10))
+          done
+          echo "could not pull third-party images after 3 attempts"
+          exit 1
+
+      - run: make up
+
+      # CI never ran the migration path before, so nothing exercised the real
+      # `doom` database at all - only the doom_test one the suite builds with
+      # db.create_all() as the admin role. That is why a bootstrap failure that
+      # left the application role and the citext extension uncreated went
+      # unnoticed: the initial migration declares a CITEXT column, so this step
+      # alone would have caught it.
+      - run: make upgrade
+
+      # `make seed` is the only step that writes rows through the ORM as the
+      # restricted role, and until now CI ran everything around it and never it:
+      # `make test` connects to doom_test as the ADMIN role and builds its schema
+      # with db.create_all(), so nothing exercised the migrated schema and the
+      # app role together. A grant that failed to apply, or a baseline that
+      # drifted from models.py, would have gone green through the whole pipeline
+      # and failed on the first row a user wrote.
+      - run: make seed
+
+      - name: Show container state and logs on failure
+        if: failure()
+        run: make logs-dump
+      - run: make test
+      # The published test count is only checkable where the container and the
+      # docs/ tree are both present, which is here and not in the lint job.
+
+      # Connects as the restricted role and proves the two-role split is real:
+      # it exists, it can read and write rows, and it can do neither DDL nor
+      # anything to audit_log. Nothing else in CI authenticates as that role.
+      - run: make verify-db-roles
+
+      # The other half of the 6.4.1 evidence: the values in secrets/ appear in
+      # no process environment and not in `docker inspect`. An earlier version
+      # of this check grepped for variable *names* and missed the passwords
+      # embedded in DATABASE_URL; this one greps for the values.
+      - run: make verify-secrets
+      - name: Show container state and logs on failure (final)
+        if: failure()
+        run: make logs-dump
+
+  # The one place the images are built. sbom-scan and trivy-scan load exactly
+  # these bytes, so both scanners see what was actually built, once, rather than
+  # each building its own copy. No layer cache is configured on purpose: a cached
+  # `apk upgrade` layer would hide the fresh OS patches the scan exists to find
+  # (D-39). A fresh runner builds from scratch.
+  build-images:
+    needs: changes
+    if: needs.changes.outputs.images == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+
+      - name: Build app image
+        run: docker build -f app/Dockerfile --target runtime -t doom-organizer-app:${{ github.sha }} ./app
+
+      - name: Build clamav image
+        run: docker build -f clamav/Dockerfile -t doom-organizer-clamav:${{ github.sha }} ./clamav
+
+      # Keep the exact candidate config digest and platform with the SBOM and
+      # scan results; a commit tag alone is not an artifact identity.
+      - name: Record candidate image identities
+        run: |
+          docker image inspect doom-organizer-app:${{ github.sha }} > candidate-image-inspect-app.json
+          docker image inspect doom-organizer-clamav:${{ github.sha }} > candidate-image-inspect-clamav.json
+          mkdir -p shared
+          {
+            echo "doom-organizer-app:${{ github.sha }} $(docker image inspect --format '{{.Id}}' doom-organizer-app:${{ github.sha }})"
+            echo "doom-organizer-clamav:${{ github.sha }} $(docker image inspect --format '{{.Id}}' doom-organizer-clamav:${{ github.sha }})"
+          } > shared/image-ids.txt
+          cat shared/image-ids.txt
+
+      - name: Upload candidate app image identity
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: doom-organizer-app-image-${{ github.sha }}
+          path: candidate-image-inspect-app.json
+          if-no-files-found: error
+
+      - name: Upload candidate clamav image identity
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: doom-organizer-clamav-image-${{ github.sha }}
+          path: candidate-image-inspect-clamav.json
+          if-no-files-found: error
+
+      # The images themselves, for the scan jobs. Short-lived: they exist only to
+      # be scanned by this run.
+      - name: Save the images for the scan jobs
+        run: |
+          docker save doom-organizer-app:${{ github.sha }} doom-organizer-clamav:${{ github.sha }} \
+            | gzip -1 > shared/images.tar.gz
+          ls -l shared
+
+      - name: Upload the images for the scan jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: shared-images-${{ github.sha }}
+          path: shared/
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  sbom-scan:
+    needs: [changes, build-images]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    # An SBOM and a scan per image; the default six-hour ceiling is not a timeout.
+    timeout-minutes: 20
+
+    # actions: read lets `gh run download` fetch the shared images.
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+      issues: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # See the header of this file. Fails, rather than skips, when the images
+      # were needed and not built, and when the relevance check itself did not
+      # run: a skipped required check would otherwise read as a pass.
+      - name: Decide whether this run scans
+        id: gate
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          IMAGES: ${{ needs.changes.outputs.images }}
+          BUILD: ${{ needs.build-images.result }}
+        run: |
+          if [ "$CHANGES" != "success" ]; then
+            echo "The relevance check did not complete ($CHANGES); not reporting a pass." >&2
+            exit 1
+          fi
+          if [ "$IMAGES" != "true" ]; then
+            echo "scan=false" >> "$GITHUB_OUTPUT"
+            echo "No app/caddy/clamav/db change in this run - nothing built or scanned."
+            exit 0
+          fi
+          if [ "$BUILD" != "success" ]; then
+            echo "The image build was needed and ended '$BUILD'; not reporting a pass." >&2
+            exit 1
+          fi
+          echo "scan=true" >> "$GITHUB_OUTPUT"
+
+      - name: Download the shared image build
+        if: steps.gate.outputs.scan == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name "shared-images-${{ github.sha }}" --dir "$RUNNER_TEMP/shared"
+          gunzip -c "$RUNNER_TEMP/shared/images.tar.gz" | docker load
+          # The loaded images must be the images build-images recorded.
+          while read -r tag id; do
+            actual="$(docker image inspect --format '{{.Id}}' "$tag")"
+            if [ "$actual" != "$id" ]; then
+              echo "$tag loaded as $actual, build-images recorded $id" >&2
+              exit 1
+            fi
+          done < "$RUNNER_TEMP/shared/image-ids.txt"
+
+        # ASVS 14.2.5: generate a CycloneDX inventory of every third-party
+        # library in each image, and keep it as a retrievable artifact.
+      - name: Generate SBOM for app image with syft
+        if: steps.gate.outputs.scan == 'true'
+        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c  # v0.24.3
+        with:
+          image: doom-organizer-app:${{ github.sha }}
+          format: cyclonedx-json
+          output-file: sbom-app.cyclonedx.json
+          artifact-name: doom-organizer-app-sbom.cyclonedx.json
+
+      - name: Generate SBOM for clamav image with syft
+        if: steps.gate.outputs.scan == 'true'
+        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c  # v0.24.3
+        with:
+          image: doom-organizer-clamav:${{ github.sha }}
+          format: cyclonedx-json
+          output-file: sbom-clamav.cyclonedx.json
+          artifact-name: doom-organizer-clamav-sbom.cyclonedx.json
+
+        # No fix-availability filter: an unavailable patch is still a risk.
+        # Keep every severity visible in SARIF; HIGH+ fails until reviewed.
+        # Bump this together with sbom-action above: a newer syft writes a newer
+        # CycloneDX spec (1.7 from syft 1.51), and an older grype rejects it as
+        # "sbom format not recognized", leaving an empty SARIF behind.
+        #
+        # continue-on-error on both scan steps below is deliberate: without it,
+        # a HIGH+ finding in the app image would stop the job before the
+        # clamav image was ever scanned. The "Fail if either scan gated" step
+        # is what actually fails the job (and this required check) on either
+        # image's finding; nothing here silently ignores one.
+      - name: Scan app SBOM with grype
+        if: steps.gate.outputs.scan == 'true'
+        id: grype_app
+        continue-on-error: true
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439  # v7.4.2
+        with:
+          sbom: sbom-app.cyclonedx.json
+          fail-build: true
+          severity-cutoff: high
+          only-fixed: false
+          output-format: sarif
+
+        # clamav/clamav-vex.json is static and hand-authored: both findings it
+        # covers are source-verified dead ends (a version-unbounded NVD CPE
+        # match, and a zlib code path this image's call graph never reaches),
+        # not a patch tied to one exact build. See D-43 for the full trace.
+      - name: Scan clamav SBOM with grype
+        if: steps.gate.outputs.scan == 'true'
+        id: grype_clamav
+        continue-on-error: true
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439  # v7.4.2
+        with:
+          sbom: sbom-clamav.cyclonedx.json
+          vex: clamav/clamav-vex.json
+          fail-build: true
+          severity-cutoff: high
+          only-fixed: false
+          output-format: sarif
+
+        # The SARIF above goes only to the Security tab. Print the same
+        # matches into this job's log too, so a failing gate can be read
+        # from the run itself. Reads the files grype already wrote; it does
+        # not rescan or change the gate.
+      - name: List grype findings in the job log
+        if: always() && steps.gate.outputs.scan == 'true'
+        env:
+          APP_SARIF: ${{ steps.grype_app.outputs.sarif }}
+          CLAMAV_SARIF: ${{ steps.grype_clamav.outputs.sarif }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+
+          for label, var in (("app", "APP_SARIF"), ("clamav", "CLAMAV_SARIF")):
+              path = os.environ.get(var, "")
+              print(f"== {label} image ==")
+              if not path or not os.path.isfile(path):
+                  print("  no SARIF written (scan did not run)")
+                  continue
+              with open(path, encoding="utf-8") as handle:
+                  sarif = json.load(handle)
+              rows = []
+              for run in sarif.get("runs", []):
+                  rules = {r["id"]: r for r in run.get("tool", {}).get("driver", {}).get("rules", [])}
+                  for result in run.get("results", []):
+                      rule = rules.get(result.get("ruleId"), {})
+                      score = float(rule.get("properties", {}).get("security-severity", 0) or 0)
+                      # grype writes "Fix Version: <v>" into each rule's help
+                      # text, empty when no fixed release exists yet.
+                      match = re.search(r"Fix Version:[ \t]*(\S*)", rule.get("help", {}).get("text", ""))
+                      fix = (match.group(1) if match else "") or "none"
+                      rows.append((score, result.get("ruleId", "?"), fix, result.get("message", {}).get("text", "")))
+              if not rows:
+                  print("  no matches")
+              for score, rule_id, fix, text in sorted(rows, reverse=True):
+                  print(f"  {score:4.1f}  {rule_id}  fix: {fix}  {' '.join(text.split())}")
+          PY
+
+      - name: Upload app grype scan results to GitHub Security tab
+        if: steps.gate.outputs.scan == 'true'
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        with:
+          sarif_file: ${{ steps.grype_app.outputs.sarif }}
+          category: 'grype-sbom-scan-app'
+
+      - name: Upload clamav grype scan results to GitHub Security tab
+        if: steps.gate.outputs.scan == 'true'
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        with:
+          sarif_file: ${{ steps.grype_clamav.outputs.sarif }}
+          category: 'grype-sbom-scan-clamav'
+
+      # The two scan steps above always run when scanning (continue-on-error) so
+      # both images are scanned and reported in every run. This is what actually
+      # gates the job: either image's HIGH+ finding fails it.
+      - name: Fail if either image's scan gated
+        if: steps.gate.outputs.scan == 'true'
+        run: |
+          echo "app scan: ${{ steps.grype_app.outcome }}"
+          echo "clamav scan: ${{ steps.grype_clamav.outcome }}"
+          if [ "${{ steps.grype_app.outcome }}" != "success" ] || [ "${{ steps.grype_clamav.outcome }}" != "success" ]; then
+            echo "At least one image's scan found a HIGH+ finding (or failed to run)." >&2
+            exit 1
+          fi
+
+      # Only on the scheduled run. On a push or a pull request the red check is
+      # already the notification and the author is already looking at it; a cron
+      # failure at 06:00 Monday, against code nobody touched, notifies nobody.
+      # update-existing keeps this to one open issue rather than a weekly pile.
+      - name: Open an issue if the scheduled scan failed
+        if: failure() && github.event_name == 'schedule'
+        uses: JasonEtco/create-an-issue@1b14a70e4d8dc185e5cc76d3bec9eab20257b2c5  # v2.9.2
+        with:
+          # Relative to .github/workflows/, not to the repository root - this
+          # action resolves the path from the workflow directory. Templates one
+          # level up in .github/ISSUE_TEMPLATE/ are not found.
+          filename: .github/workflows/ISSUE_TEMPLATE/ci-sbom-scan.md
+          update-existing: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Record scanner outcome
+        if: always()
+        env:
+          SCAN: ${{ steps.gate.outputs.scan }}
+          APP_OUTCOME: ${{ steps.grype_app.outcome }}
+          CLAMAV_OUTCOME: ${{ steps.grype_clamav.outcome }}
+        run: |
+          if [ "$SCAN" != "true" ]; then
+            echo "Scanner gate - not scanned (no image change in this run, or the gate step failed)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Scanner gate - app: $APP_OUTCOME, clamav: $CLAMAV_OUTCOME. Skipped/failure is not a clean scan. Unfixed vulnerabilities remain reportable." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # Advisory today: it is not in the main branch ruleset. It gates on the same
+  # HIGH+ unfixed-inclusive policy as sbom-scan (docs/security/POLICIES.md
+  # section 7), through a second scanner with its own vulnerability database.
+  trivy-scan:
+    needs: [changes, build-images]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    # Two scans per image; the default six-hour ceiling is not a timeout.
+    timeout-minutes: 20
+
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+      issues: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # See the header of this file. Fails, rather than skips, when the images
+      # were needed and not built, and when the relevance check itself did not
+      # run: a skipped required check would otherwise read as a pass.
+      - name: Decide whether this run scans
+        id: gate
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          IMAGES: ${{ needs.changes.outputs.images }}
+          BUILD: ${{ needs.build-images.result }}
+        run: |
+          if [ "$CHANGES" != "success" ]; then
+            echo "The relevance check did not complete ($CHANGES); not reporting a pass." >&2
+            exit 1
+          fi
+          if [ "$IMAGES" != "true" ]; then
+            echo "scan=false" >> "$GITHUB_OUTPUT"
+            echo "No app/caddy/clamav/db change in this run - nothing built or scanned."
+            exit 0
+          fi
+          if [ "$BUILD" != "success" ]; then
+            echo "The image build was needed and ended '$BUILD'; not reporting a pass." >&2
+            exit 1
+          fi
+          echo "scan=true" >> "$GITHUB_OUTPUT"
+
+      - name: Download the shared image build
+        if: steps.gate.outputs.scan == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name "shared-images-${{ github.sha }}" --dir "$RUNNER_TEMP/shared"
+          gunzip -c "$RUNNER_TEMP/shared/images.tar.gz" | docker load
+          # The loaded images must be the images build-images recorded.
+          while read -r tag id; do
+            actual="$(docker image inspect --format '{{.Id}}' "$tag")"
+            if [ "$actual" != "$id" ]; then
+              echo "$tag loaded as $actual, build-images recorded $id" >&2
+              exit 1
+            fi
+          done < "$RUNNER_TEMP/shared/image-ids.txt"
+
+        # clamav/clamav-vex.json is committed, not generated - both findings
+        # it covers are source-verified dead ends (D-43), not a build-specific
+        # patch, so there is nothing here to compute per run.
+      - name: Configure Trivy to consume clamav's VEX
+        if: steps.gate.outputs.scan == 'true'
+        run: |
+          cat > trivy-vex-clamav.yaml <<'EOF'
+          vulnerability:
+            vex:
+              - clamav/clamav-vex.json
+          EOF
+
+        # Scanning both images with Trivy. continue-on-error on both gate
+        # steps is deliberate: without it, the app image's step failing on a
+        # CRITICAL/HIGH finding would skip the clamav scan entirely -
+        # the "Fail if either image's scan gated" step below is what actually
+        # fails the job on either image's finding.
+      - name: Run Trivy scan on app image
+        if: steps.gate.outputs.scan == 'true'
+        id: security_gate_app
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: doom-organizer-app:${{ github.sha }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: 'false'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Run Trivy scan on clamav image
+        if: steps.gate.outputs.scan == 'true'
+        id: security_gate_clamav
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: doom-organizer-clamav:${{ github.sha }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: 'false'
+          severity: 'CRITICAL,HIGH'
+          trivy-config: trivy-vex-clamav.yaml
+
+        # Generating SARIF reports with Trivy, every severity, for the
+        # Security tab - independent of the gate steps' outcome above.
+      - name: Run Trivy and generate SARIF report for app image
+        if: steps.gate.outputs.scan == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: doom-organizer-app:${{ github.sha }}
+          format: 'sarif'
+          output: 'trivy-app-results.sarif'
+          severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+          ignore-unfixed: 'false'
+          exit-code: '0'
+          skip-setup-trivy: 'true' # Reuse Trivy binary from the action's cache to speed up setup
+
+      - name: Run Trivy and generate SARIF report for clamav image
+        if: steps.gate.outputs.scan == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: doom-organizer-clamav:${{ github.sha }}
+          format: 'sarif'
+          output: 'trivy-clamav-results.sarif'
+          severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+          ignore-unfixed: 'false'
+          exit-code: '0'
+          skip-setup-trivy: 'true'
+          trivy-config: trivy-vex-clamav.yaml
+
+        # Uploading SARIF reports to GitHub Security tab
+      - name: Upload app Trivy scan results to GitHub Security tab
+        if: steps.gate.outputs.scan == 'true'
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        with:
+          sarif_file: 'trivy-app-results.sarif'
+          category: 'trivy-container-scan-app'
+
+      - name: Upload clamav Trivy scan results to GitHub Security tab
+        if: steps.gate.outputs.scan == 'true'
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        with:
+          sarif_file: 'trivy-clamav-results.sarif'
+          category: 'trivy-container-scan-clamav'
+
+      - name: Fail if either image's scan gated
+        if: steps.gate.outputs.scan == 'true'
+        run: |
+          echo "app scan: ${{ steps.security_gate_app.outcome }}"
+          echo "clamav scan: ${{ steps.security_gate_clamav.outcome }}"
+          if [ "${{ steps.security_gate_app.outcome }}" != "success" ] || [ "${{ steps.security_gate_clamav.outcome }}" != "success" ]; then
+            echo "At least one image has a CRITICAL/HIGH finding (or failed to scan)." >&2
+            exit 1
+          fi
+
+      # Only on the scheduled run; see the matching step in sbom-scan.
+      - name: Open an issue if the scheduled scan failed
+        if: failure() && github.event_name == 'schedule'
+        uses: JasonEtco/create-an-issue@1b14a70e4d8dc185e5cc76d3bec9eab20257b2c5  # v2.9.2
+        with:
+          filename: .github/workflows/ISSUE_TEMPLATE/ci-trivy-scan.md
+          update-existing: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Record scanner outcome
+        if: always()
+        env:
+          SCAN: ${{ steps.gate.outputs.scan }}
+          APP_OUTCOME: ${{ steps.security_gate_app.outcome }}
+          CLAMAV_OUTCOME: ${{ steps.security_gate_clamav.outcome }}
+        run: |
+          if [ "$SCAN" != "true" ]; then
+            echo "Scanner gate - not scanned (no image change in this run, or the gate step failed)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Scanner gate - app: $APP_OUTCOME, clamav: $CLAMAV_OUTCOME. Skipped/failure is not a clean scan. Unfixed vulnerabilities remain reportable." >> "$GITHUB_STEP_SUMMARY"
+          fi
