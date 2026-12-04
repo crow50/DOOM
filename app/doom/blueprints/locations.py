@@ -12,13 +12,13 @@ from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import func, select
 
-from .. import movements, validation as v
+from .. import movements, nodes, validation as v
 from ..extensions import db, limiter
 from ..forms import ConfirmForm, DocLinkForm, LocationForm
 from ..location_tree import LocationTree, TreeError, child_depth
 from ..models import Attachment, DocLink, Item, Location
 from ..security.audit import record_audit
-from ..security.authz import get_owned_or_404, owned_query, uuid_or_404
+from ..security.authz import get_owned_or_404, owned_query
 from ..timeline import location_timeline
 
 logger = logging.getLogger(__name__)
@@ -293,29 +293,7 @@ def delete(location_id: str):
 @login_required
 def add_link(location_id: str):
     location = get_owned_or_404(Location, location_id)
-    form = DocLinkForm()
-
-    if form.validate_on_submit():
-        # Stored and rendered, never fetched. Fetching would aim a request
-        # forgery primitive at db and cache, which resolve by hostname on this
-        # network (T-25).
-        db.session.add(
-            DocLink(
-                location_id=location.id,
-                label=form.label.data.strip(),
-                url=form.url.data.strip(),
-            )
-        )
-        record_audit(
-            action="link_added", object_type="location", object_id=str(location.id)
-        )
-        db.session.commit()
-        flash("Link added.", "success")
-    else:
-        for errors in form.errors.values():
-            for error in errors:
-                flash(error, "error")
-
+    nodes.add_link(location)
     return redirect(url_for("locations.detail", location_id=location.id))
 
 
@@ -323,21 +301,5 @@ def add_link(location_id: str):
 @login_required
 def delete_link(location_id: str, link_id: str):
     location = get_owned_or_404(Location, location_id)
-    form = ConfirmForm()
-
-    if form.validate_on_submit():
-        # Scoped by location_id, which was itself ownership-checked - a link
-        # id belonging to another user's node matches nothing.
-        link = db.session.execute(
-            select(DocLink).where(
-                DocLink.id == uuid_or_404(link_id),
-                DocLink.location_id == location.id,
-            )
-        ).scalar_one_or_none()
-
-        if link is not None:
-            db.session.delete(link)
-            db.session.commit()
-            flash("Link removed.", "info")
-
+    nodes.remove_link(location, link_id)
     return redirect(url_for("locations.detail", location_id=location.id))

@@ -21,20 +21,18 @@ from __future__ import annotations
 import logging
 import re
 
-from flask import Blueprint, abort, jsonify, render_template, request
+from flask import Blueprint, jsonify, render_template, request
 from flask_login import current_user, login_required
 from sqlalchemy import select
 
+from .. import nodes
 from ..extensions import db
-from ..models import Item, Location, NfcTag
+from ..models import NfcTag
 from ..security.audit import record_audit
-from ..security.authz import get_owned_or_404
 
 logger = logging.getLogger(__name__)
 
 bp = Blueprint("nfc", __name__, url_prefix="/nfc")
-
-_TARGETS = {"item": Item, "location": Location}
 
 #: Tag serial numbers are colon-separated hex as reported by Web NFC.
 #: Anchored and bounded - this value goes into the database and onto a page.
@@ -62,11 +60,7 @@ def register(node_type: str, node_id: str):
     the token in a header. A JSON body does not exempt a request from CSRF -
     a form can be made to post JSON-ish content cross-origin.
     """
-    model = _TARGETS.get(node_type)
-    if model is None:
-        abort(404)
-
-    node = get_owned_or_404(model, node_id)
+    node = nodes.get_node_or_404(node_type, node_id)
 
     payload = request.get_json(silent=True) or {}
     raw_uid = str(payload.get("uid", "")).strip()
@@ -85,15 +79,14 @@ def register(node_type: str, node_id: str):
     ).scalar_one_or_none()
 
     if existing is not None:
-        existing.item_id = node.id if node_type == "item" else None
-        existing.location_id = node.id if node_type == "location" else None
+        for column, value in nodes.target(node_type, node.id).items():
+            setattr(existing, column, value)
         action = "nfc_tag_reassigned"
     else:
         db.session.add(
             NfcTag(
                 owner_id=current_user.id,
-                item_id=node.id if node_type == "item" else None,
-                location_id=node.id if node_type == "location" else None,
+                **nodes.target(node_type, node.id),
                 tag_uid=uid,
             )
         )

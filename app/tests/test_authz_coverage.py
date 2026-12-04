@@ -30,6 +30,7 @@ from doom.models import Attachment, DocLink
 VETTED = "vetted"           # calls get_owned_or_404 / get_owned_for_update / owned_query
 DELEGATED = "delegated"     # calls a module-level query builder that does
 MOVEMENTS = "movements"     # hands ids to doom.movements, which owner-scopes both ends
+NODE = "node"               # hands the kind and id to doom.nodes, which owner-scopes the lookup
 HAND_ROLLED = "hand-rolled"  # writes the ownership predicate inline
 NO_OBJECT = "no-object"     # reaches no user-owned row addressed by the request
 CAPABILITY = "capability"   # deliberately unauthenticated, guarded by a token
@@ -84,18 +85,18 @@ SCOPING: dict[str, str] = {
     "items.add_link": VETTED,
     "items.delete_link": VETTED,
 
-    "labels.label": VETTED,
+    "labels.label": NODE,
     "labels.sheet": VETTED,
-    "labels.rotate": VETTED,
+    "labels.rotate": NODE,
 
-    "files.upload": VETTED,
+    "files.upload": NODE,
     "files.download": VETTED,
     "files.thumbnail": VETTED,
     "files.delete": VETTED,
 
     # Listing is scoped inline; registration goes through the helper.
     "nfc.index": HAND_ROLLED,
-    "nfc.register": VETTED,
+    "nfc.register": NODE,
 
     # index() delegates to search_items()/search_locations(), both of which
     # start from owned_query() - see the module docstring in search.py.
@@ -179,6 +180,27 @@ class TestEveryEndpointIsClassified:
         assert "movements.capture(" in source, (
             f"{endpoint} is classified {MOVEMENTS!r} but does not call movements.capture"
         )
+
+    @pytest.mark.parametrize(
+        "endpoint",
+        sorted(name for name, how in SCOPING.items() if how == NODE),
+    )
+    def test_endpoints_that_look_up_a_node_still_go_through_doom_nodes(self, app, endpoint):
+        """Classified as scoped by ``doom.nodes``, so the view must call it.
+
+        Whether the lookup is owner-scoped is proved against the module itself
+        (next test and ``test_nodes.TestLookup``); this only keeps the
+        classification honest if someone loads a node by id inline again.
+        """
+        source = inspect.getsource(app.view_functions[endpoint])
+        assert "nodes.get_node_or_404(" in source, (
+            f"{endpoint} is classified {NODE!r} but does not call nodes.get_node_or_404"
+        )
+
+    def test_the_node_lookup_goes_through_the_vetted_helper(self):
+        from doom import nodes
+
+        assert "get_owned_or_404(" in inspect.getsource(nodes.get_node_or_404)
 
     def test_delegated_endpoints_reach_a_helper_in_their_module(self, app):
         for endpoint, how in SCOPING.items():

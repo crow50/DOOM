@@ -13,7 +13,7 @@ from flask import (
 from flask_login import current_user, login_required
 from sqlalchemy import func, select, text
 
-from .. import movements, validation as v
+from .. import movements, nodes, validation as v
 from ..extensions import db, limiter
 from ..forms import (
     CheckoutForm,
@@ -632,24 +632,7 @@ def delete(item_id: str):
 @login_required
 def add_link(item_id: str):
     item = get_owned_or_404(Item, item_id)
-    form = DocLinkForm()
-
-    if form.validate_on_submit():
-        db.session.add(
-            DocLink(
-                item_id=item.id,
-                label=form.label.data.strip(),
-                url=form.url.data.strip(),
-            )
-        )
-        record_audit(action="link_added", object_type="item", object_id=str(item.id))
-        db.session.commit()
-        flash("Link added.", "success")
-    else:
-        for errors in form.errors.values():
-            for error in errors:
-                flash(error, "error")
-
+    nodes.add_link(item)
     return redirect(url_for("items.detail", item_id=item.id))
 
 
@@ -657,21 +640,5 @@ def add_link(item_id: str):
 @login_required
 def delete_link(item_id: str, link_id: str):
     item = get_owned_or_404(Item, item_id)
-    form = ConfirmForm()
-
-    if form.validate_on_submit():
-        # Coerced, not passed through: an unparseable link_id reaching the
-        # comparison raises a DataError and surfaces as a 500, where every other
-        # bad id in this application is a 404 (D-06).
-        link = db.session.execute(
-            select(DocLink).where(
-                DocLink.id == uuid_or_404(link_id), DocLink.item_id == item.id
-            )
-        ).scalar_one_or_none()
-
-        if link is not None:
-            db.session.delete(link)
-            db.session.commit()
-            flash("Link removed.", "info")
-
+    nodes.remove_link(item, link_id)
     return redirect(url_for("items.detail", item_id=item.id))

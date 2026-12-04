@@ -44,6 +44,7 @@ from flask import (
 )
 from sqlalchemy import select
 
+from .. import nodes
 from .. import validation as v
 from ..extensions import db, limiter
 from ..forms import SharePinForm, ShareTokenForm
@@ -124,19 +125,9 @@ def _resolve(token: str):
     if not token or not re.fullmatch(v.SHARE_TOKEN_PATTERN, token):
         abort(404)
 
-    item = db.session.execute(
-        select(Item).where(Item.share_token == token, Item.visibility == "shared")
-    ).scalar_one_or_none()
-    if item is not None:
-        return item
-
-    location = db.session.execute(
-        select(Location).where(
-            Location.share_token == token, Location.visibility == "shared"
-        )
-    ).scalar_one_or_none()
-    if location is not None:
-        return location
+    node = nodes.find_shared(token)
+    if node is not None:
+        return node
 
     record_audit(
         action="access_denied",
