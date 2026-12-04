@@ -450,16 +450,47 @@ jobs:
       # Only on the scheduled run. On a push or a pull request the red check is
       # already the notification and the author is already looking at it; a cron
       # failure at 06:00 Monday, against code nobody touched, notifies nobody.
-      # update-existing keeps this to one open issue rather than a weekly pile.
-      - name: Open an issue if the scheduled scan failed
+      #
+      # One open issue per scanner, not one per week: look for an open issue with
+      # the template's title and comment on it, and only create one when none is
+      # open. The create-an-issue action's own 'update-existing' input did not do
+      # this (eighteen weekly issues piled up), so the dedupe is done here, where
+      # it can be read and tested. The title comes from the template's front
+      # matter so the two cannot drift apart.
+      - name: Find an open issue for the grype scan
+        id: open_issue
         if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEMPLATE: .github/workflows/ISSUE_TEMPLATE/ci-sbom-scan.md
+        run: |
+          TITLE="$(sed -n 's/^title: "\(.*\)"$/\1/p' "$TEMPLATE")"
+          if [ -z "$TITLE" ]; then
+            echo "no title in $TEMPLATE; refusing to guess" >&2
+            exit 1
+          fi
+          export TITLE
+          # shellcheck disable=SC2016  # $ENV.TITLE is jq's variable, not the shell's
+          number="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&labels=ci&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == $ENV.TITLE) | .number' | head -n1)"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
+      - name: Comment on the open grype issue
+        if: failure() && github.event_name == 'schedule' && steps.open_issue.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.open_issue.outputs.number }}
+        run: |
+          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "The weekly scan failed again on \`$GITHUB_REF_NAME\` at $GITHUB_SHA: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+      - name: Open an issue if none is open for the grype scan
+        if: failure() && github.event_name == 'schedule' && steps.open_issue.outputs.number == ''
         uses: JasonEtco/create-an-issue@1b14a70e4d8dc185e5cc76d3bec9eab20257b2c5  # v2.9.2
         with:
           # Relative to .github/workflows/, not to the repository root - this
           # action resolves the path from the workflow directory. Templates one
           # level up in .github/ISSUE_TEMPLATE/ are not found.
           filename: .github/workflows/ISSUE_TEMPLATE/ci-sbom-scan.md
-          update-existing: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -632,13 +663,50 @@ jobs:
             exit 1
           fi
 
-      # Only on the scheduled run; see the matching step in sbom-scan.
-      - name: Open an issue if the scheduled scan failed
+      # Only on the scheduled run. On a push or a pull request the red check is
+      # already the notification and the author is already looking at it; a cron
+      # failure at 06:00 Monday, against code nobody touched, notifies nobody.
+      #
+      # One open issue per scanner, not one per week: look for an open issue with
+      # the template's title and comment on it, and only create one when none is
+      # open. The create-an-issue action's own 'update-existing' input did not do
+      # this (eighteen weekly issues piled up), so the dedupe is done here, where
+      # it can be read and tested. The title comes from the template's front
+      # matter so the two cannot drift apart.
+      - name: Find an open issue for the Trivy scan
+        id: open_issue
         if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEMPLATE: .github/workflows/ISSUE_TEMPLATE/ci-trivy-scan.md
+        run: |
+          TITLE="$(sed -n 's/^title: "\(.*\)"$/\1/p' "$TEMPLATE")"
+          if [ -z "$TITLE" ]; then
+            echo "no title in $TEMPLATE; refusing to guess" >&2
+            exit 1
+          fi
+          export TITLE
+          # shellcheck disable=SC2016  # $ENV.TITLE is jq's variable, not the shell's
+          number="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&labels=ci&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == $ENV.TITLE) | .number' | head -n1)"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
+      - name: Comment on the open Trivy issue
+        if: failure() && github.event_name == 'schedule' && steps.open_issue.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.open_issue.outputs.number }}
+        run: |
+          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "The weekly scan failed again on \`$GITHUB_REF_NAME\` at $GITHUB_SHA: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+      - name: Open an issue if none is open for the Trivy scan
+        if: failure() && github.event_name == 'schedule' && steps.open_issue.outputs.number == ''
         uses: JasonEtco/create-an-issue@1b14a70e4d8dc185e5cc76d3bec9eab20257b2c5  # v2.9.2
         with:
+          # Relative to .github/workflows/, not to the repository root - this
+          # action resolves the path from the workflow directory. Templates one
+          # level up in .github/ISSUE_TEMPLATE/ are not found.
           filename: .github/workflows/ISSUE_TEMPLATE/ci-trivy-scan.md
-          update-existing: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
