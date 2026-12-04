@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 from .. import movements, validation as v
 from ..extensions import db, limiter
 from ..forms import ConfirmForm, DocLinkForm, LocationForm
+from ..location_tree import LocationTree, TreeError, child_depth
 from ..models import Attachment, DocLink, Item, Location
 from ..security.audit import record_audit
 from ..security.authz import get_owned_or_404, owned_query, uuid_or_404
@@ -25,31 +26,6 @@ logger = logging.getLogger(__name__)
 bp = Blueprint("locations", __name__, url_prefix="/locations")
 
 
-def _descendant_ids(root: Location) -> set:
-    """Every id at or below ``root``, walking only rows this user owns.
-
-    Used to keep a location out of its own subtree when re-parenting. Without
-    it a user can make a node its own ancestor, producing a cycle that turns
-    any recursive walk into an infinite loop - a self-inflicted denial of
-    service that costs one dropdown selection.
-    """
-    seen: set = set()
-    stack = [root]
-
-    while stack:
-        node = stack.pop()
-        if node.id in seen:
-            continue
-        seen.add(node.id)
-
-        children = db.session.execute(
-            owned_query(Location).where(Location.parent_id == node.id)
-        ).scalars().all()
-        stack.extend(children)
-
-    return seen
-
-
 def _parent_choices(exclude: Location | None = None) -> list[tuple[str, str]]:
     """Build the "inside" dropdown from this user's own locations only.
 
@@ -57,14 +33,11 @@ def _parent_choices(exclude: Location | None = None) -> list[tuple[str, str]]:
     any submitted value not present in it, so a forged parent_id pointing at
     another account's bin fails validation before the view runs.
     """
-    blocked = _descendant_ids(exclude) if exclude is not None else set()
-
-    rows = db.session.execute(
-        owned_query(Location).order_by(Location.depth, Location.name)
-    ).scalars().all()
+    tree = LocationTree.load(current_user.id)
+    blocked = tree.descendants(exclude.id) if exclude is not None else set()
 
     choices = [("", "- top level -")]
-    for row in rows:
+    for row in tree.ordered():
         if row.id in blocked:
             continue
         indent = " " * (row.depth * 3)
@@ -106,8 +79,8 @@ def _contents_previews(limit_per_node: int = 4) -> dict:
 
     Two queries for the whole tree rather than one per node.
     """
-    locations = db.session.execute(owned_query(Location)).scalars().all()
-    parents = {loc.id: loc.parent_id for loc in locations}
+    tree = LocationTree.load(current_user.id)
+    locations = tree.ordered()
 
     counts: dict = {loc.id: 0 for loc in locations}
     photos: dict = {loc.id: [] for loc in locations}
@@ -119,12 +92,8 @@ def _contents_previews(limit_per_node: int = 4) -> dict:
 
     # Roll counts up the tree so a site shows everything beneath it.
     for _, location_id in rows:
-        node, guard = location_id, 0
-        while node is not None and guard <= v.LOCATION_DEPTH_MAX:
-            guard += 1
-            if node in counts:
-                counts[node] += 1
-            node = parents.get(node)
+        for node in tree.chain(location_id):
+            counts[node.id] += 1
 
     thumbs = db.session.execute(
         select(Attachment.id, Item.location_id)
@@ -139,14 +108,10 @@ def _contents_previews(limit_per_node: int = 4) -> dict:
     ).all()
 
     for attachment_id, location_id in thumbs:
-        node, guard = location_id, 0
-        while node is not None and guard <= v.LOCATION_DEPTH_MAX:
-            guard += 1
-            bucket = photos.get(node)
-            if bucket is not None and len(bucket) < limit_per_node:
-                if attachment_id not in bucket:
-                    bucket.append(attachment_id)
-            node = parents.get(node)
+        for node in tree.chain(location_id):
+            bucket = photos[node.id]
+            if len(bucket) < limit_per_node and attachment_id not in bucket:
+                bucket.append(attachment_id)
 
     return {
         location_id: {"count": counts[location_id], "photos": photos[location_id]}
@@ -194,38 +159,10 @@ def detail(location_id: str):
         children=children,
         items=items,
         links=links,
-        trail=_ancestors(location),
+        trail=LocationTree.load(current_user.id).path(location.id),
         link_form=DocLinkForm(),
         confirm_form=ConfirmForm(),
     )
-
-
-def _ancestors(node: Location) -> list[Location]:
-    """Path from the root down to ``node``.
-
-    Bounded by LOCATION_DEPTH_MAX so a malformed tree cannot loop forever.
-    """
-    trail: list[Location] = []
-    seen: set = set()
-    current: Location | None = node
-
-    while current is not None and len(trail) <= v.LOCATION_DEPTH_MAX:
-        if current.id in seen:
-            logger.error(
-                "location_cycle_detected",
-                extra={"extra_fields": {"location_id": str(current.id)}},
-            )
-            break
-        seen.add(current.id)
-        trail.append(current)
-
-        if current.parent_id is None:
-            break
-        current = db.session.execute(
-            owned_query(Location).where(Location.id == current.parent_id)
-        ).scalar_one_or_none()
-
-    return list(reversed(trail))
 
 
 @bp.route("/new", methods=["GET", "POST"])
@@ -243,9 +180,10 @@ def create():
             # regardless of where it appears to have come from.
             parent = get_owned_or_404(Location, form.parent_id.data)
 
-        depth = (parent.depth + 1) if parent else 0
-        if depth > v.LOCATION_DEPTH_MAX:
-            flash(f"Locations can nest at most {v.LOCATION_DEPTH_MAX} deep.", "error")
+        try:
+            depth = child_depth(parent)
+        except TreeError as refused:
+            flash(str(refused), "error")
             return render_template("locations/form.html", form=form, location=None)
 
         # Field by field, never **request.form. A submitted owner_id or
@@ -286,21 +224,21 @@ def edit(location_id: str):
         if form.parent_id.data:
             parent = get_owned_or_404(Location, form.parent_id.data)
 
-            # Belt and braces: _parent_choices already filtered the subtree,
-            # but a cycle would be unrecoverable, so it is checked again here.
-            if parent.id in _descendant_ids(location):
-                flash("A location cannot be moved inside itself.", "error")
-                return render_template(
-                    "locations/form.html", form=form, location=location
-                )
+        # _parent_choices already keeps the subtree out of the dropdown, but a
+        # cycle would be unrecoverable, so the tree checks it again, and refuses
+        # a move that would nest too deep exactly as creating does.
+        try:
+            LocationTree.load(current_user.id).reparent(
+                location, parent.id if parent else None
+            )
+        except TreeError as refused:
+            db.session.rollback()
+            flash(str(refused), "error")
+            return render_template("locations/form.html", form=form, location=location)
 
         location.name = form.name.data.strip()
         location.kind = form.kind.data
         location.notes = (form.notes.data or "").strip() or None
-        location.parent_id = parent.id if parent else None
-        location.depth = (parent.depth + 1) if parent else 0
-
-        _reindex_depth(location)
 
         record_audit(
             action="location_updated", object_type="location",
@@ -312,22 +250,6 @@ def edit(location_id: str):
         return redirect(url_for("locations.detail", location_id=location.id))
 
     return render_template("locations/form.html", form=form, location=location)
-
-
-def _reindex_depth(root: Location) -> None:
-    """Recompute cached depth for a moved subtree."""
-    stack = [root]
-    guard = 0
-
-    while stack and guard < 10_000:
-        guard += 1
-        node = stack.pop()
-        children = db.session.execute(
-            owned_query(Location).where(Location.parent_id == node.id)
-        ).scalars().all()
-        for child in children:
-            child.depth = min(node.depth + 1, v.LOCATION_DEPTH_MAX)
-            stack.append(child)
 
 
 @bp.route("/<location_id>/delete", methods=["POST"])
@@ -347,9 +269,11 @@ def delete(location_id: str):
     # The delete takes the whole subtree with it and would leave every Item in
     # it unfiled with nothing recorded, so say so first.  The path goes in the
     # note because the Movements' own Location ends are about to be nulled.
-    path = " / ".join(node.name for node in _ancestors(location))
+    tree = LocationTree.load(current_user.id)
     movements.unfile_all(
-        current_user.id, _descendant_ids(location), note=f"location deleted: {path}"
+        current_user.id,
+        tree.descendants(location.id),
+        note=f"location deleted: {tree.path_label(location.id)}",
     )
 
     record_audit(
