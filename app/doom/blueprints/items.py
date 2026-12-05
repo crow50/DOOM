@@ -13,7 +13,7 @@ from flask import (
 from flask_login import current_user, login_required
 from sqlalchemy import func, select, text
 
-from .. import movements, validation as v
+from .. import movements, nodes, validation as v
 from ..extensions import db, limiter
 from ..forms import (
     CheckoutForm,
@@ -26,6 +26,7 @@ from ..forms import (
     ReturnForm,
     SearchForm,
 )
+from ..location_tree import LocationTree
 from ..models import Attachment, Checkout, DocLink, Item, Location, utcnow
 from ..security.audit import record_audit
 from ..security.authz import (
@@ -57,24 +58,13 @@ def _location_choices(include_unassigned: bool = True) -> list[tuple[str, str]]:
     choosing. The path is safe to show here: this is the owner's own view, not
     a public one.
     """
-    rows = db.session.execute(
-        owned_query(Location).order_by(Location.depth, Location.name)
-    ).scalars().all()
-
-    by_id = {row.id: row for row in rows}
-
-    def path_label(row: Location) -> str:
-        parts, node, guard = [], row, 0
-        while node is not None and guard <= v.LOCATION_DEPTH_MAX:
-            guard += 1
-            parts.append(node.name)
-            node = by_id.get(node.parent_id) if node.parent_id else None
-        return " / ".join(reversed(parts))
+    tree = LocationTree.load(current_user.id)
+    rows = tree.ordered()
 
     def option(r):
         return (
             str(r.id),
-            f"{path_label(r)}  ({v.LOCATION_KIND_LABELS.get(r.kind, r.kind)})",
+            f"{tree.path_label(r.id)}  ({v.LOCATION_KIND_LABELS.get(r.kind, r.kind)})",
         )
 
     choices = [("", "- unassigned -")] if include_unassigned else []
@@ -86,11 +76,11 @@ def _location_choices(include_unassigned: bool = True) -> list[tuple[str, str]]:
     # rather than a scroll through a tree. Read from the movement ledger, which
     # knows what counts as putting an Item somewhere (D-45).
     recent = [
-        by_id[location_id]
+        tree.get(location_id)
         for location_id in movements.recent_destinations(
             current_user.id, v.RECENT_LOCATION_COUNT
         )
-        if location_id in by_id
+        if tree.get(location_id) is not None
     ]
 
     if recent:
@@ -642,24 +632,7 @@ def delete(item_id: str):
 @login_required
 def add_link(item_id: str):
     item = get_owned_or_404(Item, item_id)
-    form = DocLinkForm()
-
-    if form.validate_on_submit():
-        db.session.add(
-            DocLink(
-                item_id=item.id,
-                label=form.label.data.strip(),
-                url=form.url.data.strip(),
-            )
-        )
-        record_audit(action="link_added", object_type="item", object_id=str(item.id))
-        db.session.commit()
-        flash("Link added.", "success")
-    else:
-        for errors in form.errors.values():
-            for error in errors:
-                flash(error, "error")
-
+    nodes.add_link(item)
     return redirect(url_for("items.detail", item_id=item.id))
 
 
@@ -667,21 +640,5 @@ def add_link(item_id: str):
 @login_required
 def delete_link(item_id: str, link_id: str):
     item = get_owned_or_404(Item, item_id)
-    form = ConfirmForm()
-
-    if form.validate_on_submit():
-        # Coerced, not passed through: an unparseable link_id reaching the
-        # comparison raises a DataError and surfaces as a 500, where every other
-        # bad id in this application is a 404 (D-06).
-        link = db.session.execute(
-            select(DocLink).where(
-                DocLink.id == uuid_or_404(link_id), DocLink.item_id == item.id
-            )
-        ).scalar_one_or_none()
-
-        if link is not None:
-            db.session.delete(link)
-            db.session.commit()
-            flash("Link removed.", "info")
-
+    nodes.remove_link(item, link_id)
     return redirect(url_for("items.detail", item_id=item.id))

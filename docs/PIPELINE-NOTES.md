@@ -290,9 +290,13 @@ request. Both gate on CVEs in code that a commit here need not have touched -
 a Debian advisory, or a new CVE against a pinned library - so without a schedule
 they are only consulted when somebody happens to edit `app/**`, which for a
 finished image can be never. A scheduled failure opens an issue
-(`update-existing: true`, so one issue rather than a weekly pile) because a red
-check at 06:00 Monday with no pull request attached notifies nobody. Those two
-jobs are the only ones holding `issues: write`.
+because a red check at 06:00 Monday with no pull request attached notifies
+nobody. It is one open issue per scanner, not one per week: the job looks for an
+open issue with the template's title and comments on it, and creates one only
+when none is open. (The create-an-issue action's `update-existing` input was set
+for this and did nothing: eighteen weekly issues piled up between October and
+December 2026. The dedupe now lives in the workflow.) Those two jobs are the
+only ones holding `issues: write`.
 
 The issue templates live in `.github/workflows/ISSUE_TEMPLATE/`, which looks
 misplaced and is not: `JasonEtco/create-an-issue` resolves `filename` from the

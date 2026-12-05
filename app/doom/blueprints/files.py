@@ -25,10 +25,11 @@ from flask import (
 from flask_login import current_user, login_required
 from sqlalchemy import or_, select
 
+from .. import nodes
 from .. import validation as v
 from ..extensions import db, limiter
 from ..forms import ConfirmForm
-from ..models import Attachment, Item, Location
+from ..models import Attachment
 from ..security.audit import record_audit
 from ..security.authz import get_owned_or_404
 from ..security.uploads import (
@@ -42,18 +43,11 @@ logger = logging.getLogger(__name__)
 
 bp = Blueprint("files", __name__, url_prefix="/files")
 
-_TARGETS = {"item": Item, "location": Location}
-
-
 @bp.route("/upload/<node_type>/<node_id>", methods=["POST"])
 @login_required
 @limiter.limit(v.UPLOAD_RATE_LIMIT)
 def upload(node_type: str, node_id: str):
-    model = _TARGETS.get(node_type)
-    if model is None:
-        abort(404)
-
-    node = get_owned_or_404(model, node_id)
+    node = nodes.get_node_or_404(node_type, node_id)
 
     form = ConfirmForm()
     if not form.validate_on_submit():
@@ -88,8 +82,7 @@ def upload(node_type: str, node_id: str):
 
         attachment = Attachment(
             owner_id=current_user.id,
-            item_id=node.id if node_type == "item" else None,
-            location_id=node.id if node_type == "location" else None,
+            **nodes.target(node_type, node.id),
             kind=result.kind,
             stored_name=result.stored_name,
             thumbnail_name=result.thumbnail_name,
@@ -113,9 +106,7 @@ def upload(node_type: str, node_id: str):
 
 
 def _back(node_type: str, node_id: str) -> str:
-    if node_type == "item":
-        return url_for("items.detail", item_id=node_id)
-    return url_for("locations.detail", location_id=node_id)
+    return nodes.detail_url(node_type, node_id)
 
 
 @bp.route("/<attachment_id>")

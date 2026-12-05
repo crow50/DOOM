@@ -18,11 +18,12 @@ import io
 import logging
 
 import qrcode
-from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
+from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from qrcode.constants import ERROR_CORRECT_M
 from sqlalchemy import select
 
+from .. import nodes
 from .. import validation as v
 from ..extensions import db
 from ..forms import ShareForm
@@ -35,16 +36,6 @@ from ..security.redirects import safe_referrer_path
 logger = logging.getLogger(__name__)
 
 bp = Blueprint("labels", __name__, url_prefix="/labels")
-
-_MODELS = {"item": Item, "location": Location}
-
-
-def _model_for(node_type: str):
-    model = _MODELS.get(node_type)
-    if model is None:
-        abort(404)
-    return model
-
 
 def share_url(node) -> str:
     """Absolute URL for a node's label.
@@ -116,8 +107,7 @@ def ensure_label(node) -> None:
 @login_required
 def label(node_type: str, node_id: str):
     """Sharing controls and a single printable label for one node."""
-    model = _model_for(node_type)
-    node = get_owned_or_404(model, node_id)
+    node = nodes.get_node_or_404(node_type, node_id)
 
     form = ShareForm()
 
@@ -221,8 +211,7 @@ def rotate(node_type: str, node_id: str):
     existing labels stop resolving - so it is a deliberate POST behind a CSRF
     token, never something that can happen by following a link.
     """
-    model = _model_for(node_type)
-    node = get_owned_or_404(model, node_id)
+    node = nodes.get_node_or_404(node_type, node_id)
 
     form = ShareForm()
     if not form.validate_on_submit():
