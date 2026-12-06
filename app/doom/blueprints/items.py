@@ -36,7 +36,6 @@ from ..security.authz import (
     uuid_or_404,
 )
 from ..security.lookup import LookupUnavailable, lookup_barcode
-from ..security.redirects import safe_referrer_path
 from ..security.uploads import UploadRejected, store_upload
 from ..timeline import item_timeline
 
@@ -331,18 +330,18 @@ def file_item(item_id: str):
 
     if not form.validate_on_submit():
         flash("That location was not valid.", "error")
-        return redirect(safe_referrer_path("items.index"))
+        return redirect(url_for("items.detail", item_id=item.id))
 
     try:
         outcome = movements.relocate(current_user.id, item.id, form.location_id.data)
     except movements.MovementRefused as refused:
         db.session.rollback()
         flash(str(refused), "error")
-        return redirect(safe_referrer_path("items.index"))
+        return redirect(url_for("items.detail", item_id=item.id))
     db.session.commit()
 
     flash(f"Filed under {outcome.item.location.name}.", "success")
-    return redirect(safe_referrer_path("items.index"))
+    return redirect(url_for("items.detail", item_id=item.id))
 
 
 @bp.route("/new", methods=["GET", "POST"])
