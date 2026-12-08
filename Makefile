@@ -11,6 +11,10 @@ export
 
 COMPOSE := docker compose
 
+# Fixed by `name:` in docker-compose.yml. A second checkout on the same host
+# shares it, which is why `make clean` names it before it asks.
+COMPOSE_PROJECT := doom
+
 # Migrations run as the schema OWNER, never as the application role.
 # doom_app holds DML only and cannot ALTER TABLE or CREATE EXTENSION, so
 # pointing alembic at the app DSN would fail by design (T-35).
@@ -510,35 +514,91 @@ trust-cert: ## Export Caddy's root CA for installing on a demo phone
 	@echo "Web NFC needs a genuine secure context and will not run without one."
 
 ## ------------------------------------------------------------------ backup
+# Why each of these recipes is ONE shell command with its own `set -o pipefail`
+# rather than a global `.SHELLFLAGS := -o pipefail -c`: existing recipes (for
+# example `make test`'s `psql | grep -q`) rely on a pipeline's status being that
+# of its last command, and pipefail would turn grep's early exit into a SIGPIPE
+# failure there.
+#
+# What a backup contains: dumps hold password hashes, TOTP secrets and the audit
+# log, and the uploads archive holds every photo, so everything is created under
+# `umask 077` in a 0700 directory (an existing directory is tightened too).
+#
+# A backup is only reported when both archives are verifiably complete. A dump
+# that ends without pg_dump's closing marker (a failed or cut-off dump gzips
+# just as happily as a good one) or an archive tar cannot list is an error, and
+# both files of the pair are removed so nothing that looks valid is left behind.
+# The uploads archive is streamed over stdout rather than written through a bind
+# mount: the container runs as uid 10001 and cannot necessarily write to a host
+# directory, which fails silently and leaves an empty archive.
 .PHONY: backup
 backup: ## Back up BOTH the database and the uploaded files
-	@mkdir -p $(BACKUP_DIR)
-	$(COMPOSE) exec -T db pg_dump -U $(POSTGRES_ADMIN_USER) -d $(POSTGRES_DB) \
-		| gzip > $(BACKUP_DIR)/doom-db-$(STAMP).sql.gz
-	@# Streamed over stdout rather than written through a bind mount: the
-	@# container runs as uid 10001 and cannot necessarily write to a host
-	@# directory, which fails silently and leaves an empty archive.
-	$(COMPOSE) exec -T web tar czf - -C /var/lib/doom uploads \
-		> $(BACKUP_DIR)/doom-uploads-$(STAMP).tar.gz
-	@echo
-	@echo "  $(BACKUP_DIR)/doom-db-$(STAMP).sql.gz"
-	@echo "  $(BACKUP_DIR)/doom-uploads-$(STAMP).tar.gz"
-	@echo
-	@echo "A database dump alone is NOT a backup here - every photo and"
-	@echo "document lives in the uploads volume, not in Postgres."
+	@set -euo pipefail; umask 077; \
+	mkdir -p $(BACKUP_DIR); chmod 700 $(BACKUP_DIR); \
+	db=$(BACKUP_DIR)/doom-db-$(STAMP).sql.gz; \
+	up=$(BACKUP_DIR)/doom-uploads-$(STAMP).tar.gz; \
+	ok=; trap '[ -n "$$ok" ] || { rm -f "$$db" "$$up"; echo "backup FAILED - no archives kept" >&2; }' EXIT; \
+	$(COMPOSE) exec -T db pg_dump -U $(POSTGRES_ADMIN_USER) -d $(POSTGRES_DB) | gzip > "$$db"; \
+	gzip -dc "$$db" | tail -n 5 | grep -q 'PostgreSQL database dump complete' \
+		|| { echo "the database dump is incomplete" >&2; exit 1; }; \
+	$(COMPOSE) exec -T web tar czf - -C /var/lib/doom uploads > "$$up"; \
+	tar tzf "$$up" > /dev/null || { echo "the uploads archive is unreadable" >&2; exit 1; }; \
+	ok=1; \
+	echo; echo "  $$db"; echo "  $$up"; echo; \
+	echo "A database dump alone is NOT a backup here - every photo and"; \
+	echo "document lives in the uploads volume, not in Postgres."
 
+# Relations in the public schema that do not belong to an extension: what makes
+# a database "not empty" for `make restore`.
+RESTORE_COUNT_SQL := SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r','p','v','m','S','f') AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e')
+
+# Nothing is touched until both archives pass a check and the target database
+# is known to be empty (or FORCE=1 was given). The dump then runs as ONE
+# transaction that stops at its first error, so a restore either happens whole
+# or not at all. "restore complete" is the last thing printed, and only if
+# everything before it succeeded. The uploads are extracted by the web
+# container's own user, so they come back owned by it.
 .PHONY: restore
-restore: ## Restore from a backup pair: make restore DB=... UPLOADS=...
-	@test -n "$(DB)" || { echo "usage: make restore DB=backups/doom-db-*.sql.gz UPLOADS=backups/doom-uploads-*.tar.gz"; exit 1; }
-	gunzip -c $(DB) | $(COMPOSE) exec -T db psql -U $(POSTGRES_ADMIN_USER) -d $(POSTGRES_DB)
-	@test -z "$(UPLOADS)" || gunzip -c $(UPLOADS) | \
-		$(COMPOSE) exec -T web tar xf - -C /var/lib/doom
-	@echo "restore complete"
+restore: ## Restore a backup pair into an EMPTY database: make restore DB=... UPLOADS=... [FORCE=1]
+	@test -n "$(DB)" || { echo "usage: make restore DB=backups/doom-db-*.sql.gz UPLOADS=backups/doom-uploads-*.tar.gz [FORCE=1]"; exit 1; }
+	@set -euo pipefail; \
+	test -f "$(DB)" || { echo "no such file: $(DB)" >&2; exit 1; }; \
+	gzip -t "$(DB)" && gzip -dc "$(DB)" | tail -n 5 | grep -q 'PostgreSQL database dump complete' \
+		|| { echo "$(DB) is not a complete database dump" >&2; exit 1; }; \
+	if [ -n "$(UPLOADS)" ]; then \
+		test -f "$(UPLOADS)" || { echo "no such file: $(UPLOADS)" >&2; exit 1; }; \
+		tar tzf "$(UPLOADS)" > /dev/null || { echo "$(UPLOADS) is not a valid uploads archive" >&2; exit 1; }; \
+	fi; \
+	rows=$$($(COMPOSE) exec -T db psql -U $(POSTGRES_ADMIN_USER) -d $(POSTGRES_DB) -X -tA -c "$(RESTORE_COUNT_SQL)"); \
+	if [ "$$rows" != 0 ] && [ -z "$(FORCE)" ]; then \
+		echo "refusing to restore: database $(POSTGRES_DB) already holds $$rows tables/views/sequences." >&2; \
+		echo "Restore into an empty database, or run again with FORCE=1 to replace what is there." >&2; \
+		exit 1; \
+	fi; \
+	{ test -z "$(FORCE)" || cat db/restore-clear.sql; gzip -dc "$(DB)"; } \
+		| $(COMPOSE) exec -T db psql -U $(POSTGRES_ADMIN_USER) -d $(POSTGRES_DB) \
+			-X -q --single-transaction -v ON_ERROR_STOP=1 -f -; \
+	if [ -n "$(UPLOADS)" ]; then \
+		gzip -dc "$(UPLOADS)" | $(COMPOSE) exec -T web tar xf - -C /var/lib/doom; \
+	fi; \
+	echo "restore complete"
 
 ## ------------------------------------------------------------------- clean
 .PHONY: clean
 clean: ## Stop and DELETE all data volumes
+	@echo "About to destroy the Compose project '$(COMPOSE_PROJECT)' on this host."
+	@echo
+	@echo "Containers running in it:"
+	@if out=$$($(COMPOSE) --profile test ps --format '  {{.Name}}  ({{.Status}})' 2>&1); then \
+		echo "$${out:-  none - nothing is running}"; \
+	else echo "  could not list them - Compose said: $$out"; fi
+	@echo "Volumes it will remove:"
+	@if out=$$(docker volume ls --filter label=com.docker.compose.project=$(COMPOSE_PROJECT) --format '  {{.Name}}' 2>&1); then \
+		echo "$${out:-  none}"; \
+	else echo "  could not list them - Docker said: $$out"; fi
+	@echo
 	@echo "This destroys the database, every uploaded file, .env, and secrets."
+	@echo "If this host serves a live stack, do not continue - run 'make backup' first."
 	@read -p "Type 'yes' to continue: " ok; [ "$$ok" = "yes" ] || exit 1
 	$(COMPOSE) --profile test down -v --rmi local
 	@rm -f .env

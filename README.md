@@ -209,7 +209,32 @@ the internet at all.
 
 **Backups.** `make backup` covers the database *and* the uploads volume. A
 database dump alone is not a backup - every photo and document lives in the
-volume. `make restore` takes both.
+volume. It writes a matching pair into `backups/`, checks both archives, and if
+either step fails (database down, volume unreadable) exits non-zero and keeps
+neither file. The archives hold password hashes, TOTP secrets and every upload,
+so they are created `0600` in a `0700` directory (an existing `backups/` is
+tightened to `0700`; archives from earlier versions are not changed - `chmod`
+them yourself). They are not encrypted; encrypt them before they leave the host.
+
+**Restoring.** `make restore DB=backups/doom-db-<stamp>.sql.gz
+UPLOADS=backups/doom-uploads-<stamp>.tar.gz` takes both. It checks both
+archives first, then restores the database in a single transaction, so a
+failure changes nothing, and prints `restore complete` only when everything
+succeeded. It **refuses to run if the database already holds tables**: restore
+into an empty one, or add `FORCE=1` to drop what is there inside that same
+transaction and replace it with the backup. The uploads are unpacked by the web
+container's own user, so they come back owned by the app (uid 10001); do not
+unpack them with a host `tar` as root. The stack must be running (`make up`) for the uploads half.
+`tools/test_backup_restore.sh` exercises all of this against throwaway
+containers.
+
+**Rebuilding on a host that runs a live stack.** `make clean` deletes the
+`doom` Compose project's data volumes, `.env` and `secrets/`, and the project
+name is fixed, so a clean rebuild on a host with a live stack replaces the
+live deployment. Do a clean rebuild in a fresh clone or on a throwaway machine,
+never on a host with a live stack. If you must touch a live host, run
+`make backup` first. `make clean` prints the project, the running containers
+and the volumes it will remove before it asks you to type `yes`.
 
 **Changing anything in `db/init/` needs `make clean`.** Those scripts run only
 when the postgres data directory is empty; on an existing volume the entrypoint

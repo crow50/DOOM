@@ -117,6 +117,8 @@ jobs:
       - run: pip-compile --generate-hashes app/requirements-dev.in -o /tmp/requirements-dev-hashed.txt
       - run: diff -I '^[[:space:]]*#' /tmp/requirements-dev-hashed.txt app/requirements-dev.txt
       - run: python3 -m unittest discover -s tools/tests -v
+      # Runs the real backup and restore recipes against throwaway containers.
+      - run: bash tools/test_backup_restore.sh
       - run: make lint
 
   test:
