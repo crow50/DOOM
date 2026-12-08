@@ -169,7 +169,7 @@ def sheet():
         node = get_owned_or_404(Location, raw_id)
         ensure_label(node)
         labels.append({
-            "name": node.name,
+            "name": node.display_name,
             "subtitle": node.kind,
             "short_code": node.short_code,
             "qr": qr_data_uri(share_url(node)),
@@ -180,7 +180,7 @@ def sheet():
         node = get_owned_or_404(Item, raw_id)
         ensure_label(node)
         labels.append({
-            "name": node.name,
+            "name": node.display_name,
             "subtitle": "item",
             "short_code": node.short_code,
             "qr": qr_data_uri(share_url(node)),

@@ -745,6 +745,19 @@ so location dropdowns now lead with a `Recent` group drawn from the movement
 ledger. Most filing goes somewhere used minutes ago, and that should be one
 click rather than a scroll through a tree.
 
+**Amendment (December 2026): the rule holds for the life of the Item.** `quick`
+was the only path that checked it. `/items/new` accepted a blank name, `edit`
+could blank one, and removing an Item's last photo left an Item with neither.
+One module, `doom/item_identity.py`, now guards every path that creates an Item,
+saves its name, or removes a photo, and refuses a change that would leave an
+Item with neither. Items that already have neither are left alone until they
+gain one; nothing is backfilled. It stays application-level: no `CHECK` sees
+both tables, and a deferred trigger was rejected because nothing else in the
+schema uses one. Revisit that if code outside these views starts writing Items.
+Removing a nameless Item's last photo takes the Item's row lock, as count
+changes do (D-45), so two deletes cannot both pass the check. "A photo" means an
+attachment of kind `photo`; a document does not identify an Item at a glance.
+
 ---
 
 ## D-32 — A barcode is attacker-controlled input arriving through a camera

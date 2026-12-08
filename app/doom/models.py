@@ -404,6 +404,12 @@ class Location(UUIDMixin, TimestampMixin, ShareableMixin, db.Model):
     )
 
     @property
+    def display_name(self) -> str:
+        """Same name as an Item's, so a page that shows either kind can ask for
+        one thing. A Location is always named (``ck_locations_name_length``)."""
+        return self.name
+
+    @property
     def kind_label(self) -> str:
         return v.LOCATION_KIND_LABELS.get(self.kind, self.kind)
 
