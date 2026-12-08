@@ -23,7 +23,6 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required
-from sqlalchemy import or_, select
 
 from .. import item_identity, nodes
 from .. import validation as v
@@ -34,7 +33,8 @@ from ..security.audit import record_audit
 from ..security.authz import get_owned_for_update, get_owned_or_404
 from ..security.uploads import (
     UploadRejected,
-    delete_stored,
+    blobs_of,
+    delete_orphaned,
     resolve_stored_path,
     store_upload,
 )
@@ -201,34 +201,14 @@ def delete(attachment_id: str):
             flash(item_identity.REFUSE_LAST_PHOTO, "error")
             return redirect(_back(node_type, str(node_id)))
 
-    def still_referenced(name: str) -> bool:
-        """True when another attachment row points at the same blob.
-
-        Deduplication means one file can back several rows; deleting a row must
-        not pull the bytes out from under the others (T-47).
-        """
-        return db.session.execute(
-            select(Attachment.id).where(
-                Attachment.id != attachment.id,
-                or_(
-                    Attachment.stored_name == name,
-                    Attachment.thumbnail_name == name,
-                ),
-            ).limit(1)
-        ).scalar_one_or_none() is not None
-
-    delete_stored(
-        current_app.config["UPLOAD_DIR"],
-        attachment.stored_name,
-        attachment.thumbnail_name,
-        still_referenced=still_referenced,
-    )
+    blobs = blobs_of(Attachment.id == attachment.id)
 
     record_audit(
         action="upload_deleted", object_type="attachment", object_id=str(attachment.id)
     )
     db.session.delete(attachment)
     db.session.commit()
+    delete_orphaned(current_app.config["UPLOAD_DIR"], blobs)
 
     flash("File removed.", "info")
     return redirect(_back(node_type, str(node_id)))
