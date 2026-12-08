@@ -13,7 +13,7 @@ from flask import (
 from flask_login import current_user, login_required
 from sqlalchemy import func, select, text
 
-from .. import movements, nodes, validation as v
+from .. import item_identity, movements, nodes, validation as v
 from ..extensions import db, limiter
 from ..forms import (
     CheckoutForm,
@@ -251,7 +251,9 @@ def quick():
     photo. That invariant cannot live in the database - the photo is a row in
     ``attachments`` and the name is a column on ``items``, so no single CHECK
     sees both - which makes this the one deliberately application-level rule in
-    the schema.
+    the schema. ``doom.item_identity`` holds the same rule for the other paths
+    (create, edit, removing a photo); this one has to create the Item before its
+    photos exist, so it checks for itself.
 
     Uploads go through the existing ``store_upload()``, so the magic-byte
     sniff, re-encode and EXIF stripping all apply unchanged. There is no second
@@ -355,6 +357,11 @@ def create():
         form.location_id.data = request.args.get("location")
 
     if form.validate_on_submit():
+        # No photo can come with this form, so the name is the only way an Item
+        # created here can be told apart (D-31).
+        if not item_identity.is_identifiable(form.name.data, 0):
+            flash(item_identity.REFUSE_UNNAMED, "error")
+            return render_template("items/form.html", form=form, item=None)
         try:
             item = movements.capture(
                 current_user.id,
@@ -389,6 +396,13 @@ def edit(item_id: str):
         form.location_id.data = str(item.location_id) if item.location_id else ""
 
     if form.validate_on_submit():
+        # Refuse a save that would leave this Item with no name and no photo.
+        # One that already has neither is left alone (D-31 amendment).
+        photos = item_identity.photo_count(item.id)
+        if item_identity.would_unidentify(item.name, form.name.data, photos, photos):
+            flash(item_identity.REFUSE_UNNAMED, "error")
+            return render_template("items/form.html", form=form, item=item)
+
         item.name = (form.name.data or "").strip() or None
         item.barcode = form.barcode.data or None
         item.description = (form.description.data or "").strip() or None

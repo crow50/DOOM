@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import field, nfc_panel %}
-{% block title %}Label - {{ node.name }} - DOOM{% endblock %}
+{% block title %}Label - {{ node.display_name }} - DOOM{% endblock %}
 
 {% block scripts %}
   <script src="{{ url_for('static', filename='js/nfc.js') }}"></script>
@@ -14,10 +14,10 @@
 </div>
 
 <section class="panel">
-  <h2>{{ node.name }}</h2>
+  <h2>{{ node.display_name }}</h2>
 
   <div class="label-preview">
-    <img class="qr" src="{{ qr }}" alt="QR code for {{ node.name }}" width="180" height="180">
+    <img class="qr" src="{{ qr }}" alt="QR code for {{ node.display_name }}" width="180" height="180">
     <div>
       <p class="short-code">{{ node.short_code }}</p>
       <p class="muted small">
