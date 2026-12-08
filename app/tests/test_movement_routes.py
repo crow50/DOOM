@@ -235,8 +235,8 @@ class TestRecentGroupInTheLocationPicker:
         assert b"- all locations -" not in self.picker(client)
 
 
-class TestBackRedirectsStayOnOrigin:
-    """A failed Filing sends the user back where they came from - but only if that is this site (D-15)."""
+class TestFilingEndsOnTheItem:
+    """Filing ends on the Item's own page, like move and adjust, whatever the Referer says."""
 
     def fail_to_file(self, client, item, referer):
         return client.post(
@@ -252,9 +252,9 @@ class TestBackRedirectsStayOnOrigin:
         response = self.fail_to_file(client, item, "https://evil.example/phish")
 
         assert response.status_code == 302
-        assert "evil.example" not in response.headers["Location"]
+        assert response.headers["Location"] == f"/items/{item.id}"
 
-    def test_our_own_referrer_is_followed_as_a_relative_path(self, app, client, alice):
+    def test_our_own_referrer_is_not_followed_either(self, app, client, alice):
         item = an_unfiled_item(alice)
         login(client, "alice")
         # "Ours" is whatever PUBLIC_BASE_URL says: it differs between a local run and CI.
@@ -262,4 +262,16 @@ class TestBackRedirectsStayOnOrigin:
 
         response = self.fail_to_file(client, item, f"{origin}/items/?q=screws")
 
-        assert response.headers["Location"] == "/items/?q=screws"
+        assert response.headers["Location"] == f"/items/{item.id}"
+
+    def test_a_successful_filing_ends_on_the_item(self, client, alice, alice_bin):
+        item = an_unfiled_item(alice)
+        login(client, "alice")
+
+        response = client.post(
+            f"/items/{item.id}/file", data={"location_id": str(alice_bin.id)},
+            headers={"Referer": "https://evil.example/phish"},
+        )
+
+        assert response.status_code == 302
+        assert response.headers["Location"] == f"/items/{item.id}"
