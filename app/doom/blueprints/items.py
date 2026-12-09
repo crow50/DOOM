@@ -36,7 +36,7 @@ from ..security.authz import (
     uuid_or_404,
 )
 from ..security.lookup import LookupUnavailable, lookup_barcode
-from ..security.uploads import UploadRejected, store_upload
+from ..security.uploads import UploadRejected, blobs_of, delete_orphaned, store_upload
 from ..timeline import item_timeline
 
 logger = logging.getLogger(__name__)
@@ -628,12 +628,14 @@ def delete(item_id: str):
 
     location_id = item.location_id
     name = item.display_name
+    blobs = blobs_of(Attachment.item_id == item.id)
 
     record_audit(
         action="item_deleted", object_type="item", object_id=str(item.id), detail=name
     )
     db.session.delete(item)
     db.session.commit()
+    delete_orphaned(current_app.config["UPLOAD_DIR"], blobs)
 
     flash(f"Deleted {name}.", "info")
     if location_id:

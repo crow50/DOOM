@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import func, select
 
@@ -19,6 +19,7 @@ from ..location_tree import LocationTree, TreeError, child_depth
 from ..models import Attachment, DocLink, Item, Location
 from ..security.audit import record_audit
 from ..security.authz import get_owned_or_404, owned_query
+from ..security.uploads import blobs_of, delete_orphaned
 from ..timeline import location_timeline
 
 logger = logging.getLogger(__name__)
@@ -270,11 +271,13 @@ def delete(location_id: str):
     # it unfiled with nothing recorded, so say so first.  The path goes in the
     # note because the Movements' own Location ends are about to be nulled.
     tree = LocationTree.load(current_user.id)
+    subtree = tree.descendants(location.id)
     movements.unfile_all(
         current_user.id,
-        tree.descendants(location.id),
+        subtree,
         note=f"location deleted: {tree.path_label(location.id)}",
     )
+    blobs = blobs_of(Attachment.location_id.in_(subtree))
 
     record_audit(
         action="location_deleted", object_type="location",
@@ -282,6 +285,7 @@ def delete(location_id: str):
     )
     db.session.delete(location)
     db.session.commit()
+    delete_orphaned(current_app.config["UPLOAD_DIR"], blobs)
 
     flash(f"Deleted {name}.", "info")
     if parent_id:
