@@ -123,7 +123,7 @@
            data-share-url="{{ share_link }}"
            data-register-url="{{ url_for('nfc.register', node_type=node_type, node_id=node.id) }}"
            data-csrf="{{ csrf_token() }}"
-           data-node-name="{{ node.name }}">
+           data-node-name="{{ node.display_name }}">
     <h2>NFC tag</h2>
     <p class="muted small">
       Write this {{ node_type }}'s link to a tag. The tag points at the

@@ -23,18 +23,18 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required
-from sqlalchemy import or_, select
 
-from .. import nodes
+from .. import item_identity, nodes
 from .. import validation as v
 from ..extensions import db, limiter
 from ..forms import ConfirmForm
-from ..models import Attachment
+from ..models import Attachment, Item
 from ..security.audit import record_audit
-from ..security.authz import get_owned_or_404
+from ..security.authz import get_owned_for_update, get_owned_or_404
 from ..security.uploads import (
     UploadRejected,
-    delete_stored,
+    blobs_of,
+    delete_orphaned,
     resolve_stored_path,
     store_upload,
 )
@@ -189,34 +189,26 @@ def delete(attachment_id: str):
     node_type = "item" if attachment.item_id else "location"
     node_id = attachment.item_id or attachment.location_id
 
-    def still_referenced(name: str) -> bool:
-        """True when another attachment row points at the same blob.
+    if attachment.item_id and attachment.kind == "photo":
+        # Take the Item's row lock before counting, so two requests deleting its
+        # last two photos run one after the other and the second sees the first
+        # (the same mechanism as every count change, D-45).
+        item = get_owned_for_update(Item, attachment.item_id)
+        before = item_identity.photo_count(item.id)
+        after = item_identity.photo_count(item.id, excluding=attachment.id)
+        if item_identity.would_unidentify(item.name, item.name, before, after):
+            db.session.rollback()
+            flash(item_identity.REFUSE_LAST_PHOTO, "error")
+            return redirect(_back(node_type, str(node_id)))
 
-        Deduplication means one file can back several rows; deleting a row must
-        not pull the bytes out from under the others (T-47).
-        """
-        return db.session.execute(
-            select(Attachment.id).where(
-                Attachment.id != attachment.id,
-                or_(
-                    Attachment.stored_name == name,
-                    Attachment.thumbnail_name == name,
-                ),
-            ).limit(1)
-        ).scalar_one_or_none() is not None
-
-    delete_stored(
-        current_app.config["UPLOAD_DIR"],
-        attachment.stored_name,
-        attachment.thumbnail_name,
-        still_referenced=still_referenced,
-    )
+    blobs = blobs_of(Attachment.id == attachment.id)
 
     record_audit(
         action="upload_deleted", object_type="attachment", object_id=str(attachment.id)
     )
     db.session.delete(attachment)
     db.session.commit()
+    delete_orphaned(current_app.config["UPLOAD_DIR"], blobs)
 
     flash("File removed.", "info")
     return redirect(_back(node_type, str(node_id)))

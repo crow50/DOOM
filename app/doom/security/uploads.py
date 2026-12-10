@@ -474,6 +474,50 @@ def delete_stored(upload_dir: str, *names: str | None, still_referenced=None) ->
             logger.warning("upload_delete_failed", extra={"extra_fields": {"name": name}})
 
 
+def blobs_of(*conditions) -> set[str]:
+    """Names of the blobs (file and thumbnail) behind the Attachments matching
+    ``conditions``. Read this *before* deleting the rows: afterwards there is
+    nothing left to ask."""
+    from sqlalchemy import select
+
+    from ..extensions import db
+    from ..models import Attachment
+
+    names: set[str] = set()
+    for stored, thumbnail in db.session.execute(
+        select(Attachment.stored_name, Attachment.thumbnail_name).where(*conditions)
+    ):
+        names.update(n for n in (stored, thumbnail) if n)
+    return names
+
+
+def delete_orphaned(upload_dir: str, names: set[str]) -> None:
+    """Unlink the blobs in ``names`` that no Attachment row references any more.
+
+    Call it after the commit that removed the rows, never before: a commit that
+    fails must leave the bytes where the surviving rows can still find them.
+    """
+    from sqlalchemy import or_, select
+
+    from ..extensions import db
+    from ..models import Attachment
+
+    def in_use(name: str) -> bool:
+        return db.session.execute(
+            select(Attachment.id)
+            .where(or_(Attachment.stored_name == name, Attachment.thumbnail_name == name))
+            .limit(1)
+        ).scalar_one_or_none() is not None
+
+    try:
+        delete_stored(upload_dir, *sorted(names), still_referenced=in_use)
+    except Exception:
+        # The rows are already gone and committed; a failure here must not turn
+        # a delete that worked into an error page. Leftovers are only disk.
+        db.session.rollback()
+        logger.exception("upload_cleanup_failed")
+
+
 def storage_used(owner_id) -> int:
     from sqlalchemy import func, select
 

@@ -30,12 +30,16 @@ from typing import Any
 
 from ..models import Attachment, DocLink, Item, Location
 
+#: What the public sees for an Item with no name. Not ``Item.display_name``:
+#: that carries the date it was added, which is the owner's business.
+UNNAMED = "Unnamed item"
+
 
 def public_item(item: Item, *, attachments: list[Attachment], links: list[DocLink]) -> dict[str, Any]:
     """Everything a scanned item label may reveal, and nothing else."""
     return {
         "kind": "item",
-        "name": item.name,
+        "name": item.name or UNNAMED,
         "description": item.description,
         "quantity": item.quantity,
         "short_code": item.short_code,
@@ -75,7 +79,7 @@ def public_location(
         "short_code": location.short_code,
         "contents": [
             {
-                "name": item.name,
+                "name": item.name or UNNAMED,
                 "quantity": item.quantity,
                 # Present only when the item is separately shared. No token,
                 # no link - the template renders plain text instead.
