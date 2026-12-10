@@ -52,7 +52,7 @@ class TestQuickCapture:
                                follow_redirects=True)
 
         assert db.session.query(Item).count() == 0
-        assert b"photo or a name" in response.data
+        assert b"a document or a name" in response.data
 
     def test_capture_still_records_movement_and_audit(self, client, alice):
         from doom.models import AuditLog

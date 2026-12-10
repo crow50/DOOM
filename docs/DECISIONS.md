@@ -755,8 +755,17 @@ gain one; nothing is backfilled. It stays application-level: no `CHECK` sees
 both tables, and a deferred trigger was rejected because nothing else in the
 schema uses one. Revisit that if code outside these views starts writing Items.
 Removing a nameless Item's last photo takes the Item's row lock, as count
-changes do (D-45), so two deletes cannot both pass the check. "A photo" means an
-attachment of kind `photo`; a document does not identify an Item at a glance.
+changes do (D-45), so two deletes cannot both pass the check. "A photo" meant an
+attachment of kind `photo`; a document did not identify an Item at a glance.
+
+**Amendment (10 December 2026): a document counts too.** `quick` already
+accepted a PDF alone, so the paths disagreed. The rule now counts any attachment
+of an Item, photo or document: `item_identity.file_count` replaces
+`photo_count`, and deleting any file of an Item takes the row lock and is
+refused if it is the last one on a nameless Item. The glance argument still
+holds for display, so `Item.primary_photo` and `display_name` are unchanged: a
+nameless Item with only a document lists as "Unnamed · added <date>". Revisit
+if that proves confusing (e.g. fall back to the filename).
 
 ---
 

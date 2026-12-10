@@ -189,16 +189,16 @@ def delete(attachment_id: str):
     node_type = "item" if attachment.item_id else "location"
     node_id = attachment.item_id or attachment.location_id
 
-    if attachment.item_id and attachment.kind == "photo":
+    if attachment.item_id:
         # Take the Item's row lock before counting, so two requests deleting its
-        # last two photos run one after the other and the second sees the first
+        # last two files run one after the other and the second sees the first
         # (the same mechanism as every count change, D-45).
         item = get_owned_for_update(Item, attachment.item_id)
-        before = item_identity.photo_count(item.id)
-        after = item_identity.photo_count(item.id, excluding=attachment.id)
+        before = item_identity.file_count(item.id)
+        after = item_identity.file_count(item.id, excluding=attachment.id)
         if item_identity.would_unidentify(item.name, item.name, before, after):
             db.session.rollback()
-            flash(item_identity.REFUSE_LAST_PHOTO, "error")
+            flash(item_identity.REFUSE_LAST_FILE, "error")
             return redirect(_back(node_type, str(node_id)))
 
     blobs = blobs_of(Attachment.id == attachment.id)

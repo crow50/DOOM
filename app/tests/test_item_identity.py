@@ -1,4 +1,4 @@
-"""D-31: an Item has a name or a photo, and keeps one for its whole life.
+"""D-31: an Item has a name or a file (photo or document), and keeps one for its whole life.
 
 ``quick`` was the only path that checked it. ``/items/new`` accepted a blank
 name, ``edit`` could blank one, and deleting the last photo of a nameless Item
@@ -63,7 +63,7 @@ class TestTheCheck:
     def test_a_name_is_enough(self):
         assert item_identity.is_identifiable("Drill", 0)
 
-    def test_a_photo_is_enough(self):
+    def test_a_file_is_enough(self):
         assert item_identity.is_identifiable(None, 1)
 
     def test_neither_is_not_enough(self):
@@ -74,17 +74,17 @@ class TestTheCheck:
         assert not item_identity.is_identifiable("   ", 0)
         assert item_identity.is_identifiable("   ", 2)
 
-    def test_the_photo_count_counts_photos_not_documents(self, alice, alice_item):
+    def test_the_file_count_counts_photos_and_documents(self, alice, alice_item):
         add_photo(alice, alice_item, 1)
         add_photo(alice, alice_item, 2, kind="document")
 
-        assert item_identity.photo_count(alice_item.id) == 1
+        assert item_identity.file_count(alice_item.id) == 2
 
-    def test_the_photo_count_can_leave_one_out(self, alice, alice_item):
+    def test_the_file_count_can_leave_one_out(self, alice, alice_item):
         first = add_photo(alice, alice_item, 1)
-        add_photo(alice, alice_item, 2)
+        add_photo(alice, alice_item, 2, kind="document")
 
-        assert item_identity.photo_count(alice_item.id, excluding=first.id) == 1
+        assert item_identity.file_count(alice_item.id, excluding=first.id) == 1
 
 
 class TestCreate:
@@ -118,6 +118,18 @@ class TestEdit:
         db.session.refresh(alice_item)
         assert (alice_item.name, alice_item.quantity) == ("Cordless drill", 3)  # unchanged: quantity 3 is what the fixture already had
 
+    def test_blanking_the_name_is_allowed_when_the_item_has_only_a_document(
+        self, client, alice, alice_item
+    ):
+        add_photo(alice, alice_item, kind="document")
+        login(client, "alice")
+
+        response = client.post(f"/items/{alice_item.id}/edit", data=form(name="", quantity="3"))
+
+        assert response.status_code == 302
+        db.session.refresh(alice_item)
+        assert alice_item.name is None
+
     def test_blanking_the_name_is_allowed_when_the_item_has_a_photo(self, client, alice, alice_item):
         add_photo(alice, alice_item)
         login(client, "alice")
@@ -127,14 +139,6 @@ class TestEdit:
         assert response.status_code == 302
         db.session.refresh(alice_item)
         assert alice_item.name is None
-
-    def test_a_document_does_not_count_as_a_photo(self, client, alice, alice_item):
-        add_photo(alice, alice_item, kind="document")
-        login(client, "alice")
-
-        response = client.post(f"/items/{alice_item.id}/edit", data=form(name=""))
-
-        assert response.status_code == 200
 
     def test_renaming_is_allowed(self, client, alice, alice_item):
         login(client, "alice")
@@ -196,7 +200,7 @@ class TestDeletingPhotos:
         assert response.status_code == 302
         assert present(photo)
         page = client.get(f"/items/{item.id}").data.replace(b"&#39;", b"'")
-        assert item_identity.REFUSE_LAST_PHOTO.encode() in page
+        assert item_identity.REFUSE_LAST_FILE.encode() in page
 
     def test_the_last_photo_of_a_named_item_may_go(self, client, alice, alice_item):
         photo = add_photo(alice, alice_item)
@@ -216,7 +220,7 @@ class TestDeletingPhotos:
         assert not present(first)
         assert present(second)
 
-    def test_a_document_of_a_nameless_item_may_go(self, client, alice):
+    def test_a_document_of_a_nameless_item_may_go_while_another_file_remains(self, client, alice):
         item = nameless(alice)
         add_photo(alice, item, 1)
         document = add_photo(alice, item, 2, kind="document")
@@ -225,6 +229,28 @@ class TestDeletingPhotos:
         self.delete(client, document)
 
         assert not present(document)
+
+    def test_the_last_file_being_a_document_is_refused_for_a_nameless_item(self, client, alice):
+        item = nameless(alice)
+        document = add_photo(alice, item, 1, kind="document")
+        login(client, "alice")
+
+        self.delete(client, document)
+
+        assert present(document)
+        page = client.get(f"/items/{item.id}").data.replace(b"&#39;", b"'")
+        assert item_identity.REFUSE_LAST_FILE.encode() in page
+
+    def test_a_photo_may_go_when_a_document_remains(self, client, alice):
+        item = nameless(alice)
+        photo = add_photo(alice, item, 1)
+        document = add_photo(alice, item, 2, kind="document")
+        login(client, "alice")
+
+        self.delete(client, photo)
+
+        assert not present(photo)
+        assert present(document)
 
     def test_a_locations_photo_is_not_affected(self, client, alice, alice_bin):
         photo = Attachment(

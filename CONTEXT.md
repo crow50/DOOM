@@ -34,7 +34,7 @@ _Avoid_: Clutter, backlog
 ### Items
 
 **Item**:
-A thing recorded in the system, kept in a Location or Unfiled. It needs a name or a photo, and nothing else.
+A thing recorded in the system, kept in a Location or Unfiled. It needs a name or a file (a photo or a document), and nothing else.
 _Avoid_: Asset, product
 
 **Capture**:
