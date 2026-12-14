@@ -122,6 +122,8 @@ def download(attachment_id: str):
 
 
 @bp.route("/<attachment_id>/thumb")
+# Above login_required, so that anonymous requests are counted too.
+@limiter.limit(v.THUMBNAIL_RATE_LIMIT)
 @login_required
 def thumbnail(attachment_id: str):
     attachment = get_owned_or_404(Attachment, attachment_id)

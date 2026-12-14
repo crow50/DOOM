@@ -1948,3 +1948,20 @@ hostname) is inferred, not read from the release notes.
 decision and should wait until the job names here have settled. Unproven until
 Renovate's first run: the repology lookup for Alpine package names, and how it
 treats GitHub's queued or neutral code-scanning checks when judging a PR green.
+
+## D-47 — Thumbnails get their own rate limit
+
+`files.thumbnail` is limited to 5000 requests an hour per address, not the
+600-an-hour default (#124). A list page asks for up to 200 thumbnails, and
+authenticated responses are `no-store`, so every view fetched them all again:
+photos stopped loading on the fourth view.
+
+**Rejected: exempting the route.** It is authenticated and cheap, but a route
+with no limit at all is a bigger departure than the problem needs.
+
+**Rejected: short private caching for thumbnails.** It would be the first
+exception to `no-store` on anything a signed-in user sees, on a dataset that
+maps physical property.
+
+**What this does not do.** The count is still per address, so a household or an
+office shares it: 5000 is 25 views of a full list page in an hour between them.
