@@ -11,8 +11,12 @@ papers over exactly the behaviour that was broken.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 import pytest
-from conftest import open_share
+from conftest import login, open_share
+from sqlalchemy import event
+from doom.extensions import db
 
 
 class TestReferrerPolicy:
@@ -98,3 +102,41 @@ class TestCoreHeaders:
 
         response = open_share(client, alice_item.share_token)
         assert "noindex" in response.headers.get("X-Robots-Tag", "")
+
+
+@contextmanager
+def recorded_sql():
+    """Collect every SQL statement the application runs inside the block."""
+    statements: list[str] = []
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(db.engine, "before_cursor_execute", record)
+    try:
+        yield statements
+    finally:
+        event.remove(db.engine, "before_cursor_execute", record)
+
+
+class TestPublicResponsesSkipTheDatabase:
+    """Who is asking cannot change these responses, so it is never looked up (#123)."""
+
+    def test_signed_in_static_request_runs_no_sql(self, client, alice):
+        login(client, "alice")
+
+        with recorded_sql() as statements:
+            response = client.get("/static/css/doom.css")
+
+        assert response.status_code == 200
+        assert statements == []
+
+    @pytest.mark.parametrize("path", ["/healthz", "/robots.txt"])
+    def test_signed_in_probe_request_runs_no_sql(self, client, alice, path):
+        login(client, "alice")
+
+        with recorded_sql() as statements:
+            response = client.get(path)
+
+        assert response.status_code == 200
+        assert statements == []

@@ -48,6 +48,10 @@ PERMISSIONS_POLICY = ", ".join(
 )
 
 
+#: Besides static assets, the routes whose response holds no user data.
+PUBLIC_ENDPOINTS = frozenset({"main.healthz", "main.robots"})
+
+
 def _is_authenticated() -> bool:
     """True when a signed-in user is looking at this response."""
     try:
@@ -58,10 +62,12 @@ def _is_authenticated() -> bool:
         return False
 
 
-def _is_static(response: Response) -> bool:
+def _is_public(response: Response) -> bool:
+    """True when the response is the same for everyone who asks."""
     from flask import request
 
-    return bool(request.endpoint and request.endpoint.endswith("static"))
+    endpoint = request.endpoint or ""
+    return endpoint.endswith("static") or endpoint in PUBLIC_ENDPOINTS
 
 
 def apply_security_headers(response: Response) -> Response:
@@ -104,9 +110,10 @@ def apply_security_headers(response: Response) -> Response:
     # trade for this dataset; a deployment that needs the caching can relax it
     # to `private, max-age=…` and justify that as a deviation.
     #
-    # Static assets are exempt: they contain no user data and are served by
-    # Flask's own static handler.
-    if _is_authenticated() and not _is_static(response):
+    # Static assets, the health check and robots.txt are exempt: they contain
+    # no user data. They are ruled out FIRST because asking who is signed in
+    # loads the user and session rows (#123).
+    if not _is_public(response) and _is_authenticated():
         response.headers["Cache-Control"] = "no-store"
         response.headers["Pragma"] = "no-cache"          # HTTP/1.0 caches
         response.headers.setdefault("Vary", "Cookie")
