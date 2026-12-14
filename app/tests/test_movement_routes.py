@@ -198,9 +198,10 @@ class TestLocationDeleteRoute:
             assert item.location_id is None            # still here, now Unfiled
         # The foreign keys null the old Location on the Movement; the path in
         # the note is what remembers where it was.
-        assert {(m.kind, m.reason) for item in (on_shelf, in_bin) for m in movements_of(item)} == {
-            ("unfiled", "location deleted: Depot / Shelf 2")
-        }
+        for item in (on_shelf, in_bin):
+            assert [(m.kind, m.reason) for m in movements_of(item)] == [
+                ("unfiled", "location deleted: Depot / Shelf 2")
+            ]
 
 
 class TestSeed:

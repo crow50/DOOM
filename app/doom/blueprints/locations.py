@@ -194,6 +194,7 @@ def create():
             parent_id=parent.id if parent else None,
             kind=form.kind.data,
             name=form.name.data.strip(),
+            address=(form.address.data or "").strip() or None,
             notes=(form.notes.data or "").strip() or None,
             depth=depth,
         )
@@ -239,6 +240,7 @@ def edit(location_id: str):
 
         location.name = form.name.data.strip()
         location.kind = form.kind.data
+        location.address = (form.address.data or "").strip() or None
         location.notes = (form.notes.data or "").strip() or None
 
         record_audit(
