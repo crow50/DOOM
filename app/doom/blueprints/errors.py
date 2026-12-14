@@ -18,6 +18,8 @@ import logging
 from flask import Flask, g, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 
+from ..extensions import db
+
 logger = logging.getLogger(__name__)
 
 #: Messages are generic on purpose.  "No such user" versus "wrong password",
@@ -52,6 +54,20 @@ _FALLBACK_HTML = (
     "<title>{status}</title></head><body>"
     "<h1>{title}</h1><p>{detail}</p>{reference}</body></html>"
 )
+
+
+def _rollback_session() -> None:
+    """Make the session usable again before a server-error page is rendered.
+
+    After a failed flush the session refuses every query until it is rolled
+    back, including the one the layout makes to show who is signed in, so the
+    page would otherwise always be the bare fallback (#119).  A rollback that
+    fails is logged and ignored: it must not cost the user the page.
+    """
+    try:
+        db.session.rollback()
+    except Exception:
+        logger.exception("error_rollback_failed")
 
 
 def _render(status: int, correlation_id: str | None = None):
@@ -108,6 +124,7 @@ def init_app(app: Flask) -> None:
                 extra={"extra_fields": {"status": status, "name": exc.name}},
                 exc_info=exc,
             )
+            _rollback_session()
             return _render(status, correlation_id)
 
         # Client errors are logged with their reason but never shown one.
@@ -138,4 +155,5 @@ def init_app(app: Flask) -> None:
             "unhandled_exception",
             extra={"extra_fields": {"type": type(exc).__name__}},
         )
+        _rollback_session()
         return _render(500, correlation_id)
