@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 
 import pytest
-from conftest import login
+from conftest import login, sync
 
 from doom import validation as v
 from doom.extensions import db
@@ -41,6 +41,15 @@ def chain(owner, *names):
 
 def names(locations):
     return [loc.name for loc in locations]
+
+
+def parents_above(node) -> int:
+    """The real depth, counted from the parent links rather than the cache."""
+    count = 0
+    while node.parent_id is not None:
+        node = db.session.get(Location, node.parent_id)
+        count += 1
+    return count
 
 
 class TestPath:
@@ -204,20 +213,42 @@ class TestScreens:
 
         assert "Depot / Shelf 2 / Red tote" in body
 
-    def test_an_edit_that_would_nest_too_deep_says_so_and_changes_nothing(self, client, alice):
+    @pytest.mark.parametrize("parent_depth, moved", [
+        pytest.param(v.LOCATION_DEPTH_MAX, ["t0"], id="itself-too-deep"),
+        pytest.param(v.LOCATION_DEPTH_MAX, ["t0", "t1", "t2"], id="subtree-too-deep"),
+        # t0 would fit at depth 11 and t1 at 12; only t2 would not.
+        pytest.param(v.LOCATION_DEPTH_MAX - 2, ["t0", "t1", "t2"], id="only-a-grandchild-too-deep"),
+    ])
+    def test_an_edit_that_would_nest_too_deep_says_so_and_changes_nothing(
+        self, client, alice, parent_depth, moved
+    ):
         deep = chain(alice, *[f"d{i}" for i in range(v.LOCATION_DEPTH_MAX + 1)])
-        tall_root, tall_mid, _ = chain(alice, "t0", "t1", "t2")
+        subtree = chain(alice, *moved)
         login(client, "alice")
 
-        response = client.post(f"/locations/{tall_root.id}/edit", data={
-            "name": "t0", "kind": "bin", "parent_id": str(deep[-1].id),
+        response = client.post(f"/locations/{subtree[0].id}/edit", data={
+            "name": "t0", "kind": "bin", "parent_id": str(deep[parent_depth].id),
         })
 
         assert response.status_code == 200
         assert b"at most" in response.data
-        db.session.refresh(tall_root)
-        db.session.refresh(tall_mid)
-        assert (tall_root.parent_id, tall_root.depth, tall_mid.depth) == (None, 0, 1)
+        sync()
+        assert subtree[0].parent_id is None
+        assert [node.depth for node in subtree] == list(range(len(moved)))
+
+    def test_after_an_accepted_move_every_stored_depth_is_the_real_depth(self, client, alice):
+        shallow = chain(alice, *[f"d{i}" for i in range(v.LOCATION_DEPTH_MAX - 2)])
+        subtree = chain(alice, "t0", "t1", "t2")
+        login(client, "alice")
+
+        client.post(f"/locations/{subtree[0].id}/edit", data={
+            "name": "t0", "kind": "bin", "parent_id": str(shallow[-1].id),
+        })
+
+        sync()
+        assert [(parents_above(node), node.depth) for node in subtree] == [
+            (10, 10), (11, 11), (12, 12),
+        ]
 
     def test_an_edit_can_move_a_location_and_its_subtree(self, client, alice):
         _, shelf, tote = chain(alice, "Depot", "Shelf 2", "Red tote")

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import select
 
-from conftest import login, open_share
+from conftest import login, open_share, sync
 from doom import validation as v
 from doom.extensions import db
 from doom.models import Item, Location, new_share_token
@@ -112,6 +113,70 @@ class TestAddress:
 
         node = db.session.query(Location).filter_by(name="A bin").first()
         assert node is None or node.address is None
+
+    def test_a_new_site_keeps_the_address_it_was_given(self, client, alice):
+        login(client, "alice")
+
+        client.post("/locations/new", data={
+            "name": "HQ", "kind": "site", "parent_id": "",
+            "address": "  12 Elm Street, Springfield \n",
+        })
+
+        assert saved_address("HQ") == "12 Elm Street, Springfield"
+
+    def test_editing_a_site_replaces_its_address_and_clearing_it_stores_null(
+        self, client, alice
+    ):
+        site = Location(
+            owner_id=alice.id, kind="site", name="HQ",
+            address="12 Elm Street, Springfield", depth=0,
+        )
+        db.session.add(site)
+        db.session.commit()
+        login(client, "alice")
+        form = {"name": "HQ", "kind": "site", "parent_id": ""}
+
+        client.post(f"/locations/{site.id}/edit",
+                    data={**form, "address": " 4 Oak Road, Shelbyville "})
+        assert saved_address("HQ") == "4 Oak Road, Shelbyville"
+
+        client.post(f"/locations/{site.id}/edit", data={**form, "address": "   "})
+        assert saved_address("HQ") is None
+
+    def test_searching_part_of_an_address_finds_the_site(self, client, alice):
+        login(client, "alice")
+        created = client.post("/locations/new", data={
+            "name": "HQ", "kind": "site", "parent_id": "",
+            "address": "12 Elm Street, Springfield",
+        })
+
+        results = client.get("/search?q=Elm+Str").get_data(as_text=True)
+
+        assert f'href="{created.headers["Location"]}"' in results
+
+    def test_an_address_entered_on_the_form_stays_off_the_shared_page(self, client, alice):
+        login(client, "alice")
+        created = client.post("/locations/new", data={
+            "name": "HQ", "kind": "site", "parent_id": "",
+            "address": "12 Elm Street, Springfield",
+        })
+        # The owner sees it, so there is something for the shared page to leak.
+        assert b"Elm Street" in client.get(created.headers["Location"]).data
+
+        site = db.session.scalar(select(Location).where(Location.name == "HQ"))
+        site.visibility, site.share_token = "shared", new_share_token()
+        db.session.commit()
+        response = open_share(client, site.share_token)
+
+        assert response.status_code == 200
+        assert b"Elm Street" not in response.data
+        assert b"Springfield" not in response.data
+
+
+def saved_address(name: str) -> str | None:
+    """The column itself: no page tells an empty string apart from NULL."""
+    sync()
+    return db.session.scalar(select(Location.address).where(Location.name == name))
 
 
 class TestRedirects:
