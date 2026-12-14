@@ -372,6 +372,12 @@ SHARE_RATE_LIMIT = "30 per minute;300 per hour"
 WRITE_RATE_LIMIT = "120 per minute;2000 per hour"
 UPLOAD_RATE_LIMIT = "30 per minute;300 per hour"
 
+#: A list page asks for up to 200 thumbnails, and authenticated responses are
+#: never cached, so every view fetches them all again. Under the default limit
+#: photos stopped loading on the fourth view (#124). Its own, higher limit
+#: rather than an exemption.
+THUMBNAIL_RATE_LIMIT = "5000 per hour"
+
 #: Consecutive failures before an account is locked.
 LOCKOUT_THRESHOLD = 5
 
