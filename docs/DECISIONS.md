@@ -1068,7 +1068,16 @@ straight out of `/proc/<pid>/environ`. The application reads
 `SECRET_KEY_FILE` and friends from mounted files and assembles the two DSNs
 in-process (`config.py`), so no password reaches any process environment.
 Verified by `make verify-secrets`, which greps every process environment and
-`docker inspect` for the secret *values*.
+`docker inspect` of every running container for the secret *values*, and by
+`make check-secret-env` (`tools/check_secret_env.py`), the static half: it
+searches the rendered Compose `environment`, `command` and `entrypoint` of
+every service, and the Makefile's `docker` command lines, for the same values.
+That second check is what makes "no password reaches any process environment"
+a claim about the stack and not only about `web`. It runs in CI before the
+stack starts. Leaks that are known and not yet fixed are listed in
+`tools/secret-env-allowlist.txt`, each against the issue that removes it; the
+check fails on a leak that is not listed and on a listed entry that no longer
+leaks, so the list only shrinks (#48, #49).
 
 **A second claim I had to walk back.** The first version of this used a shell
 entrypoint to build `DATABASE_URL` and `REDIS_URL` and `export` them before
