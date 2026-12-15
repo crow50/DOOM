@@ -47,13 +47,14 @@ class TestSerializerOmissions:
         model = public_location(alice_bin, items=[], links=[])
         assert "movements" not in model
 
-    def test_view_models_hold_exactly_what_a_shared_page_shows(
+    def test_view_models_have_exactly_these_top_level_fields(
         self, alice_item, alice_bin
     ):
         """Shared pages are text-only (D-11).
 
         No public route serves files, so a view model has no business naming
-        one. The sets are exact: a new field is a decision to publish it.
+        one. The sets are exact: a new field is a decision to publish it. They
+        cover the top level only, not the entries in ``contents`` or ``links``.
         """
         item = public_item(alice_item, links=[])
         location = public_location(alice_bin, items=[], links=[])
