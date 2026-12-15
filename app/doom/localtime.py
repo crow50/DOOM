@@ -13,6 +13,8 @@ from __future__ import annotations
 from datetime import date, datetime, time, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from flask_login import current_user
+
 UTC_NAME = "UTC"
 DEFAULT_FORMAT = "%Y-%m-%d %H:%M"
 
@@ -67,9 +69,7 @@ def current_zone_name() -> str:
 
 
 def _current_zone_name() -> str | None:
-    # Imported here so this module stays usable without a request.
-    from flask_login import current_user
-
+    """The signed-in user's stored preference, unresolved; None if there is none."""
     if getattr(current_user, "is_authenticated", False):
         return current_user.timezone
     return None

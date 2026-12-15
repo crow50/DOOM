@@ -60,7 +60,8 @@ def search_items(term: str, limit: int = None) -> tuple[list, int]:
     (``ILIKE``, so "dri" finds the drill), or, for terms of
     ``SEARCH_MIN_FTS_LENGTH`` or more characters, when it matches the item's
     text as full-text search (stemming: "drills" finds "drill"). Results are
-    ranked by full-text relevance, then by name.
+    ranked by full-text relevance, then by name; a shorter term has no
+    relevance score and is ordered by name alone.
 
     The query is one ``id IN (<union of one query per way to match>)``, and
     that shape is what makes it indexable. Written as a single ``OR``, the two

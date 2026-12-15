@@ -14,7 +14,8 @@ Two kinds of index, because there are two ways a term can match:
 
 The expressions are written out here rather than imported, so this revision
 keeps meaning what it meant when it was written. They must equal the ones in
-``doom/searchindex.py``; ``test_migrations_match_models`` fails if they drift.
+``doom/searchindex.py``; ``test_migrations_match_models.py`` fails if they drift,
+because it compares the index definitions the migrations and the models build.
 
 Additive only: no column or row changes. Building the indexes reads each table
 once, which is quick at the size a household inventory reaches.
