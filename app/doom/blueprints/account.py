@@ -27,6 +27,7 @@ from flask_login import current_user, login_required
 from sqlalchemy import func, select
 
 from .. import validation as v
+from ..audit_labels import feed_label
 from ..extensions import db
 from ..forms import (
     ChangePasswordForm,
@@ -47,43 +48,9 @@ logger = logging.getLogger(__name__)
 
 bp = Blueprint("account", __name__, url_prefix="/account")
 
-#: Audit actions rendered as readable sentences. Anything not listed falls
-#: back to the raw action name rather than being hidden - an activity feed
-#: that silently drops events it does not recognise is worse than an ugly one.
-ACTION_LABELS = {
-    "login": "Signed in",
-    "logout": "Signed out",
-    "login_failed": "Failed sign-in attempt",
-    "login_blocked": "Sign-in blocked (account locked)",
-    "account_locked": "Account locked after repeated failures",
-    "register": "Account created",
-    "password_changed": "Password changed",
-    "password_change_failed": "Failed password change",
-    "location_created": "Created a location",
-    "location_updated": "Updated a location",
-    "location_deleted": "Deleted a location",
-    "item_created": "Added an item",
-    "item_updated": "Updated an item",
-    "item_deleted": "Deleted an item",
-    "item_moved": "Moved an item",
-    "item_quantity_adjusted": "Adjusted a quantity",
-    "upload_stored": "Uploaded a file",
-    "upload_rejected": "Upload rejected",
-    "upload_deleted": "Deleted a file",
-    "link_added": "Added a documentation link",
-    "share_updated": "Changed sharing settings",
-    "share_token_rotated": "Issued a new share link",
-    "share_viewed": "A shared link was opened",
-    "share_pin_accepted": "Share PIN accepted",
-    "share_pin_rejected": "Share PIN rejected",
-    "nfc_tag_registered": "Registered an NFC tag",
-    "nfc_tag_reassigned": "Reassigned an NFC tag",
-    "access_denied": "Blocked access attempt",
-}
-
 
 def _describe(entry: AuditLog) -> str:
-    return ACTION_LABELS.get(entry.action, entry.action.replace("_", " ").capitalize())
+    return feed_label(entry.action)
 
 
 @bp.route("/", methods=["GET", "POST"])
@@ -290,10 +257,19 @@ def activity():
     except (TypeError, ValueError):
         page = 1
 
-    # Filter value is checked against the known set rather than passed to the
-    # query as given - an allowlist, like every other user-chosen enum here.
+    # The dropdown offers the actions this user has rows for, so that same set
+    # is the allowlist. Checking against a separate label map is how the filter
+    # came to offer choices it then ignored (#110). A value outside the set -
+    # including another account's action - is dropped rather than queried.
+    present = db.session.execute(
+        select(AuditLog.action)
+        .where(AuditLog.actor_user_id == current_user.id)
+        .group_by(AuditLog.action)
+        .order_by(AuditLog.action)
+    ).scalars().all()
+
     action = request.args.get("action") or ""
-    if action and action not in ACTION_LABELS:
+    if action not in present:
         action = ""
 
     query = select(AuditLog).where(AuditLog.actor_user_id == current_user.id)
@@ -311,13 +287,6 @@ def activity():
         .limit(size)
     ).scalars().all()
 
-    present = db.session.execute(
-        select(AuditLog.action)
-        .where(AuditLog.actor_user_id == current_user.id)
-        .group_by(AuditLog.action)
-        .order_by(AuditLog.action)
-    ).scalars().all()
-
     return render_template(
         "account/activity.html",
         entries=[(e, _describe(e)) for e in rows],
@@ -325,7 +294,7 @@ def activity():
         pages=max(1, (total + size - 1) // size),
         total=total,
         action=action,
-        actions=[(a, ACTION_LABELS.get(a, a)) for a in present],
+        actions=[(a, feed_label(a)) for a in present],
     )
 
 
