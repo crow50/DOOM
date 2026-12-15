@@ -14,7 +14,7 @@ import re
 
 import doom
 from conftest import audit, login
-from doom.audit_labels import AUDIT_LABELS, feed_label, history_label
+from doom.audit_labels import AUDIT_LABELS, audit_label
 
 DOOM_SRC = pathlib.Path(doom.__file__).parent
 
@@ -42,19 +42,14 @@ class TestRegistryCoversTheCode:
         missing = sorted(emitted_actions() - set(AUDIT_LABELS))
         assert not missing, f"audit actions with no label in audit_labels.py: {missing}"
 
-    def test_feed_labels_are_distinct(self):
-        # The filter dropdown shows feed labels; two actions sharing one would
+    def test_labels_are_distinct(self):
+        # The filter dropdown shows the labels; two actions sharing one would
         # be indistinguishable there.
-        labels = [feed_label(a) for a in AUDIT_LABELS]
+        labels = list(AUDIT_LABELS.values())
         assert len(labels) == len(set(labels))
 
     def test_unknown_action_falls_back_to_a_readable_name(self):
-        assert feed_label("some_new_thing") == "Some new thing"
-        assert history_label("some_new_thing") == "Some new thing"
-
-    def test_history_wording_is_kept_where_it_differs(self):
-        assert feed_label("upload_stored") == "Uploaded a file"
-        assert history_label("upload_stored") == "File uploaded"
+        assert audit_label("some_new_thing") == "Some new thing"
 
 
 def _event_cells(body: str) -> list[str]:
@@ -81,28 +76,43 @@ class TestActivityFilter:
             body = client.get(f"/account/activity?action={action}").data.decode()
             # Every row shown is that action (the sign-in that opened the page
             # is a "login" row, so "login" legitimately has more than one)...
-            assert set(_event_cells(body)) == {feed_label(action)}, action
+            assert set(_event_cells(body)) == {audit_label(action)}, action
             # ...and the row seeded for it is among them.
             assert _detail_cells(body) == [action], action
 
-    def test_an_action_the_registry_has_never_heard_of_still_filters(
+    def test_an_action_outside_the_registry_is_not_offered_or_applied(
         self, client, alice
     ):
-        # Old rows can carry an action the code no longer emits. Offering it in
-        # the dropdown and then ignoring the choice is the bug this fixes.
+        # Old rows can carry an action the code no longer emits. It still shows
+        # in the feed, but offering it in the dropdown and then ignoring the
+        # choice is the bug this fixes - so it is not offered, and a hand-typed
+        # value is rejected rather than queried.
         audit("legacy_thing", actor=alice, detail="legacy")
         audit("item_created", actor=alice, detail="current")
         login(client, "alice")
 
-        body = client.get("/account/activity?action=legacy_thing").data.decode()
-        assert _detail_cells(body) == ["legacy"]
+        body = client.get("/account/activity").data.decode()
+        assert "legacy" in _detail_cells(body)
+        assert 'value="legacy_thing"' not in body
 
-    def test_an_action_nobody_performed_shows_everything(self, client, alice):
+        body = client.get("/account/activity?action=legacy_thing").data.decode()
+        assert {"legacy", "current"} <= set(_detail_cells(body))
+
+    def test_only_actions_the_user_has_rows_for_are_offered(self, client, alice):
+        audit("item_created", actor=alice)
+        login(client, "alice")
+
+        body = client.get("/account/activity").data.decode()
+        offered = re.findall(r'<option value="([a-z_]+)"', body)
+        assert "item_created" in offered
+        assert "totp_enabled" not in offered
+
+    def test_a_registry_action_nobody_performed_shows_nothing(self, client, alice):
         audit("item_created", actor=alice, detail="mine")
         login(client, "alice")
 
         body = client.get("/account/activity?action=totp_enabled").data.decode()
-        assert _detail_cells(body) == ["mine"]
+        assert _detail_cells(body) == []
 
     def test_another_users_action_is_not_a_filter_for_me(self, client, alice, bob):
         audit("item_created", actor=alice, detail="alice-row")
@@ -111,4 +121,4 @@ class TestActivityFilter:
 
         body = client.get("/account/activity?action=totp_enabled").data.decode()
         assert "bob-row" not in body
-        assert _detail_cells(body) == ["alice-row"]
+        assert _detail_cells(body) == []

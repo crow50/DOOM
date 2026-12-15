@@ -30,7 +30,7 @@ from typing import Literal
 from sqlalchemy import or_, select
 
 from . import validation as v
-from .audit_labels import history_label
+from .audit_labels import audit_label
 from .extensions import db
 from .models import AuditLog, Checkout, Item, Location, Movement
 from .movements import Kind
@@ -250,7 +250,7 @@ def _audit_events(object_id: str, object_type: str, current_user_id, limit: int)
         events.append(Event(
             at=row.created_at,
             kind="audit",
-            summary=history_label(row.action),
+            summary=audit_label(row.action),
             detail=row.detail,
             actor=None if anonymous else _audit_actor_label(row, current_user_id),
             # The address a shared link was opened from is the useful part of

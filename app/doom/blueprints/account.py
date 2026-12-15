@@ -27,7 +27,7 @@ from flask_login import current_user, login_required
 from sqlalchemy import func, select
 
 from .. import validation as v
-from ..audit_labels import feed_label
+from ..audit_labels import AUDIT_LABELS, audit_label
 from ..extensions import db
 from ..forms import (
     ChangePasswordForm,
@@ -47,10 +47,6 @@ from ..security.uploads import storage_used
 logger = logging.getLogger(__name__)
 
 bp = Blueprint("account", __name__, url_prefix="/account")
-
-
-def _describe(entry: AuditLog) -> str:
-    return feed_label(entry.action)
 
 
 @bp.route("/", methods=["GET", "POST"])
@@ -174,7 +170,7 @@ def _profile_context() -> dict:
             "used": storage_used(current_user.id),
             "quota": v.STORAGE_QUOTA_BYTES,
         },
-        recent=[(e, _describe(e)) for e in recent],
+        recent=[(e, audit_label(e.action)) for e in recent],
     )
 
 
@@ -257,10 +253,11 @@ def activity():
     except (TypeError, ValueError):
         page = 1
 
-    # The dropdown offers the actions this user has rows for, so that same set
-    # is the allowlist. Checking against a separate label map is how the filter
-    # came to offer choices it then ignored (#110). A value outside the set -
-    # including another account's action - is dropped rather than queried.
+    # The registry is the allowlist, and the dropdown offers only the registry
+    # actions this user has rows for - so every option offered is one that
+    # filters (#110). A value outside the registry is dropped rather than
+    # queried; an old row with an action the code no longer emits still shows in
+    # the unfiltered feed, it just is not a filter choice.
     present = db.session.execute(
         select(AuditLog.action)
         .where(AuditLog.actor_user_id == current_user.id)
@@ -269,7 +266,7 @@ def activity():
     ).scalars().all()
 
     action = request.args.get("action") or ""
-    if action not in present:
+    if action not in AUDIT_LABELS:
         action = ""
 
     query = select(AuditLog).where(AuditLog.actor_user_id == current_user.id)
@@ -289,12 +286,12 @@ def activity():
 
     return render_template(
         "account/activity.html",
-        entries=[(e, _describe(e)) for e in rows],
+        entries=[(e, audit_label(e.action)) for e in rows],
         page=page,
         pages=max(1, (total + size - 1) // size),
         total=total,
         action=action,
-        actions=[(a, feed_label(a)) for a in present],
+        actions=[(a, audit_label(a)) for a in present if a in AUDIT_LABELS],
     )
 
 
@@ -347,7 +344,7 @@ def export_csv():
             _csv_safe(entry.created_at.isoformat()),
             _csv_safe(current_user.username),
             _csv_safe(entry.action),
-            _csv_safe(_describe(entry)),
+            _csv_safe(audit_label(entry.action)),
             _csv_safe(entry.object_type),
             _csv_safe(entry.object_id),
             _csv_safe(entry.detail),
