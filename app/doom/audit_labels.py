@@ -14,7 +14,7 @@ not recognise is worse than an ugly one - but it is not offered as a filter.
 
 from __future__ import annotations
 
-AUDIT_LABELS: dict[str, str] = {
+AUDIT_LABELS: dict[str, str] = {  # nosec B105 - action names that happen to contain "password" or "token"
     # Signing in and out
     "login": "Signed in",
     "logout": "Signed out",
