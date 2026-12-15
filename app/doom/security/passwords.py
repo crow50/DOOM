@@ -171,8 +171,9 @@ def verify_password(stored_hash: str | None, candidate: str) -> bool:
 def needs_rehash(stored_hash: str) -> bool:
     """True when a hash predates the current cost parameters.
 
-    Called after a successful login, while the plaintext is briefly available,
-    so raising the cost settings silently upgrades every account as its owner
+    Called once a sign-in password has verified, while the plaintext is briefly
+    available - before any second factor, which arrives without it - so
+    raising the cost settings silently upgrades every account as its owner
     next signs in - no reset email, no forced rotation.
     """
     try:

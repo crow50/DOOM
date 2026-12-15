@@ -11,10 +11,12 @@ from __future__ import annotations
 import re
 
 import pytest
+from argon2 import PasswordHasher
 from conftest import login
 from doom.extensions import db
 from doom.models import RecoveryCode, UserSession
 from doom.security import mfa, totp
+from doom.security.passwords import needs_rehash, verify_password
 
 PASSWORD = "a-long-enough-passphrase"
 
@@ -362,3 +364,74 @@ class TestRemoval:
         assert db.session.execute(
             db.select(RecoveryCode).where(RecoveryCode.user_id == alice.id)
         ).scalars().all() == []
+
+
+def age_hash(user) -> str:
+    """Give the account a hash made under older, cheaper Argon2 parameters."""
+    weak = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1).hash(PASSWORD)
+    user.password_hash = weak
+    db.session.commit()
+    assert needs_rehash(weak)
+    return weak
+
+
+def assert_upgraded(user) -> None:
+    db.session.refresh(user)
+    assert not needs_rehash(user.password_hash)
+    assert verify_password(user.password_hash, PASSWORD)
+
+
+class TestPasswordHashUpgrade:
+    """Raising the Argon2 parameters reaches every account at its next sign-in."""
+
+    def test_an_account_with_a_factor_is_upgraded(self, client, alice):
+        secret = enrol(alice)
+        age_hash(alice)
+
+        password_step(client)
+        client.post("/login/verify", data={"code": totp.code_at(secret)})
+
+        assert client.get("/locations/").status_code == 200
+        assert_upgraded(alice)
+
+    def test_so_is_one_signing_in_with_a_recovery_code(self, client, alice):
+        enrol(alice)
+        codes = mfa.issue(alice)
+        db.session.commit()
+        age_hash(alice)
+
+        password_step(client)
+        client.post("/login/verify", data={"recovery_code": codes[0]})
+
+        assert client.get("/locations/").status_code == 200
+        assert_upgraded(alice)
+
+    def test_the_password_step_is_enough_even_if_the_code_is_wrong(
+        self, client, alice
+    ):
+        """Same password, stronger parameters: nothing about the factor changes."""
+        enrol(alice)
+        age_hash(alice)
+
+        password_step(client)
+        client.post("/login/verify", data={"code": "000000"})
+
+        assert client.get("/locations/").status_code == 302
+        assert_upgraded(alice)
+
+    def test_a_wrong_password_leaves_the_hash_alone(self, client, alice):
+        enrol(alice)
+        weak = age_hash(alice)
+
+        client.post("/login", data={"username": "alice", "password": "x" * 24})
+
+        db.session.refresh(alice)
+        assert alice.password_hash == weak
+
+    def test_an_account_without_a_factor_is_still_upgraded(self, client, alice):
+        age_hash(alice)
+
+        password_step(client)
+
+        assert client.get("/locations/").status_code == 200
+        assert_upgraded(alice)

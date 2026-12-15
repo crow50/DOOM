@@ -235,9 +235,13 @@ def login():
         # the same time as a known one.
         stored = user.password_hash if user else None
         if verify_password(stored, form.password.data) and user is not None:
+            # Here rather than in _finish_login: this is the only request
+            # that ever holds the plaintext, and a second factor finishes in
+            # a later one. Both paths below commit it with their audit row.
+            _upgrade_password_hash(user, form.password.data)
             if user.has_totp:
                 return _begin_second_factor(user)
-            _finish_login(user, form.password.data)
+            _finish_login(user)
             return redirect(safe_redirect_target("locations.index"))
 
         if user is not None:
@@ -247,6 +251,19 @@ def login():
         form.password.errors.append(GENERIC_LOGIN_FAILURE)
 
     return render_template("auth/login.html", form=form)
+
+
+def _upgrade_password_hash(user: User, plaintext: str) -> None:
+    """Re-hash a password stored under older Argon2 parameters.
+
+    Only for a plaintext that has just verified against the stored hash.
+    """
+    if needs_rehash(user.password_hash):
+        user.password_hash = hash_password(plaintext)
+        logger.info(
+            "password_hash_upgraded",
+            extra={"extra_fields": {"user_id": str(user.id)}},
+        )
 
 
 def _begin_second_factor(user: User):
@@ -322,7 +339,7 @@ def verify():
 
         if recovery:
             if mfa.consume(user, recovery):
-                _finish_login(user, None)
+                _finish_login(user)
                 remaining = mfa.remaining(user)
                 record_audit(
                     action="login_recovery_code", object_type="user",
@@ -344,7 +361,7 @@ def verify():
                 # Recorded before the session exists, so a code cannot be
                 # replayed into a second session even in the same time step.
                 user.totp_last_step = step
-                _finish_login(user, None)
+                _finish_login(user)
                 return redirect(destination or url_for("locations.index"))
 
         _record_failure(user)
@@ -360,7 +377,7 @@ def verify():
     return render_template("auth/verify.html", form=form)
 
 
-def _finish_login(user: User, plaintext: str | None) -> None:
+def _finish_login(user: User) -> None:
     """Establish an authenticated session."""
     # Session fixation defence (T-04): discard anything an attacker may have
     # planted in the pre-login session before writing the authenticated
@@ -370,17 +387,6 @@ def _finish_login(user: User, plaintext: str | None) -> None:
     user.failed_login_count = 0
     user.locked_until = None
     user.last_login_at = utcnow()
-
-    # The plaintext is available only here, and only when the second factor
-    # was a code rather than a recovery code - a recovery-code sign-in never
-    # sees the password, so there is nothing to rehash from and the upgrade
-    # simply waits for the next ordinary sign-in.
-    if plaintext is not None and needs_rehash(user.password_hash):
-        user.password_hash = hash_password(plaintext)
-        logger.info(
-            "password_hash_upgraded",
-            extra={"extra_fields": {"user_id": str(user.id)}},
-        )
 
     _enforce_session_cap(user)
 
