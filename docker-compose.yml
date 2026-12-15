@@ -209,9 +209,9 @@ services:
     networks:
       - internal
     depends_on:
+      # No `cache`: the suite never opens a Redis connection (see REDIS_URL
+      # above), so waiting for it only slowed `make test` down.
       db:
-        condition: service_healthy
-      cache:
         condition: service_healthy
       # Here, unlike `web`, health-gated: TestAntivirusScanning asserts a
       # specific clean/FOUND/unavailable outcome, and a scanner that is only

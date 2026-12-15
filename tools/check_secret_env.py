@@ -15,6 +15,11 @@ and it covers what a running container cannot show:
    rather than proof; it catches the sites that never appear in a Compose
    render.
 
+The render is taken with `.env` present, on purpose. Compose reads `.env`
+itself, so that is the strictest case: a render with `.env` stripped or the
+environment emptied can only hold fewer values, never more, so a clean render
+here is clean there too (#53: "with or without `.env`").
+
 It needs `make init` to have run (secrets/ and .env), and Docker Compose.
 
 Known gaps are listed in tools/secret-env-allowlist.txt, one per line, each
