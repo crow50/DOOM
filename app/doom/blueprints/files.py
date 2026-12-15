@@ -26,6 +26,7 @@ from flask_login import current_user, login_required
 
 from .. import item_identity, nodes
 from .. import validation as v
+from ..capped import dropped_notice
 from ..extensions import db, limiter
 from ..forms import ConfirmForm
 from ..models import Attachment, Item
@@ -42,6 +43,9 @@ from ..security.uploads import (
 logger = logging.getLogger(__name__)
 
 bp = Blueprint("files", __name__, url_prefix="/files")
+
+# Files taken from one upload (D-01). The page says when any are dropped.
+UPLOAD_MAX_FILES = 10
 
 @bp.route("/upload/<node_type>/<node_id>", methods=["POST"])
 @login_required
@@ -62,7 +66,8 @@ def upload(node_type: str, node_id: str):
     stored_count = 0
     upload_dir = current_app.config["UPLOAD_DIR"]
 
-    for storage in files[:10]:
+    dropped_note = dropped_notice(len(files), UPLOAD_MAX_FILES)
+    for storage in files[:UPLOAD_MAX_FILES]:
         try:
             result = store_upload(
                 storage, upload_dir, owner_id=current_user.id,
@@ -100,7 +105,9 @@ def upload(node_type: str, node_id: str):
             detail=f"{stored_count} file(s)",
         )
         db.session.commit()
-        flash(f"Uploaded {stored_count} file(s).", "success")
+        flash(f"Uploaded {stored_count} file(s). {dropped_note}".rstrip(), "success")
+    elif dropped_note:
+        flash(dropped_note, "error")
 
     return redirect(_back(node_type, node_id))
 

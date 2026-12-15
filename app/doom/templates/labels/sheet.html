@@ -1,3 +1,4 @@
+{% from "_macros.html" import count_of -%}
 <!doctype html>
 <html lang="en">
 <head>
@@ -13,6 +14,9 @@
       Avery 5160 / 30-per-page. Print at 100% scale with margins set to none.
       {{ labels|length }} label{{ 's' if labels|length != 1 }} queued.
     </p>
+    {% for noun, shown, total in node_types if total > shown %}
+      <p>{{ count_of(shown, total, noun, showing="Showing") }}; {{ total - shown }} left off.</p>
+    {% endfor %}
     <a href="{{ back_url }}">Back to DOOM</a>
   </div>
 

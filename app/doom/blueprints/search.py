@@ -19,6 +19,7 @@ from flask_login import current_user, login_required
 from sqlalchemy import func, or_, select
 
 from .. import validation as v
+from ..capped import fetch_capped
 from ..extensions import db, limiter
 from ..models import Attachment, DocLink, Item, Location
 from ..security.authz import owned_query
@@ -32,8 +33,10 @@ def _escape_like(term: str) -> str:
     return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def search_items(term: str, limit: int = None):
+def search_items(term: str, limit: int = None) -> tuple[list, int]:
     """Find items by text, barcode, attached filename or linked document.
+
+    Returns the best ``limit`` matches and how many there are in all.
 
     Uses Postgres full-text search with a **bound parameter**:
     ``websearch_to_tsquery`` lets the database parse the user's search syntax
@@ -75,19 +78,19 @@ def search_items(term: str, limit: int = None):
             .concat(func.coalesce(Item.barcode, "")),
         )
         tsquery = func.websearch_to_tsquery("english", term)
-        return db.session.execute(
+        return fetch_capped(
             query.where(or_(vector.op("@@")(tsquery), like))
-            .order_by(func.ts_rank(vector, tsquery).desc(), Item.name)
-            .limit(limit)
-        ).scalars().all()
+            .order_by(func.ts_rank(vector, tsquery).desc(), Item.name),
+            limit,
+        )
 
-    return db.session.execute(
-        query.where(like).order_by(Item.name).limit(limit)
-    ).scalars().all()
+    return fetch_capped(query.where(like).order_by(Item.name), limit)
 
 
-def search_locations(term: str, limit: int = None):
+def search_locations(term: str, limit: int = None) -> tuple[list, int]:
     """Find locations by name, notes or address.
+
+    Returns the best ``limit`` matches and how many there are in all.
 
     The address is searchable **by its owner only** — it is the most sensitive
     field in the schema (D-24) and never leaves this ownership-filtered query.
@@ -112,15 +115,13 @@ def search_locations(term: str, limit: int = None):
             .concat(func.coalesce(Location.address, "")),
         )
         tsquery = func.websearch_to_tsquery("english", term)
-        return db.session.execute(
+        return fetch_capped(
             query.where(or_(vector.op("@@")(tsquery), like))
-            .order_by(func.ts_rank(vector, tsquery).desc(), Location.name)
-            .limit(limit)
-        ).scalars().all()
+            .order_by(func.ts_rank(vector, tsquery).desc(), Location.name),
+            limit,
+        )
 
-    return db.session.execute(
-        query.where(like).order_by(Location.name).limit(limit)
-    ).scalars().all()
+    return fetch_capped(query.where(like).order_by(Location.name), limit)
 
 
 @bp.route("/search")
@@ -135,9 +136,11 @@ def index():
     # A barcode typed or scanned into the search box goes straight to the item.
     # Note what does NOT happen: nothing is fetched, and nothing is navigated
     # to on the strength of a scanned value (T-43).
-    items = search_items(term)
-    locations = search_locations(term)
+    items, item_total = search_items(term)
+    locations, location_total = search_locations(term)
 
     return render_template(
-        "search.html", term=term, items=items, locations=locations
+        "search.html", term=term,
+        items=items, item_total=item_total,
+        locations=locations, location_total=location_total,
     )

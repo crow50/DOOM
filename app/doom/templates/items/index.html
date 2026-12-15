@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import empty_state %}
+{% from "_macros.html" import empty_state, count_of %}
 {% block title %}Items - DOOM{% endblock %}
 
 {% block content %}
@@ -24,6 +24,17 @@
         <a href="{{ url_for('items.index') }}">Show all items</a>
       {% else %}
         <a href="{{ url_for('items.index', unassigned='1') }}">Show just those</a>
+      {% endif %}
+    </p>
+  {% endif %}
+
+  {% if total > items|length %}
+    <p class="muted small">
+      {{ count_of(items|length, total, "item", showing="Showing") }}.
+      {% if form.q.data %}
+        Narrow the search to find the rest.
+      {% elif not showing_unassigned %}
+        Search to find the rest.
       {% endif %}
     </p>
   {% endif %}
