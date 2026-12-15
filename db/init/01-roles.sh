@@ -53,6 +53,12 @@ psql -v ON_ERROR_STOP=1 \
 	-- run as doom_admin and not as the application role.
 	CREATE EXTENSION IF NOT EXISTS citext;
 
+	-- pg_trgm backs the substring search: a GIN trigram index is what lets
+	-- ILIKE '%term%' avoid reading every row (#128).  The search indexes are
+	-- created by a migration, which also creates the extension; saying it here
+	-- too means a fresh volume has it before the first migration runs.
+	CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
 	CREATE ROLE :"app_user" LOGIN PASSWORD :'app_password';
 
 	GRANT CONNECT ON DATABASE :"db_name" TO :"app_user";

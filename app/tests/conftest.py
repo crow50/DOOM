@@ -14,6 +14,7 @@ import pathlib
 
 import pytest
 from flask.testing import FlaskClient
+from sqlalchemy import text
 
 os.environ.setdefault("SECRET_KEY", "x" * 64)
 os.environ.setdefault("PUBLIC_BASE_URL", "https://test.invalid")
@@ -30,6 +31,11 @@ from doom.security.passwords import hash_password  # noqa: E402
 def app():
     application = create_app(TestConfig)
     with application.app_context():
+        # The search indexes are pg_trgm GIN indexes (#128). `make test` creates
+        # the extension with the database, but a doom_test that already exists
+        # predates it, and create_all() would fail without it.
+        db.session.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
+        db.session.commit()
         db.drop_all()
         db.create_all()
 
