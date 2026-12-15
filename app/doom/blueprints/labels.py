@@ -37,6 +37,9 @@ logger = logging.getLogger(__name__)
 
 bp = Blueprint("labels", __name__, url_prefix="/labels")
 
+# Labels of each node type on one sheet (D-01). The sheet says what it left off.
+SHEET_MAX_PER_TYPE = 60
+
 def share_url(node) -> str:
     """Absolute URL for a node's label.
 
@@ -160,8 +163,10 @@ def sheet():
     is resolved through get_owned_or_404, so a sheet can only ever contain
     this user's own nodes regardless of what the query string asks for.
     """
-    location_ids = request.args.getlist("location")[:60]
-    item_ids = request.args.getlist("item")[:60]
+    requested_locations = request.args.getlist("location")
+    requested_items = request.args.getlist("item")
+    location_ids = requested_locations[:SHEET_MAX_PER_TYPE]
+    item_ids = requested_items[:SHEET_MAX_PER_TYPE]
 
     labels: list[dict] = []
 
@@ -198,7 +203,11 @@ def sheet():
     # label page. The referrer is validated against PUBLIC_BASE_URL and
     # reduced to a relative path before use.
     return render_template(
-        "labels/sheet.html", labels=labels, back_url=safe_referrer_path()
+        "labels/sheet.html", labels=labels, back_url=safe_referrer_path(),
+        node_types=(
+            ("location", len(location_ids), len(requested_locations)),
+            ("item", len(item_ids), len(requested_items)),
+        ),
     )
 
 

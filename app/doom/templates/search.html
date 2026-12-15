@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import kind_badge, empty_state %}
+{% from "_macros.html" import kind_badge, empty_state, count_of %}
 {% block title %}{{ ('Search: ' ~ term) if term else 'Search' }} — DOOM{% endblock %}
 
 {% block content %}
@@ -15,8 +15,11 @@
 
   {% if term %}
     <p class="muted small">
-      {{ items|length }} item{{ 's' if items|length != 1 }},
-      {{ locations|length }} location{{ 's' if locations|length != 1 }}.
+      {{ count_of(items|length, item_total, "item", showing="Showing") }},
+      {{ count_of(locations|length, location_total, "location") }}.
+      {% if item_total > items|length or location_total > locations|length %}
+        Narrow the search to find the rest.
+      {% endif %}
     </p>
   {% endif %}
 </section>

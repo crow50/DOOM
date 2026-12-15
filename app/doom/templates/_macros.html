@@ -239,3 +239,9 @@
     {% endif %}
   </section>
 {% endmacro %}
+
+{# "3 items", or "showing 100 of 250 items" where the list stopped at its cap.
+   One line, so that the caller controls the punctuation around it. #}
+{% macro count_of(shown, total, noun, showing="showing") -%}
+  {% if total > shown %}{{ showing }} {{ shown }} of {{ total }} {{ noun }}s{% else %}{{ shown }} {{ noun }}{{ 's' if shown != 1 }}{% endif %}
+{%- endmacro %}

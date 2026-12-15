@@ -14,6 +14,7 @@ from flask_login import current_user, login_required
 from sqlalchemy import func, select, text
 
 from .. import item_identity, movements, nodes, validation as v
+from ..capped import dropped_notice, fetch_capped
 from ..extensions import db, limiter
 from ..forms import (
     CheckoutForm,
@@ -42,6 +43,10 @@ from ..timeline import item_timeline
 logger = logging.getLogger(__name__)
 
 bp = Blueprint("items", __name__, url_prefix="/items")
+
+# Caps for this view (D-01). The page says when either one cuts something off.
+ITEMS_LIST_LIMIT = 200
+QUICK_CAPTURE_MAX_FILES = 5
 
 
 def _location_choices(include_unassigned: bool = True) -> list[tuple[str, str]]:
@@ -130,10 +135,11 @@ def index():
         )
     )
 
-    items = db.session.execute(query.order_by(Item.name).limit(200)).scalars().all()
+    items, total = fetch_capped(query.order_by(Item.name), ITEMS_LIST_LIMIT)
     return render_template(
         "items/index.html",
         items=items,
+        total=total,
         form=form,
         unassigned_count=unassigned_count,
         showing_unassigned=request.args.get("unassigned") == "1",
@@ -283,7 +289,8 @@ def quick():
 
         stored = 0
         upload_dir = current_app.config["UPLOAD_DIR"]
-        for storage in files[:5]:
+        dropped_note = dropped_notice(len(files), QUICK_CAPTURE_MAX_FILES)
+        for storage in files[:QUICK_CAPTURE_MAX_FILES]:
             try:
                 result = store_upload(
                     storage, upload_dir, owner_id=current_user.id,
@@ -311,11 +318,16 @@ def quick():
             # Every upload was rejected and there is no name, so nothing would
             # identify this item.
             db.session.rollback()
+            if dropped_note:
+                flash(dropped_note, "error")
             return render_template("items/quick.html", form=form)
 
         db.session.commit()
 
-        flash(f"Captured {item.display_name}.", "success")
+        message = f"Captured {item.display_name}."
+        if dropped_note:
+            message += f" Kept {stored} file(s). {dropped_note}"
+        flash(message, "success")
         return redirect(url_for("items.quick"))
 
     return render_template("items/quick.html", form=form)
