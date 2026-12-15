@@ -1,0 +1,84 @@
+"""The one place an audit action is given a human name.
+
+Three things name audit actions: the account activity feed, its action filter,
+and the history on an item or location.  They used to keep a map each, and the
+maps drifted - actions were added to the code and to none of them, so the
+filter offered choices it then ignored (#110).  There is one wording per action
+now, and every consumer reads it from here.
+
+Adding a call to ``record_audit(action="...")`` without an entry here fails
+``tests/test_audit_labels.py``.  An unlisted action in an old row still
+displays, through a readable fallback, because a feed that hides events it does
+not recognise is worse than an ugly one - but it is not offered as a filter.
+"""
+
+from __future__ import annotations
+
+AUDIT_LABELS: dict[str, str] = {  # nosec B105 - action names that happen to contain "password" or "token"
+    # Signing in and out
+    "login": "Signed in",
+    "logout": "Signed out",
+    "login_failed": "Failed sign-in attempt",
+    "login_blocked": "Sign-in blocked (account locked)",
+    "account_locked": "Account locked after repeated failures",
+    "login_password_accepted": "Password accepted, second factor pending",
+    "login_recovery_code": "Signed in with a recovery code",
+    "login_second_factor_failed": "Failed second-factor check",
+    # The account itself
+    "register": "Account created",
+    "register_conflict": "Registration refused (username taken)",
+    "profile_updated": "Profile updated",
+    "email_changed": "Email address changed",
+    "email_change_denied": "Email change refused",
+    "password_changed": "Password changed",
+    "password_change_failed": "Failed password change",
+    "audit_exported": "Exported the activity log",
+    # Two-factor authentication
+    "totp_enrolment_started": "Started two-factor setup",
+    "totp_enrol_denied": "Two-factor setup refused",
+    "totp_confirm_failed": "Failed two-factor confirmation",
+    "totp_enabled": "Two-factor enabled",
+    "totp_disabled": "Two-factor disabled",
+    "totp_disable_denied": "Two-factor disable refused",
+    "recovery_codes_regenerated": "Recovery codes regenerated",
+    # Sessions
+    "session_revoked": "Ended a session",
+    "session_revoke_failed": "Failed to end a session",
+    "other_sessions_ended": "Ended all other sessions",
+    "sessions_revoked_by_operator": "Sessions ended by the operator",
+    # Locations
+    "location_created": "Created a location",
+    "location_updated": "Updated a location",
+    "location_deleted": "Deleted a location",
+    # Items
+    "item_created": "Added an item",
+    "item_updated": "Updated an item",
+    "item_deleted": "Deleted an item",
+    "item_moved": "Moved an item",
+    "item_quantity_adjusted": "Adjusted a quantity",
+    "item_checked_out": "Checked an item out",
+    "item_returned": "Returned an item",
+    "barcode_lookup": "Looked up a barcode",
+    "barcode_lookup_failed": "Barcode lookup failed",
+    # Files and links
+    "upload_stored": "Uploaded a file",
+    "upload_rejected": "Upload rejected",
+    "upload_deleted": "Deleted a file",
+    "link_added": "Added a documentation link",
+    # Sharing
+    "share_updated": "Changed sharing settings",
+    "share_token_rotated": "Issued a new share link (old labels stopped working)",
+    "share_viewed": "A shared link was opened",
+    "share_pin_accepted": "Share PIN accepted",
+    "share_pin_rejected": "Share PIN rejected",
+    # NFC tags
+    "nfc_tag_registered": "Registered an NFC tag",
+    "nfc_tag_reassigned": "Reassigned an NFC tag",
+    # Refusals
+    "access_denied": "Blocked access attempt",
+}
+
+
+def audit_label(action: str) -> str:
+    """Wording for an action, wherever it is shown."""
+    return AUDIT_LABELS.get(action) or action.replace("_", " ").capitalize()

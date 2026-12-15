@@ -30,6 +30,7 @@ from typing import Literal
 from sqlalchemy import or_, select
 
 from . import validation as v
+from .audit_labels import audit_label
 from .extensions import db
 from .models import AuditLog, Checkout, Item, Location, Movement
 from .movements import Kind
@@ -42,26 +43,6 @@ _REDUNDANT_ACTIONS = {
     "item_moved",
     "item_checked_out",
     "item_returned",
-}
-
-_AUDIT_LABELS = {
-    "item_updated": "Details edited",
-    "item_deleted": "Item deleted",
-    "location_created": "Location created",
-    "location_updated": "Details edited",
-    "location_deleted": "Location deleted",
-    "upload_stored": "File uploaded",
-    "upload_rejected": "Upload rejected",
-    "upload_deleted": "File deleted",
-    "link_added": "Documentation link added",
-    "share_updated": "Sharing settings changed",
-    "share_token_rotated": "Share link rotated - previous labels stopped working",
-    "share_viewed": "Shared link opened",
-    "share_pin_accepted": "Share PIN accepted",
-    "share_pin_rejected": "Share PIN rejected",
-    "nfc_tag_registered": "NFC tag registered",
-    "nfc_tag_reassigned": "NFC tag reassigned",
-    "access_denied": "Blocked access attempt",
 }
 
 
@@ -269,9 +250,7 @@ def _audit_events(object_id: str, object_type: str, current_user_id, limit: int)
         events.append(Event(
             at=row.created_at,
             kind="audit",
-            summary=_AUDIT_LABELS.get(
-                row.action, row.action.replace("_", " ").capitalize()
-            ),
+            summary=audit_label(row.action),
             detail=row.detail,
             actor=None if anonymous else _audit_actor_label(row, current_user_id),
             # The address a shared link was opened from is the useful part of

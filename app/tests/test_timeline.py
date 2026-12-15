@@ -24,7 +24,7 @@ class TestItemTimeline:
 
         summaries = " ".join(e.summary for e in events)
         assert "Sam Baker" in summaries
-        assert "File uploaded" in summaries
+        assert "Uploaded a file" in summaries
 
     def test_newest_first(self, alice, alice_item):
         audit("item_created", actor=alice, object_type="item",
@@ -50,7 +50,7 @@ class TestItemTimeline:
         anon = [e for e in events if e.anonymous]
         assert len(anon) == 1
         assert anon[0].ip == "203.0.113.9"
-        assert "Shared link opened" in anon[0].summary
+        assert "A shared link was opened" in anon[0].summary
 
     def test_does_not_double_count_movement_backed_audit_rows(self, alice, alice_item):
         # The module writes the Movement and its audit row; only the richer one shows.
@@ -95,7 +95,7 @@ class TestLocationTimeline:
               object_id=str(alice_bin.id), detail="shared")
 
         events = location_timeline(alice_bin, alice.id)
-        assert any("Sharing settings changed" in e.summary for e in events)
+        assert any("Changed sharing settings" in e.summary for e in events)
 
 
 class TestRendered:
@@ -113,7 +113,7 @@ class TestRendered:
 
         login(client, "alice")
         body = client.get(f"/locations/{alice_bin.id}").data
-        assert b"Location created" in body
+        assert b"Created a location" in body
 
     def test_history_is_not_exposed_on_a_shared_page(self, client, alice, alice_bin):
         """Timestamps of visits describe when a place is occupied.
