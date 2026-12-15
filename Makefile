@@ -265,8 +265,11 @@ db-shell: ## psql as the ADMIN role
 
 .PHONY: db-shell-app
 db-shell-app: ## psql as the RESTRICTED app role - use this to prove least privilege
-	$(COMPOSE) exec -e PGPASSWORD=$(APP_DB_PASSWORD) db \
-		psql -U $(APP_DB_USER) -d $(POSTGRES_DB) -h 127.0.0.1
+	@# The password is read from the secret file INSIDE the db container, so
+	@# it never crosses the host command line or the terminal (#52).  `exec`
+	@# keeps psql as the foreground process, which is what lets the TTY through.
+	$(COMPOSE) exec db sh -c 'PGPASSWORD="$$(cat /run/secrets/doom_app_db_password)" exec psql "$$@"' sh \
+		-U $(APP_DB_USER) -d $(POSTGRES_DB) -h 127.0.0.1
 
 # The two-role split is the control T-08, T-35 and D-08 all rest on, and until
 # this target existed nothing checked it: `make test` connects to a separate
@@ -290,8 +293,8 @@ db-shell-app: ## psql as the RESTRICTED app role - use this to prove least privi
 .PHONY: verify-db-roles
 verify-db-roles: ## Prove the app role exists and is properly restricted
 	@set -e; \
-	app_psql() { $(COMPOSE) exec -T -e PGPASSWORD=$(APP_DB_PASSWORD) db \
-		psql -v ON_ERROR_STOP=1 -qtAX -U $(APP_DB_USER) -d $(POSTGRES_DB) -h 127.0.0.1 "$$@"; }; \
+	app_psql() { $(COMPOSE) exec -T db sh -c 'PGPASSWORD="$$(cat /run/secrets/doom_app_db_password)" exec psql "$$@"' sh \
+		-v ON_ERROR_STOP=1 -qtAX -U $(APP_DB_USER) -d $(POSTGRES_DB) -h 127.0.0.1 "$$@"; }; \
 	echo "checking the application database role..."; \
 	\
 	app_psql -c 'SELECT 1' >/dev/null \
