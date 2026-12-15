@@ -179,7 +179,8 @@ services:
   # Behind a profile so `make up` and `make build` never touch it; `make test`
   # names it explicitly.  Runs against the separate doom_test database as the
   # ADMIN role (the suite needs CREATE for db.create_all()), never against the
-  # real one, and holds no secret files - the tests set their own SECRET_KEY.
+  # real one.  It mounts exactly one secret, the admin password, as a file; the
+  # tests set their own SECRET_KEY and never touch Redis.
   # ---------------------------------------------------------------------------
   test:
     profiles: ["test"]
@@ -188,13 +189,23 @@ services:
       target: test
     image: doom-web-test
     environment:
-      # Same TLS requirements as `web`'s config.py DSNs (ASVS 5.0.0-12.3.1) -
-      # db and cache refuse anything else, so the test suite is not exempt.
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_ADMIN_USER:-doom_admin}:${POSTGRES_PASSWORD}@db:5432/doom_test?sslmode=verify-full&sslrootcert=/run/secrets/doom_internal_ca_cert
-      REDIS_URL: rediss://:${REDIS_PASSWORD}@cache:6379/9?ssl_cert_reqs=required&ssl_check_hostname=true&ssl_ca_certs=/run/secrets/doom_internal_ca_cert
+      # The ADMIN role, because the suite calls db.create_all() on doom_test and
+      # that is CREATE.  The password is a mounted file, and config.py builds
+      # the DSN from these three parts exactly as it does for `web` - same TLS
+      # (sslmode=verify-full, ASVS 5.0.0-12.3.1) and the same URL quoting - so
+      # no password is interpolated here, in `docker inspect`, or in the
+      # rendered config (#53, ASVS 6.4.1).  "APP_DB_*" is just the pair
+      # config.py reads, here pointed at the admin role.
+      APP_DB_USER: ${POSTGRES_ADMIN_USER:-doom_admin}
+      APP_DB_PASSWORD_FILE: /run/secrets/doom_postgres_password
+      POSTGRES_DB: doom_test
+      # No REDIS_URL, and no Redis secret.  The suite never opens a Redis
+      # connection: TestConfig turns the limiter off, and test_rate_limits.py
+      # builds its own app on memory://.  conftest.py sets a placeholder.
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://test.invalid}
     secrets:
       - doom_internal_ca_cert
+      - doom_postgres_password
     networks:
       - internal
     depends_on:
