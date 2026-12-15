@@ -352,7 +352,33 @@ input[type="date"] { color-scheme: dark; }
   width: 10rem; height: 0.5rem; border-radius: 999px;
   background: var(--surface-2); border: 1px solid var(--line); overflow: hidden;
 }
-.meter-fill { display: block; height: 100%; background: var(--accent); }
+.meter-fill { display: block; height: 100%; width: 0; background: var(--accent); }
+/* The fill's width is a class rather than an inline style, so the bar needs
+   nothing from style-src beyond 'self' (#114); same approach as .pw-meter-fill.
+   A native <meter> was tried first: Chromium ignores the height set on its
+   fill pseudo-element and draws a sliver.  Steps of 5% are plenty for a bar
+   that is decorative; the exact figure is in the aria-label. */
+.meter-fill-0 { width: 0%; }
+.meter-fill-5 { width: 5%; }
+.meter-fill-10 { width: 10%; }
+.meter-fill-15 { width: 15%; }
+.meter-fill-20 { width: 20%; }
+.meter-fill-25 { width: 25%; }
+.meter-fill-30 { width: 30%; }
+.meter-fill-35 { width: 35%; }
+.meter-fill-40 { width: 40%; }
+.meter-fill-45 { width: 45%; }
+.meter-fill-50 { width: 50%; }
+.meter-fill-55 { width: 55%; }
+.meter-fill-60 { width: 60%; }
+.meter-fill-65 { width: 65%; }
+.meter-fill-70 { width: 70%; }
+.meter-fill-75 { width: 75%; }
+.meter-fill-80 { width: 80%; }
+.meter-fill-85 { width: 85%; }
+.meter-fill-90 { width: 90%; }
+.meter-fill-95 { width: 95%; }
+.meter-fill-100 { width: 100%; }
 
 /* ---------- quick capture ---------- */
 .capture h1 { margin-bottom: 0.25rem; }

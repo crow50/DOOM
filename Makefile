@@ -401,7 +401,7 @@ audit-verify: ## Verify the audit hash chain and print the head hash
 	$(COMPOSE) run --rm web flask audit-verify
 
 .PHONY: lint
-lint: ## Template safety grep - fails if user data could bypass autoescaping
+lint: ## Template safety grep - fails on an autoescape bypass or an inline style
 	@echo "checking templates for autoescape bypasses..."
 	@if grep -rnE '\|\s*safe|Markup\(' app/doom/templates app/doom 2>/dev/null | grep -v '^Binary'; then \
 		echo; \
@@ -413,6 +413,15 @@ lint: ## Template safety grep - fails if user data could bypass autoescaping
 		exit 1; \
 	fi
 	@echo "  clean: no autoescape bypasses"
+	@echo "checking templates for inline styles..."
+	@if grep -rnE '[[:space:]]style[[:space:]]*=[[:space:]]*["'"'"']' app/doom/templates; then \
+		echo; \
+		echo "FAIL: inline style attribute (blocked by the CSP)."; \
+		echo "style-src is 'self' with no 'unsafe-inline', so the browser refuses it."; \
+		echo "Put the rule in app/doom/static/css/doom.css and use a class (#114)."; \
+		exit 1; \
+	fi
+	@echo "  clean: no inline styles"
 	@python3 tools/security_assessment.py
 
 .PHONY: verify-version
