@@ -262,6 +262,11 @@ Hence:
 - **Hard rate limits**, because scraping is the realistic attack, not guessing
   256 bits.
 - **An optional PIN** for anything a leaked link alone should not open.
+- **Text only.** A shared page shows no photos or documents, and no public
+  route serves files: every file route needs a signed-in owner. Serving them to
+  token holders would put an unauthenticated file surface behind a URL this
+  decision assumes will leak. The accepted cost is that an item captured as a
+  photo alone shows a visitor very little (#130).
 
 ---
 

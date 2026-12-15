@@ -48,7 +48,7 @@ from .. import nodes
 from .. import validation as v
 from ..extensions import db, limiter
 from ..forms import SharePinForm, ShareTokenForm
-from ..models import Attachment, DocLink, Item, Location
+from ..models import DocLink, Item, Location
 from ..security.audit import record_audit
 from ..security.passwords import verify_share_pin
 from ..security.serializers import public_item, public_location
@@ -310,9 +310,6 @@ def view(handle: str):
 
 
 def _render_item(item: Item):
-    attachments = db.session.execute(
-        select(Attachment).where(Attachment.item_id == item.id)
-    ).scalars().all()
     links = db.session.execute(
         select(DocLink).where(DocLink.item_id == item.id)
     ).scalars().all()
@@ -321,7 +318,7 @@ def _render_item(item: Item):
     # item.location even by accident, because they are not in what it is given.
     # No token in the template context. Nothing in share/ renders it, and a
     # value a template cannot reach is a value a template cannot leak (T-20).
-    view_model = public_item(item, attachments=attachments, links=links)
+    view_model = public_item(item, links=links)
     return render_template("share/item.html", node=view_model)
 
 
@@ -333,9 +330,6 @@ def _render_location(location: Location):
         .limit(500)
     ).scalars().all()
 
-    attachments = db.session.execute(
-        select(Attachment).where(Attachment.location_id == location.id)
-    ).scalars().all()
     links = db.session.execute(
         select(DocLink).where(DocLink.location_id == location.id)
     ).scalars().all()
@@ -345,6 +339,6 @@ def _render_location(location: Location):
     # to its warehouse is the physical address, and it is not in the
     # serializer at all.
     view_model = public_location(
-        location, items=items, attachments=attachments, links=links
+        location, items=items, links=links
     )
     return render_template("share/location.html", node=view_model)
