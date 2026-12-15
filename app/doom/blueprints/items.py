@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import logging
 
-from datetime import datetime, time, timezone
-
 from flask import (
     Blueprint, abort, current_app, flash, jsonify, redirect, render_template,
     request, url_for,
@@ -27,6 +25,7 @@ from ..forms import (
     ReturnForm,
     SearchForm,
 )
+from ..localtime import end_of_local_day
 from ..location_tree import LocationTree
 from ..models import Attachment, Checkout, DocLink, Item, Location, utcnow
 from ..security.audit import record_audit
@@ -558,9 +557,8 @@ def checkout(item_id: str):
         holder_name=form.holder_name.data.strip(),
         quantity=form.quantity.data,
         from_location_id=locked.location_id,
-        due_back_at=(
-            datetime.combine(due, time.max, tzinfo=timezone.utc) if due else None
-        ),
+        # End of that day where the user is, not 23:59 UTC (#129).
+        due_back_at=end_of_local_day(due, current_user.timezone) if due else None,
         note=(form.note.data or "").strip() or None,
     )
     db.session.add(record)

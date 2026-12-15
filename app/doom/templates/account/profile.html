@@ -38,7 +38,7 @@
 
   <p class="muted small">
     Signed in as <strong>{{ current_user.username }}</strong>{% if current_user.last_login_at %},
-    last sign-in {{ current_user.last_login_at.strftime('%Y-%m-%d %H:%M') }} UTC{% endif %}.
+    last sign-in {{ current_user.last_login_at|local_time }} {{ local_zone() }}{% endif %}.
   </p>
 </section>
 
@@ -96,8 +96,8 @@
         {% endif %}
         <span class="mono muted small">{{ s.ip or 'unknown' }}</span>
         <span class="muted small">
-          since {{ s.created_at.strftime('%Y-%m-%d %H:%M') }},
-          last seen {{ s.last_seen_at.strftime('%Y-%m-%d %H:%M') }}
+          since {{ s.created_at|local_time }},
+          last seen {{ s.last_seen_at|local_time }}
         </span>
       </li>
     {% else %}
@@ -163,7 +163,7 @@
     <ul class="ledger">
       {% for entry, description in recent %}
         <li>
-          <span class="ledger-time">{{ entry.created_at.strftime('%Y-%m-%d %H:%M') }}</span>
+          <span class="ledger-time">{{ entry.created_at|local_time }}</span>
           <span>{{ description }}</span>
           {% if entry.detail %}<span class="muted small">{{ entry.detail }}</span>{% endif %}
         </li>

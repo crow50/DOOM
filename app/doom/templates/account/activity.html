@@ -30,12 +30,12 @@
   {% if entries %}
     <table class="table">
       <thead>
-        <tr><th>When (UTC)</th><th>Event</th><th>Detail</th><th>From</th></tr>
+        <tr><th>When ({{ local_zone() }})</th><th>Event</th><th>Detail</th><th>From</th></tr>
       </thead>
       <tbody>
         {% for entry, description in entries %}
           <tr>
-            <td class="mono">{{ entry.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+            <td class="mono">{{ entry.created_at|local_time('%Y-%m-%d %H:%M:%S') }}</td>
             <td>{{ description }}</td>
             <td class="muted">{{ entry.detail or '' }}</td>
             <td class="mono muted small">{{ entry.ip or '' }}</td>

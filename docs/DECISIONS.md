@@ -575,7 +575,9 @@ revisiting the moment a second person can read the same trail.
 **Profile data is optional in full.** Display name, email and timezone are all
 nullable and none is needed to run an inventory. Email is never used for
 delivery - there is no SMTP and no reset flow (D-12) - and exists only so a
-trail can name a person. Data that is not collected cannot leak.
+trail can name a person. Data that is not collected cannot leak. The timezone
+is what timestamps are displayed in, and what a due date's "end of day" means
+(D-48).
 
 ---
 
@@ -1970,3 +1972,35 @@ maps physical property.
 
 **What this does not do.** The count is still per address, so a household or an
 office shares it: 5000 is 25 views of a full list page in an hour between them.
+
+## D-48 — The timezone preference is applied, to display and to due dates only
+
+The profile form offered a timezone "used to show timestamps in your local time"
+and saved it, and nothing read it (#129). It is now used in two places and
+nowhere else.
+
+**Display.** The `local_time` Jinja filter (`doom/localtime.py`) formats a stored
+UTC instant in the signed-in user's zone: the item and location history, open
+checkouts, the NFC tag list, the profile page and the activity feed. A user with
+no timezone, a zone name this machine's tz database does not know, or no
+signed-in user gets UTC. The activity feed's column header and the profile's
+"last sign-in" name the zone they are showing.
+
+**Due dates.** A checkout's due date is the end of that day in the checking-out
+user's zone. It was 23:59:59 UTC, so for anyone west of Greenwich the item was
+"overdue" on the evening of the day it was due.
+
+**Stays UTC.** Every stored value, the hash-chained audit trail and the CSV
+export (`timestamp_utc`). Display moves; evidence does not.
+
+**What this does not do.**
+- A due date is stored as an instant. Changing the preference later does not move
+  existing ones, so the "due" day shown for an old one can change by a day when
+  the zone does. Checkouts created before this change carry 23:59:59 UTC and show
+  the day after the one typed for anyone east of UTC, and become overdue at that
+  UTC time rather than at the end of the local day.
+- The "Unnamed · added 3 Jan" label an unnamed item gets (`Item.display_name`)
+  still uses the UTC day. It is built inside the model, where there is no
+  request, and it is also shown on shared pages with no signed-in user.
+- The overdue badge compares instants, so it is right in any zone. There is no
+  scheduled job that acts on overdue items, so nothing else needed the zone.

@@ -156,7 +156,7 @@
       <ul class="timeline">
         {% for e in events %}
           <li class="tl tl-{{ e.kind }}{% if e.anonymous %} tl-anon{% endif %}">
-            <span class="tl-time">{{ e.at.strftime('%Y-%m-%d %H:%M') }}</span>
+            <span class="tl-time">{{ e.at|local_time }}</span>
             <span class="tl-body">
               <span class="tl-summary">{{ e.summary }}</span>
               {% if e.delta %}
@@ -206,10 +206,10 @@
         {% for c in open_checkouts %}
           <li>
             <span><strong>{{ c.quantity }}</strong> with {{ c.holder_name }}</span>
-            <span class="muted small">since {{ c.checked_out_at.strftime('%Y-%m-%d') }}</span>
+            <span class="muted small">since {{ c.checked_out_at|local_time('%Y-%m-%d') }}</span>
             {% if c.due_back_at %}
               <span class="badge {{ 'badge-overdue' if c.is_overdue else '' }}">
-                due {{ c.due_back_at.strftime('%Y-%m-%d') }}
+                due {{ c.due_back_at|local_time('%Y-%m-%d') }}
               </span>
             {% endif %}
             {% if c.note %}<span class="muted small">{{ c.note }}</span>{% endif %}
