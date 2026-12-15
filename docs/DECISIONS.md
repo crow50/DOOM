@@ -975,6 +975,14 @@ and a comment saying so is what failed to protect it before. The config name is
 a SQL constant in that text on purpose; as a bound parameter it would stop
 matching in a generic plan.
 
+**What keeps it true.** `test_search.py` runs `EXPLAIN` on the statements the
+page itself builds (`items_query`, `locations_query`) with only bitmap scans
+allowed, and asserts every arm is read from its index. That pins applicability,
+not preference: whether the planner chooses an index at a given table size is
+its call, but a query that stops matching an index expression, or an `OR` arm
+that cannot be indexed, fails the test instead of quietly going back to a
+sequential scan.
+
 **What this costs.** Ten indexes: more disk, and every write to those columns
 also writes to them. The items trigram indexes are about the size of the table
 each (name 5 MB, description 7 MB, full-text 6 MB against a 4 MB table at
@@ -2054,7 +2062,13 @@ export (`timestamp_utc`). Display moves; evidence does not.
   the day after the one typed for anyone east of UTC, and become overdue at that
   UTC time rather than at the end of the local day.
 - The "Unnamed · added 3 Jan" label an unnamed item gets (`Item.display_name`)
-  still uses the UTC day. It is built inside the model, where there is no
-  request, and it is also shown on shared pages with no signed-in user.
+  still uses the UTC day, deliberately. Deleting an item writes that label into
+  the audit trail as the event's detail, and the audit trail stays in UTC; a
+  label that changed with the reader's zone would put a zone-dependent date into
+  a hash-chained row. It is also built inside the model, where there is no
+  request.
+- The upper bound on a due date (`CHECKOUT_MAX_DAYS`, in `forms.py`) is still
+  measured from the server's own `date.today()`. It guards against a typo of
+  years, not days, so a few hours either way does not matter.
 - The overdue badge compares instants, so it is right in any zone. There is no
   scheduled job that acts on overdue items, so nothing else needed the zone.

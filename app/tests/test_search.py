@@ -9,9 +9,13 @@ from __future__ import annotations
 
 import pytest
 from flask_login import login_user
+from sqlalchemy import insert, text
+from sqlalchemy.dialects import postgresql
 
 from conftest import make_user
-from doom.blueprints.search import search_items, search_locations
+from doom.blueprints.search import (
+    items_query, locations_query, search_items, search_locations,
+)
 from doom.extensions import db
 from doom.models import Attachment, DocLink, Item, Location
 
@@ -233,3 +237,97 @@ class TestOrderingAndScope:
 
         assert len(rows) == 3
         assert total == 7
+
+
+class TestPlannerUsesTheIndexes:
+    """#128: a 3+ character term can be answered from the indexes.
+
+    ``EXPLAIN``s the statement the page itself runs (``items_query`` /
+    ``locations_query``) with sequential and plain index scans switched off for
+    the duration. Whether the planner *prefers* an index depends on table size
+    and on how common the term is, which a test cannot pin without seeding
+    tens of thousands of rows. What it can pin is the thing that breaks
+    silently: with only bitmap scans left, an arm is read from an index exactly
+    when its condition matches one, so a query whose expression no longer
+    matches ``ix_items_fts``, or an ``OR`` arm that cannot be indexed, shows up
+    here as a plan without that index (and as a sequential scan in production,
+    which is how #128 went unnoticed).
+    """
+
+    ROWS = 600
+    TERM = "zqxjvk"        # in exactly one row of each kind
+
+    @staticmethod
+    def _plan(statement) -> str:
+        sql = str(statement.compile(
+            dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+        ))
+        connection = db.session.connection()
+        try:
+            # Leaves only bitmap scans, which can use an index only when the
+            # query's condition matches it (a plain index scan over the
+            # primary key, filtering every row, is what a seq scan turns into).
+            for setting in ("seqscan", "indexscan", "indexonlyscan"):
+                connection.exec_driver_sql(f"SET LOCAL enable_{setting} = off")
+            # Make re-checking the OR on every owned row costly, so reading the
+            # OR's own arms from their indexes wins at this table size.
+            connection.exec_driver_sql("SET LOCAL cpu_operator_cost = 1000")
+            rows = connection.exec_driver_sql("EXPLAIN " + sql)
+            return "\n".join(r[0] for r in rows)
+        finally:
+            db.session.rollback()          # ends the transaction, undoing SET LOCAL
+
+    @pytest.fixture
+    def many(self, signed_in):
+        n = self.ROWS
+        db.session.execute(insert(Item), [
+            dict(owner_id=signed_in.id, quantity=1, name=f"Item {i} {w}",
+                 description=f"about {w} number {i}",
+                 barcode=str(10**11 + i))
+            for i, w in zip(range(n), ("bolt", "nut", "screw", "washer") * n)
+        ] + [dict(owner_id=signed_in.id, quantity=1, name=f"Item {self.TERM}",
+                  description=None, barcode=None)])
+        db.session.execute(insert(Location), [
+            dict(owner_id=signed_in.id, kind="bin", depth=0, name=f"Tote {i}",
+                 notes=f"spare {i}", address=f"{i} Main Street")
+            for i in range(n)
+        ] + [dict(owner_id=signed_in.id, kind="bin", depth=0,
+                  name=f"Tote {self.TERM}", notes=None, address=None)])
+        db.session.commit()
+        ids = db.session.scalars(db.select(Item.id).limit(n)).all()
+        db.session.execute(insert(Attachment), [
+            dict(owner_id=signed_in.id, item_id=i, kind="photo",
+                 stored_name=f"s{k}", original_name=f"IMG_{k:05d}.jpg",
+                 content_type="image/jpeg", byte_size=10, sha256="0" * 64)
+            for k, i in enumerate(ids)
+        ])
+        db.session.execute(insert(DocLink), [
+            dict(item_id=i, label=f"manual {k}", url="https://example.com/m")
+            for k, i in enumerate(ids)
+        ])
+        db.session.commit()
+        db.session.execute(text("ANALYZE"))
+        db.session.commit()
+        return signed_in
+
+    def test_every_arm_of_both_searches_is_read_from_an_index(self, many):
+        # One test, because seeding and clearing this many rows is the slow part.
+        expected = {
+            "items": (items_query, (
+                "ix_items_fts", "ix_items_name_trgm", "ix_items_description_trgm",
+                "ix_items_barcode_trgm", "ix_attachments_original_name_trgm",
+                "ix_doc_links_label_trgm",
+            )),
+            "locations": (locations_query, (
+                "ix_locations_fts", "ix_locations_name_trgm",
+                "ix_locations_notes_trgm", "ix_locations_address_trgm",
+            )),
+        }
+        for kind, (build, indexes) in expected.items():
+            plan = self._plan(build(self.TERM))
+            for index in indexes:
+                assert index in plan, f"{kind}: {index} not used:\n{plan}"
+
+        # And the indexed statements still return the row.
+        assert _names(search_items(self.TERM)[0]) == [f"Item {self.TERM}"]
+        assert _names(search_locations(self.TERM)[0]) == [f"Tote {self.TERM}"]

@@ -53,7 +53,16 @@ def _like(column, pattern: str):
 def search_items(term: str, limit: int = None) -> tuple[list, int]:
     """Find items by text, barcode, attached filename or linked document.
 
-    Returns the best ``limit`` matches and how many there are in all.
+    Returns the best ``limit`` matches and how many there are in all. The
+    statement itself is ``items_query``.
+    """
+    return fetch_capped(items_query(term), limit or v.SEARCH_RESULT_LIMIT)
+
+
+def items_query(term: str):
+    """The statement behind ``search_items``, before any row limit.
+
+    Public so a test can ``EXPLAIN`` the very statement the page runs (#128).
 
     A term matches an item when it is a **substring** of its name,
     description, barcode, an attached file's name or a linked document's label
@@ -75,7 +84,6 @@ def search_items(term: str, limit: int = None) -> tuple[list, int]:
     The term is always a bound parameter, and ``websearch_to_tsquery`` lets the
     database parse full-text syntax instead of us escaping it (CWE-89).
     """
-    limit = limit or v.SEARCH_RESULT_LIMIT
     term = term.strip()[: v.SEARCH_QUERY_MAX]
     pattern = f"%{_escape_like(term)}%"
 
@@ -97,16 +105,20 @@ def search_items(term: str, limit: int = None) -> tuple[list, int]:
         arms.append(select(Item.id).where(_ITEM_VECTOR.op("@@")(tsquery)))
         order.insert(0, func.ts_rank(_ITEM_VECTOR, tsquery).desc())
 
-    return fetch_capped(
-        owned_query(Item).where(Item.id.in_(union(*arms))).order_by(*order),
-        limit,
-    )
+    return owned_query(Item).where(Item.id.in_(union(*arms))).order_by(*order)
 
 
 def search_locations(term: str, limit: int = None) -> tuple[list, int]:
     """Find locations by name, notes or address.
 
-    Returns the best ``limit`` matches and how many there are in all.
+    Returns the best ``limit`` matches and how many there are in all. The
+    statement itself is ``locations_query``.
+    """
+    return fetch_capped(locations_query(term), limit or v.SEARCH_RESULT_LIMIT)
+
+
+def locations_query(term: str):
+    """The statement behind ``search_locations``, before any row limit.
 
     Matches the same two ways as ``search_items``: a substring of any field, or
     a full-text match for terms of ``SEARCH_MIN_FTS_LENGTH`` or more characters.
@@ -118,7 +130,6 @@ def search_locations(term: str, limit: int = None) -> tuple[list, int]:
     The address is searchable **by its owner only** — it is the most sensitive
     field in the schema (D-24) and never leaves this ownership-filtered query.
     """
-    limit = limit or v.SEARCH_RESULT_LIMIT
     term = term.strip()[: v.SEARCH_QUERY_MAX]
     pattern = f"%{_escape_like(term)}%"
 
@@ -133,9 +144,7 @@ def search_locations(term: str, limit: int = None) -> tuple[list, int]:
         match.append(_LOCATION_VECTOR.op("@@")(tsquery))
         order.insert(0, func.ts_rank(_LOCATION_VECTOR, tsquery).desc())
 
-    return fetch_capped(
-        owned_query(Location).where(or_(*match)).order_by(*order), limit
-    )
+    return owned_query(Location).where(or_(*match)).order_by(*order)
 
 
 @bp.route("/search")
