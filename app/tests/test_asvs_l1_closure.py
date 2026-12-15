@@ -456,8 +456,8 @@ class TestFieldSubset:
     ):
         from doom.security.serializers import public_item, public_location
 
-        for model in (public_item(alice_item, attachments=[], links=[]),
-                      public_location(alice_bin, items=[], attachments=[], links=[])):
+        for model in (public_item(alice_item, links=[]),
+                      public_location(alice_bin, items=[], links=[])):
             keys = set(model)
             assert not keys & {
                 "id", "owner_id", "owner", "created_at", "updated_at",

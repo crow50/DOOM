@@ -13,6 +13,9 @@ the ancestor chain, the movement ledger and the audit trail are not hidden;
 they are never put in.  A template mistake cannot leak a field that was never
 passed to it (T-20).
 
+Shared pages are text-only (D-11): no public route serves files, so photos and
+documents are left out as well.
+
 What the omissions protect:
 
 * **owner** - who possesses these things
@@ -28,14 +31,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..models import Attachment, DocLink, Item, Location
+from ..models import DocLink, Item, Location
 
 #: What the public sees for an Item with no name. Not ``Item.display_name``:
 #: that carries the date it was added, which is the owner's business.
 UNNAMED = "Unnamed item"
 
 
-def public_item(item: Item, *, attachments: list[Attachment], links: list[DocLink]) -> dict[str, Any]:
+def public_item(item: Item, *, links: list[DocLink]) -> dict[str, Any]:
     """Everything a scanned item label may reveal, and nothing else."""
     return {
         "kind": "item",
@@ -43,16 +46,6 @@ def public_item(item: Item, *, attachments: list[Attachment], links: list[DocLin
         "description": item.description,
         "quantity": item.quantity,
         "short_code": item.short_code,
-        "photos": [
-            {"id": str(a.id), "original_name": a.original_name}
-            for a in attachments
-            if a.kind == "photo"
-        ],
-        "documents": [
-            {"id": str(a.id), "original_name": a.original_name}
-            for a in attachments
-            if a.kind == "document"
-        ],
         "links": [{"label": link.label, "url": link.url} for link in links],
     }
 
@@ -61,7 +54,6 @@ def public_location(
     location: Location,
     *,
     items: list[Item],
-    attachments: list[Attachment],
     links: list[DocLink],
 ) -> dict[str, Any]:
     """A shared container: what is inside it, one level down.
@@ -86,16 +78,6 @@ def public_location(
                 "share_token": item.share_token if item.is_shared else None,
             }
             for item in items
-        ],
-        "photos": [
-            {"id": str(a.id), "original_name": a.original_name}
-            for a in attachments
-            if a.kind == "photo"
-        ],
-        "documents": [
-            {"id": str(a.id), "original_name": a.original_name}
-            for a in attachments
-            if a.kind == "document"
         ],
         "links": [{"label": link.label, "url": link.url} for link in links],
     }

@@ -74,7 +74,7 @@ class TestAddress:
         db.session.add(site)
         db.session.commit()
 
-        model = public_location(site, items=[], attachments=[], links=[])
+        model = public_location(site, items=[], links=[])
         assert "address" not in model
         assert "Elm Street" not in str(model)
 

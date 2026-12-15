@@ -23,7 +23,7 @@ class TestSerializerOmissions:
     """
 
     def test_item_view_model_has_no_owner_or_location(self, alice_item):
-        model = public_item(alice_item, attachments=[], links=[])
+        model = public_item(alice_item, links=[])
         assert "owner" not in model
         assert "owner_id" not in model
         assert "location" not in model
@@ -35,7 +35,7 @@ class TestSerializerOmissions:
         A shared tote may say what is inside it. It must never say which
         warehouse - and therefore which building - it stands in.
         """
-        model = public_location(alice_bin, items=[], attachments=[], links=[])
+        model = public_location(alice_bin, items=[], links=[])
         assert "parent" not in model
         assert "parent_id" not in model
         assert "ancestors" not in model
@@ -44,8 +44,28 @@ class TestSerializerOmissions:
     def test_location_view_model_has_no_movement_history(self, alice_bin):
         # Timestamps of visits describe when a location is occupied, and
         # therefore when it is not.
-        model = public_location(alice_bin, items=[], attachments=[], links=[])
+        model = public_location(alice_bin, items=[], links=[])
         assert "movements" not in model
+
+    def test_view_models_have_exactly_these_top_level_fields(
+        self, alice_item, alice_bin
+    ):
+        """Shared pages are text-only (D-11).
+
+        No public route serves files, so a view model has no business naming
+        one. The sets are exact: a new field is a decision to publish it. They
+        cover the top level only, not the entries in ``contents`` or ``links``.
+        """
+        item = public_item(alice_item, links=[])
+        location = public_location(alice_bin, items=[], links=[])
+
+        assert set(item) == {
+            "kind", "name", "description", "quantity", "short_code", "links",
+        }
+        assert set(location) == {
+            "kind", "name", "location_kind", "notes", "short_code", "contents",
+            "links",
+        }
 
     def test_child_link_only_present_when_child_is_itself_shared(self, alice, alice_bin):
         shared = Item(owner_id=alice.id, location_id=alice_bin.id, name="Shared drill",
@@ -56,7 +76,7 @@ class TestSerializerOmissions:
         db.session.commit()
 
         model = public_location(
-            alice_bin, items=[shared, private], attachments=[], links=[]
+            alice_bin, items=[shared, private], links=[]
         )
         by_name = {entry["name"]: entry for entry in model["contents"]}
 
