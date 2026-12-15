@@ -17,7 +17,7 @@
       {% for tag in tags %}
         <li>
           <code>{{ tag.tag_uid }}</code>
-          <span class="muted small">{{ tag.written_at.strftime('%Y-%m-%d') }}</span>
+          <span class="muted small">{{ tag.written_at|local_time('%Y-%m-%d') }}</span>
         </li>
       {% endfor %}
     </ul>

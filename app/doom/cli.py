@@ -203,6 +203,9 @@ def register_cli(app: Flask) -> None:
         # the users table declares a CITEXT column, so saying it here too costs
         # nothing and removes a hidden ordering dependency between the two.
         db.session.execute(text("CREATE EXTENSION IF NOT EXISTS citext"))
+        # The search indexes use pg_trgm (#128); the migration that creates them
+        # creates it too, so a database that never re-ran init still has it.
+        db.session.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
 
         # The load-bearing one (T-45, D-33).  REVOKE is idempotent: revoking a
         # privilege the role does not hold is a no-op, not an error.

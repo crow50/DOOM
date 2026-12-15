@@ -575,7 +575,9 @@ revisiting the moment a second person can read the same trail.
 **Profile data is optional in full.** Display name, email and timezone are all
 nullable and none is needed to run an inventory. Email is never used for
 delivery - there is no SMTP and no reset flow (D-12) - and exists only so a
-trail can name a person. Data that is not collected cannot leak.
+trail can name a person. Data that is not collected cannot leak. The timezone
+is what timestamps are displayed in, and what a due date's "end of day" means
+(D-48).
 
 ---
 
@@ -916,8 +918,10 @@ Postgres full-text search with `websearch_to_tsquery` and a **bound
 parameter** — which is also better security than what it replaced. The old
 version escaped `%` and `_` by hand to build an `ILIKE` pattern; now the
 database parses the user's search syntax itself, and there is one less place to
-get quoting wrong (CWE-89). Short terms still fall back to `ILIKE`, because
-full-text search matches whole lexemes and would return nothing for `dri`.
+get quoting wrong (CWE-89). Full-text search alone would return nothing for
+`dri`, because it matches whole lexemes, so a term also matches as a substring
+(`ILIKE`) of any searched field. The escaping of `%`, `_` and `\` for that
+`ILIKE` is still done by hand in `search.py`; #101 replaces it.
 
 **Ownership scoping is the load-bearing part** (T-44). Locations carry site
 addresses (D-24) — the single most sensitive field in the schema — so a search
@@ -926,10 +930,70 @@ start from `owned_query()`, ranking never relaxes the filter, and tests assert
 that a second account's items *and* locations, including addresses, never
 appear.
 
+**The indexes (#128).** For a long time this section, and a comment in
+`search.py`, described `ix_items_fts` and `ix_locations_fts`, and neither
+existed: no model or migration created them. Every search computed
+`to_tsvector` for every row the owner has. Measured on a Raspberry Pi 5 with
+22,400 items (20,400 for the searching account, 2,000 for another; about
+5,000 attachments and 1,000 document links), `EXPLAIN ANALYZE` of the items
+statement:
+
+| term | matches | before | after |
+|---|---|---|---|
+| `zqxjv` (no match) | 0 | 355 ms | 1.3 ms |
+| `IMG_0001` (a filename) | 100 | 365 ms | 4.9 ms |
+| `manual` | 1,020 | 376 ms | 28 ms |
+| `red` | 2,548 | 389 ms | 58 ms |
+| `drill` | 3,316 | 408 ms | 84 ms |
+| `dri` | 5,994 | 457 ms | 134 ms |
+
+When a page shows 100 results it runs the statement a second time to count
+them, so a request pays that twice. Locations are a few hundred rows, take 4-7
+ms, and stay on a sequential scan, which is what the planner should choose for
+a table that small; with 20,000 locations it uses all four indexes.
+
+Two things were needed, and the first alone changes nothing:
+
+1. **The `OR` was unindexable.** Two of its arms (attachment filename, document
+   label) look in other tables, and PostgreSQL answers those with a subplan it
+   cannot use an index for. That one arm made the planner evaluate the whole
+   `WHERE` against every row. Items are now `id IN (union of one query per way
+   to match)`: each arm is a plain predicate with its own index, and ownership
+   is still applied outside, by `owned_query()`. Locations have no cross-table
+   arm, so their `OR` stays and is a `BitmapOr` over four indexes.
+2. **The indexes did not exist.** A GIN index on the `to_tsvector` expression
+   for each of items and locations, and a `pg_trgm` GIN index on each column
+   searched with `ILIKE` (a leading `%` is otherwise a sequential scan). The
+   `pg_trgm` extension is created by the migration, by `db/init/01-roles.sh`
+   and by `flask db-grants`, beside `citext`.
+
 The index expression uses `||` rather than `concat_ws`, because `concat_ws` is
-not `IMMUTABLE` and cannot appear in an index. The application builds the
-identical expression, since an expression index is only used when the query
-matches it exactly.
+not `IMMUTABLE` and cannot appear in an index. The expression is written once,
+in `doom/searchindex.py`, and both the model and the query take it from there:
+an expression index is only used when the query contains the same expression,
+and a comment saying so is what failed to protect it before. The config name is
+a SQL constant in that text on purpose; as a bound parameter it would stop
+matching in a generic plan.
+
+**What keeps it true.** `test_search.py` runs `EXPLAIN` on the statements the
+page itself builds (`items_query`, `locations_query`) with only bitmap scans
+allowed, and asserts every arm is read from its index. That pins applicability,
+not preference: whether the planner chooses an index at a given table size is
+its call, but a query that stops matching an index expression, or an `OR` arm
+that cannot be indexed, fails the test instead of quietly going back to a
+sequential scan.
+
+**What this costs.** Ten indexes: more disk, and every write to those columns
+also writes to them. The items trigram indexes are about the size of the table
+each (name 5 MB, description 7 MB, full-text 6 MB against a 4 MB table at
+22,400 items). The planner chooses per query: for a term that matches a tenth
+of the table it may still prefer a sequential scan, and does so correctly.
+
+**What this does not do.** Ranking is unchanged. Results are ordered by
+`ts_rank` and then name, which needs the rank of every match, so a term that
+matches thousands of items still sorts thousands of rows; only the finding of
+matches is indexed. The count shown past the cap is a second run of the whole
+query.
 
 ---
 
@@ -1970,3 +2034,41 @@ maps physical property.
 
 **What this does not do.** The count is still per address, so a household or an
 office shares it: 5000 is 25 views of a full list page in an hour between them.
+
+## D-48 — The timezone preference is applied, to display and to due dates only
+
+The profile form offered a timezone "used to show timestamps in your local time"
+and saved it, and nothing read it (#129). It is now used in two places and
+nowhere else.
+
+**Display.** The `local_time` Jinja filter (`doom/localtime.py`) formats a stored
+UTC instant in the signed-in user's zone: the item and location history, open
+checkouts, the NFC tag list, the profile page and the activity feed. A user with
+no timezone, a zone name this machine's tz database does not know, or no
+signed-in user gets UTC. The activity feed's column header and the profile's
+"last sign-in" name the zone they are showing.
+
+**Due dates.** A checkout's due date is the end of that day in the checking-out
+user's zone. It was 23:59:59 UTC, so for anyone west of Greenwich the item was
+"overdue" on the evening of the day it was due.
+
+**Stays UTC.** Every stored value, the hash-chained audit trail and the CSV
+export (`timestamp_utc`). Display moves; evidence does not.
+
+**What this does not do.**
+- A due date is stored as an instant. Changing the preference later does not move
+  existing ones, so the "due" day shown for an old one can change by a day when
+  the zone does. Checkouts created before this change carry 23:59:59 UTC and show
+  the day after the one typed for anyone east of UTC, and become overdue at that
+  UTC time rather than at the end of the local day.
+- The "Unnamed · added 3 Jan" label an unnamed item gets (`Item.display_name`)
+  still uses the UTC day, deliberately. Deleting an item writes that label into
+  the audit trail as the event's detail, and the audit trail stays in UTC; a
+  label that changed with the reader's zone would put a zone-dependent date into
+  a hash-chained row. It is also built inside the model, where there is no
+  request.
+- The upper bound on a due date (`CHECKOUT_MAX_DAYS`, in `forms.py`) is still
+  measured from the server's own `date.today()`. It guards against a typo of
+  years, not days, so a few hours either way does not matter.
+- The overdue badge compares instants, so it is right in any zone. There is no
+  scheduled job that acts on overdue items, so nothing else needed the zone.

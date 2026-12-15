@@ -251,6 +251,7 @@ upgrade: ## Apply migrations and privilege rules (ADMIN role, never the app role
 	@# that predates citext and never re-ran init would otherwise fail here
 	@# on the first CITEXT column the baseline migration creates.
 	$(COMPOSE) exec -T db psql -U $(POSTGRES_ADMIN_USER) -d $(POSTGRES_DB) -c "CREATE EXTENSION IF NOT EXISTS citext;"
+	$(COMPOSE) exec -T db psql -U $(POSTGRES_ADMIN_USER) -d $(POSTGRES_DB) -c "CREATE EXTENSION IF NOT EXISTS pg_trgm;"
 	$(COMPOSE) run --rm -e DATABASE_URL="$(ADMIN_DSN)" web flask db upgrade
 	$(COMPOSE) run --rm -e DATABASE_URL="$(ADMIN_DSN)" web flask db-grants
 
@@ -392,7 +393,7 @@ test: ## Run the test suite
 	@$(COMPOSE) exec -T db psql -U $(POSTGRES_ADMIN_USER) -d postgres \
 		-c "SELECT 1 FROM pg_database WHERE datname='doom_test'" | grep -q 1 || { \
 		$(COMPOSE) exec -T db psql -U $(POSTGRES_ADMIN_USER) -d postgres -c "CREATE DATABASE doom_test;" && \
-		$(COMPOSE) exec -T db psql -U $(POSTGRES_ADMIN_USER) -d doom_test -c "CREATE EXTENSION IF NOT EXISTS citext;"; }
+		$(COMPOSE) exec -T db psql -U $(POSTGRES_ADMIN_USER) -d doom_test -c "CREATE EXTENSION IF NOT EXISTS citext; CREATE EXTENSION IF NOT EXISTS pg_trgm;"; }
 	$(COMPOSE) --profile test build --quiet test
 	$(COMPOSE) --profile test run --rm test python -m pytest -p no:cacheprovider -q
 

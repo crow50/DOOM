@@ -10,6 +10,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from . import validation as v
 from .config import Config, ConfigError
 from .extensions import csrf, db, limiter, login_manager, migrate
+from .localtime import current_zone_name, local_time
 from .security import headers as security_headers
 from .security import logging as structured_logging
 from .security import sessions as secure_sessions
@@ -106,9 +107,13 @@ def _register_template_globals(app: Flask) -> None:
     HTML hint cannot drift out of step with the rule it is advertising.
     """
 
+    # Timestamps are stored in UTC and shown in the user's own zone (#129).
+    app.add_template_filter(local_time)
+
     @app.context_processor
     def inject_limits() -> dict:
         return {
+            "local_zone": current_zone_name,
             "password_min": v.PASSWORD_MIN,
             "username_min": v.USERNAME_MIN,
             "username_max": v.USERNAME_MAX,

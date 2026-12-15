@@ -33,6 +33,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    text,
     UniqueConstraint,
     func,
 )
@@ -41,6 +42,19 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from . import validation as v
 from .extensions import db
+from .searchindex import ITEM_VECTOR, LOCATION_VECTOR, TRGM_OPS
+
+
+def fts_index(name: str, vector: str) -> Index:
+    """A GIN index on a ``to_tsvector`` expression (see ``searchindex``)."""
+    return Index(name, text(vector), postgresql_using="gin")
+
+
+def trgm_index(name: str, column: str) -> Index:
+    """A ``pg_trgm`` GIN index on one column, so ``ILIKE '%term%'`` can use it."""
+    return Index(
+        name, column, postgresql_using="gin", postgresql_ops={column: TRGM_OPS}
+    )
 
 
 def _uuid() -> uuid.UUID:
@@ -401,6 +415,11 @@ class Location(UUIDMixin, TimestampMixin, ShareableMixin, db.Model):
         # Every ownership-filtered lookup hits this pair, so it is the index
         # that matters most for the authorisation path.
         Index("ix_locations_owner_parent", "owner_id", "parent_id"),
+        # Search (#128): see doom/searchindex.py and blueprints/search.py.
+        fts_index("ix_locations_fts", LOCATION_VECTOR),
+        trgm_index("ix_locations_name_trgm", "name"),
+        trgm_index("ix_locations_notes_trgm", "notes"),
+        trgm_index("ix_locations_address_trgm", "address"),
     )
 
     @property
@@ -494,6 +513,11 @@ class Item(UUIDMixin, TimestampMixin, ShareableMixin, db.Model):
             name="ck_items_quantity_range",
         ),
         Index("ix_items_owner_location", "owner_id", "location_id"),
+        # Search (#128): see doom/searchindex.py and blueprints/search.py.
+        fts_index("ix_items_fts", ITEM_VECTOR),
+        trgm_index("ix_items_name_trgm", "name"),
+        trgm_index("ix_items_description_trgm", "description"),
+        trgm_index("ix_items_barcode_trgm", "barcode"),
     )
 
     @property
@@ -768,6 +792,8 @@ class Attachment(UUIDMixin, db.Model):
         Index("ix_attachments_location", "location_id"),
         # Dedup lookup: "has this owner already stored these exact bytes?"
         Index("ix_attachments_owner_sha", "owner_id", "sha256"),
+        # Filename search (#128).
+        trgm_index("ix_attachments_original_name_trgm", "original_name"),
     )
 
 
@@ -805,6 +831,8 @@ class DocLink(UUIDMixin, db.Model):
             "url LIKE 'http://%' OR url LIKE 'https://%'",
             name="ck_doc_links_url_scheme",
         ),
+        # Link-label search (#128).
+        trgm_index("ix_doc_links_label_trgm", "label"),
     )
 
 
