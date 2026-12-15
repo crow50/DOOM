@@ -9,9 +9,11 @@ Three seams, each tested through its public function:
 
 The fixtures plant a recognisable fake secret. Nothing here reads secrets/.
 """
+import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_secret_env as check
@@ -82,6 +84,13 @@ class MakefileScanTests(unittest.TestCase):
         self.assertEqual(self.leaks("\tPGPASSWORD=$(APP_DB_PASSWORD) psql"),
                          {"makefile:target:PGPASSWORD"})
 
+    def test_any_other_pgpassword_assignment_is_found(self):
+        for line in ("\tPGPASSWORD=hunter2 psql",
+                     "\tPGPASSWORD=$$APP_DB_PASSWORD psql",
+                     "\tsh -c 'PGPASSWORD=\"$$(cat /tmp/pw)\" psql'"):
+            with self.subTest(line=line):
+                self.assertEqual(self.leaks(line), {"makefile:target:PGPASSWORD"})
+
     def test_pgpassword_read_inside_the_container_is_not_a_leak(self):
         line = ("\t$(COMPOSE) exec db sh -c "
                 "'PGPASSWORD=\"$$(cat /run/secrets/doom_app_db_password)\" exec psql' sh")
@@ -116,18 +125,18 @@ class RatchetTests(unittest.TestCase):
     def test_a_listed_leak_passes(self):
         self.assertEqual(
             check.evaluate({"compose:test:redis_password"},
-                           {"compose:test:redis_password": "#53"}), [])
+                           {"compose:test:redis_password": "#1"}), [])
 
     def test_a_list_entry_that_no_longer_leaks_fails(self):
-        problems = check.evaluate(set(), {"compose:test:redis_password": "#53"})
+        problems = check.evaluate(set(), {"compose:test:redis_password": "#1"})
         self.assertEqual(len(problems), 1)
         self.assertIn("compose:test:redis_password", problems[0])
-        self.assertIn("#53", problems[0])
+        self.assertIn("#1", problems[0])
 
     def test_allowlist_parsing_needs_an_issue_per_entry(self):
         parsed = check.parse_allowlist(
-            "# comment\n\ncompose:test:redis_password  #53\n")
-        self.assertEqual(parsed, {"compose:test:redis_password": "#53"})
+            "# comment\n\ncompose:test:redis_password  #1\n")
+        self.assertEqual(parsed, {"compose:test:redis_password": "#1"})
         with self.assertRaises(ValueError):
             check.parse_allowlist("compose:test:redis_password\n")
 
@@ -144,6 +153,15 @@ class ReportTests(unittest.TestCase):
         for value in SECRETS.values():
             self.assertNotIn(value, out)
         self.assertNotIn("DATABASE_URL", out)
+
+    def test_a_compose_failure_message_has_secret_values_redacted(self):
+        failed = subprocess.CompletedProcess(
+            [], 1, stdout="", stderr="bad value %s in config" % SECRETS["redis_password"])
+        with mock.patch.object(check.subprocess, "run", return_value=failed):
+            with self.assertRaises(check.CheckError) as ctx:
+                check.compose_render(SECRETS)
+        self.assertNotIn(SECRETS["redis_password"], str(ctx.exception))
+        self.assertIn("<redacted>", str(ctx.exception))
 
     def test_a_render_that_cannot_be_parsed_does_not_echo_it(self):
         with self.assertRaises(check.CheckError) as ctx:

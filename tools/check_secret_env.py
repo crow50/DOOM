@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Fail when a secret value reaches a container environment or a Makefile argv.
 
-`make verify-secrets` proves one thing at runtime: no secret is in `web`'s
-process environment. This is the static half, and it covers what that cannot:
+`make verify-secrets` is the runtime half: no secret value in any running
+container's process environment or `docker inspect`. This is the static half,
+and it covers what a running container cannot show:
 
 1. The Compose render. Every service's `environment`, `command` and
    `entrypoint` is searched for the VALUE of each file in secrets/ (not for a
    variable name: a check that names what it expects can only find the leak it
    already knows about). Compose reads `.env` itself, so this sees what an
    operator's `docker compose up` would see.
-2. The Makefile. A recipe line that hands a secret to `docker` with `-e`, or a
-   `PGPASSWORD=` that carries a Make expansion. A text match, so a tripwire
+2. The Makefile. A recipe line that hands a secret to `docker` with `-e`, or any
+   `PGPASSWORD=` other than reading `/run/secrets/<file>` inside the container. A text match, so a tripwire
    rather than proof; it catches the sites that never appear in a Compose
    render.
 
@@ -87,12 +88,14 @@ def compose_leaks(render, secrets):
 _TARGET = re.compile(r"^([A-Za-z0-9_-][\w.-]*)\s*:(?![=:])")
 _DASH_E = re.compile(
     r"""(?<![\w-])(?:-e|--env)[ =]\s*([A-Za-z_]\w*)=("(?:[^"\\]|\\.)*"|'[^']*'|\S*)""")
-_PGPASSWORD = re.compile(r"\bPGPASSWORD=(\S*)")
+# Any PGPASSWORD assignment is a leak (it is on a command line, or in a shell
+# variable that was) except the one form that never leaves the db container:
+# reading the secret FILE there.
+_PGPASSWORD = re.compile(r"\bPGPASSWORD=(\"\$\$\(cat /run/secrets/[\w.-]+\)\"|\S*)")
+_PGPASSWORD_FROM_FILE = re.compile(r'"\$\$\(cat /run/secrets/[\w.-]+\)"')
 # Whole words only, so SECRET_KEY_FILE (a path) does not match SECRET_KEY.
 _SECRET_REF = re.compile(
     r"\b(?:SECRET_KEY|\w*_PASSWORD|ADMIN_DSN|DATABASE_URL|REDIS_URL)\b")
-# `$(X)` / `${X}` that Make expands before the shell runs. `$$(` is the shell's.
-_MAKE_EXPANSION = re.compile(r"(?<!\$)\$[({]")
 
 
 def _logical_lines(text):
@@ -122,7 +125,7 @@ def makefile_leaks(text):
             if name == "PGPASSWORD" or _SECRET_REF.search(value):
                 found.add("makefile:%s:%s" % (target, name))
         for value in _PGPASSWORD.findall(line):
-            if _MAKE_EXPANSION.search(value):
+            if not _PGPASSWORD_FROM_FILE.fullmatch(value):
                 found.add("makefile:%s:PGPASSWORD" % target)
     return found
 

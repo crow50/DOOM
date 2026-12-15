@@ -348,7 +348,8 @@ verify-secrets: check-secret-env ## Prove no secret value is in any container's 
 	[ -n "$$services" ] || { echo "FAIL: no running service to check - is the stack up?"; exit 1; }; \
 	for svc in $$services; do \
 		inspected=$$(docker inspect $$($(COMPOSE) ps -q $$svc) --format '{{range .Config.Env}}{{println .}}{{end}}{{json .Config.Cmd}} {{json .Config.Entrypoint}}'); \
-		environs=$$($(COMPOSE) exec -T $$svc sh -c 'for p in /proc/[0-9]*; do cat $$p/environ 2>/dev/null; echo; done | tr "\\0" "\\n"'); \
+		environs=$$($(COMPOSE) exec -T $$svc sh -c 'for p in /proc/[0-9]*; do cat $$p/environ 2>/dev/null; echo; done | tr "\\0" "\\n"') \
+			|| { echo "FAIL: could not read the process environments inside $$svc"; exit 1; }; \
 		for f in secret_key postgres_password app_db_password redis_password; do \
 			val=$$(cat secrets/$$f); \
 			if printf '%s' "$$inspected" | grep -qF -- "$$val"; then \
@@ -364,11 +365,11 @@ verify-secrets: check-secret-env ## Prove no secret value is in any container's 
 	echo "  ok: only *_FILE paths reach the process; the DSNs are assembled in-process"; \
 	echo "  clean: secrets are files, and stay files"
 
-# Needs `make init` and nothing running.  Fails on a secret value in a rendered
-# Compose service, or on a recipe in this file that hands one to docker.  Known
-# gaps are in tools/secret-env-allowlist.txt, each against the issue that
-# removes it; the check fails when one stops leaking too, so the list only
-# shrinks.
+# Needs `make init` (secrets/ and .env); the stack need not be up.  Fails on a
+# secret value in a rendered Compose service, or on a recipe in this file that
+# hands one to docker.  Known gaps are in tools/secret-env-allowlist.txt, each
+# against the issue that removes it; the check fails when one stops leaking
+# too, so the list only shrinks.
 .PHONY: check-secret-env
 check-secret-env: ## Fail if a secret value reaches a Compose service environment or a docker argv in this Makefile
 	@python3 tools/check_secret_env.py
