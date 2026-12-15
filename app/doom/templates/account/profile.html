@@ -18,10 +18,16 @@
   <p class="storage">
     {{ (storage.used / 1048576) | round(1) }} MB of
     {{ (storage.quota // 1048576) }} MB used
-    <span class="meter" role="img"
-          aria-label="{{ ((storage.used / storage.quota) * 100) | round }}% of storage used">
-      <span class="meter-fill"
-            style="width: {{ [((storage.used / storage.quota) * 100), 100] | min | round }}%"></span>
+    {# The fill's width is a CSS class (meter-fill-N, N in steps of 5), not a
+       style attribute: the CSP is style-src 'self', so an inline style is
+       refused and the bar would render empty (#114). The exact figure is in
+       the aria-label; the bar is decorative. #}
+    {% set pct = ((storage.used / storage.quota) * 100) | round | int %}
+    <span class="meter" role="img" aria-label="{{ pct }}% of storage used">
+      {# Nearest 5%, but never 0 once anything is stored: a bar that looks the
+         same as an empty account would hide that there is usage at all. #}
+      {% set step = ([pct, 100] | min / 5) | round | int * 5 %}
+      <span class="meter-fill meter-fill-{{ [step, 5] | max if storage.used > 0 else step }}"></span>
     </span>
   </p>
   <p class="muted small">

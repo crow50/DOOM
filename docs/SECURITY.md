@@ -94,7 +94,7 @@ SELECT rolsuper ...        f
 | Threat | Control | Where |
 |---|---|---|
 | T-19 | Jinja2 autoescaping on; **zero `\|safe` on user data**, enforced by `make lint` | templates, `Makefile` |
-| T-19 | CSP with **no `unsafe-inline`** - all JS and CSS external | `security/headers.py` |
+| T-19 | CSP with **no `unsafe-inline`** - all JS and CSS external; `make lint` and `tests/test_template_guards.py` fail on a `style=` attribute | `security/headers.py` |
 | T-12 Sniffed content | `X-Content-Type-Options: nosniff` globally and per file response | `security/headers.py`, `blueprints/files.py` |
 | Clickjacking | `frame-ancestors 'none'` + `X-Frame-Options: DENY` | `security/headers.py` |
 | Token leak via referrer | `Referrer-Policy: same-origin` (see D-22); outbound links `rel="noopener noreferrer nofollow"` | `security/headers.py`, templates |
