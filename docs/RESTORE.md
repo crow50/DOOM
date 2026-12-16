@@ -35,8 +35,10 @@ new `SECRET_KEY`, so cookies and tokens issued before the loss stop validating.
    ```
 
    Both archives are checked first. The database is restored in a single
-   transaction, so a failure changes nothing. `restore complete` is printed only if
-   everything succeeded; any other ending means it did not.
+   transaction, so a failure changes nothing. It then re-applies the privilege rules
+   (`flask db-grants`), because a dump does not carry the `REVOKE` that makes
+   `audit_log` append-only for the application role. `restore complete` is printed
+   only if everything succeeded; any other ending means it did not.
 3. Verify (below).
 
 To restore over a database that already holds data, add `FORCE=1`: what is there is
@@ -55,7 +57,8 @@ one, with a chain that still verifies, means the backup is older than the hash y
 recorded: rows written after it are gone. A chain that does not verify exits `2` and
 names the first broken link.
 
-Then sign in, and open an item that has a photo: that proves the uploads half.
+Then run `make verify-db-roles`: it must report `audit_log is append-only for
+doom_app`. Finally sign in, and open an item that has a photo: that proves the uploads half.
 
 ## What CI proves about this
 
@@ -68,7 +71,7 @@ every push and pull request:
 3. `docker compose down -v` (every data volume), `make up`, and check that the
    database and the uploads volume are empty.
 4. `make restore`, then `make audit-verify`. The head hash and the uploads checksums
-   must be identical to step 1.
+   must be identical to step 1, and `make verify-db-roles` must still pass.
 5. Twice more, leaving out the database leg and then the uploads leg, and requiring
    the comparison to **fail**. A drill that skipped a leg cannot go green.
 

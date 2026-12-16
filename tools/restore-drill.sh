@@ -24,7 +24,8 @@
 # prompts, and deletes secrets/ and .env, which the restored database needs.
 # `docker compose down -v` removes the data volumes and nothing else.
 #
-# DESTROYS the data volumes of the Compose project `doom`. Do not run it on a
+# DESTROYS the data volumes of the Compose project `doom` (or whatever
+# COMPOSE_PROJECT_NAME names). Do not run it on a
 # host that serves a live stack. It refuses to run outside GitHub Actions unless
 # DRILL_I_KNOW_THIS_WIPES_DATA=yes.
 #
@@ -35,6 +36,9 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
 STATE=${DRILL_DIR:-${RUNNER_TEMP:-/tmp}/doom-restore-drill}
 UPLOADS_DIR=/var/lib/doom/uploads
+# `name: doom` in docker-compose.yml, unless COMPOSE_PROJECT_NAME overrides it
+# (which is how the drill is tried on a machine that already runs a stack).
+PROJECT=${COMPOSE_PROJECT_NAME:-doom}
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 say()  { echo "== $*"; }
@@ -103,8 +107,8 @@ cmd_wipe() {
 
   say "removing every data volume (secrets/ and .env are kept)"
   docker compose --profile test down -v
-  if docker volume ls -q --filter label=com.docker.compose.project=doom | grep -q .; then
-    docker volume ls --filter label=com.docker.compose.project=doom >&2
+  if docker volume ls -q --filter label=com.docker.compose.project="$PROJECT" | grep -q .; then
+    docker volume ls --filter label=com.docker.compose.project="$PROJECT" >&2
     fail "volumes survived the wipe"
   fi
 

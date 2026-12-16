@@ -260,6 +260,11 @@ jobs:
         run: tools/restore-drill.sh restore
       - name: Head hash and uploads checksum are unchanged
         run: tools/restore-drill.sh after
+      # A dump does not carry the REVOKE on audit_log (the default privileges
+      # grant the application role every verb on each table the restore
+      # creates), so this fails if `make restore` stops re-applying the rules.
+      - name: The restored database still enforces the role split
+        run: make verify-db-roles
 
       - name: Negative test - database leg skipped must fail
         run: |

@@ -46,7 +46,7 @@ B="$TMP/backups"
 mk() {  # mk <target> [VAR=value ...]  - quiet make against the throwaway stack
   local target=$1; shift
   make -s -C "$ROOT" "$target" COMPOSE="$TMP/compose" BACKUP_DIR="$B" \
-    POSTGRES_ADMIN_USER=postgres POSTGRES_DB=postgres "$@"
+    POSTGRES_ADMIN_USER=postgres POSTGRES_DB=postgres RESTORE_GRANTS=true "$@"
 }
 sql() { docker exec -i "$PG" psql -U postgres -d "${DBNAME:-postgres}" -X -qtA -c "$1"; }
 items() { sql "select string_agg(id || ':' || name, ',' order by id) from items"; }
