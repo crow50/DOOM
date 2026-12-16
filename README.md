@@ -65,7 +65,11 @@ Serving this on a real domain, or behind the reverse proxy that already holds
 your certificates? `caddy/conf.d/README.md` covers the three ways to get a
 publicly trusted certificate without rebuilding the image, and
 `make verify-cert` checks that the one you are serving is the one you think
-you are.
+you are. Before pointing `DOOM_DOMAIN` at a public name, run
+`make verify-public-reachability` (and read the pre-flight checklist and the
+note on testing from the same LAN under topology C in that README): it tells
+you from this host alone whether DNS, a CGNAT address or the local ports will
+stop the certificate being issued, and it never contacts anything else.
 
 > **Set `PUBLIC_BASE_URL` in `.env` before printing labels.** It is encoded
 > into every QR code and NFC tag, and a label printed against the wrong

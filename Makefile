@@ -30,6 +30,8 @@ STAMP      := $(shell date +%Y%m%d-%H%M%S)
 ## ---------------------------------------------------------------- lifecycle
 .PHONY: up
 up: ## Build if needed and start the whole stack
+	@# Warns, never blocks (#38): silent on localhost and on a passing check.
+	@python3 tools/verify_public_reachability.py --warn-only || true
 	$(COMPOSE) up -d --build
 	@echo
 	@echo "  DOOM is starting at $(PUBLIC_BASE_URL)"
@@ -477,6 +479,13 @@ passwords-corpus: ## Regenerate the breach corpus in security/data/
 	@python3 tools/build_password_corpus.py
 
 ## ------------------------------------------------------------------- certs
+# Topology C only (caddy/conf.d/README.md).  Local checks: DOOM_DOMAIN through
+# this host's resolver and Caddy's own listeners.  Nothing leaves the host, and
+# whether the outside can reach it is always reported as unverified.
+.PHONY: verify-public-reachability
+verify-public-reachability: ## Pre-flight before an ACME attempt: DNS, CGNAT, local ports (no outside traffic)
+	@python3 tools/verify_public_reachability.py
+
 .PHONY: verify-cert
 verify-cert: ## Check the served certificate, and that a renewed file was picked up
 	@set -e; \

@@ -145,3 +145,59 @@ rather than the default:
    pins does not carry one, and building a custom one is deliberately not done
    here. Issue the wildcard wherever you already issue certificates and use
    topology A or B — which is the same conclusion most homelabs reach anyway.
+
+#### Pre-flight checklist
+
+Do these in order, **before** you set `DOOM_DOMAIN` for real. A refused
+connection on ports 80 and 443 looks identical whether DNS has not propagated,
+your ISP does CGNAT, a firewall is in the way or the router forwards to the
+wrong port, and each failed validation spends Let's Encrypt's rate limit even
+against the staging CA.
+
+1. **Make the name resolve.** Create the DNS record for `DOOM_DOMAIN` and wait
+   for it to propagate.
+2. **Forward 80 and 443 to this host's ports.** With the default `.env` that is
+   external `80 → 8080` and `443 → 8443`. Forwarding straight through to 80 and
+   443 is the common mistake: nothing on this host listens there unless
+   `HTTP_PORT` and `HTTPS_PORT` say so.
+3. **Run `make verify-public-reachability`.** It checks, from this host only,
+   that the name resolves and to what; that the address is not private,
+   loopback, link-local or in the CGNAT range `100.64.0.0/10` (a CGNAT address
+   means your ISP gives you no inbound path at all, and no router setting can
+   fix it); and that Caddy is listening on `HTTP_PORT` and `HTTPS_PORT`. It
+   exits non-zero only on a definite failure, and it prints the forward you
+   need. It deliberately calls no third-party service: the hostname is not in
+   Certificate Transparency logs until a certificate is issued, and this project
+   treats it as sensitive. `make up` runs the same check and prints a warning if
+   it fails; it never stops the stack from starting.
+4. **Test from outside your network.** The check cannot see past your router.
+   See the next section.
+
+#### Testing from the same LAN proves nothing
+
+Once the name is live, the natural first move is to `curl` it from the host or
+another machine on the same network. Do not trust the result, in either
+direction. Whether it works depends on whether your router supports **NAT
+loopback (hairpin NAT)**, which has nothing to do with whether the route is live
+for real visitors:
+
+- a router without hairpin NAT refuses or times out the request even when
+  everything is correct and reachable from the internet; and
+- a request that succeeds may never have left your LAN (split-horizon DNS, or a
+  hosts entry), so it says nothing about the forward either.
+
+Verify from a vantage point that is genuinely outside:
+
+- **a phone on cellular data** (turn Wi-Fi off), opening
+  `http://DOOM_DOMAIN/` on port 80 and `https://DOOM_DOMAIN/` on port 443 as the
+  CA sees them, not `HTTP_PORT` and `HTTPS_PORT`;
+- **an external HTTP-check service** of your choosing. That is a manual step and
+  your call: it tells the service the hostname, so it is not part of any `make`
+  target here; or
+- **the ACME challenge itself.** Let's Encrypt's validators are a real external
+  vantage point, so a successful issuance in Caddy's logs
+  (`docker compose logs caddy`) is proof the route is live. This is why the
+  staging CA above is worth using for the first attempt.
+
+`make verify-public-reachability` (#38) is the local half of this; the
+outside half is always yours to do.
