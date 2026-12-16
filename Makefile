@@ -256,7 +256,7 @@ upgrade: ## Apply migrations and privilege rules (ADMIN role, never the app role
 	$(COMPOSE) run --rm -e DATABASE_URL="$(ADMIN_DSN)" web flask db-grants
 
 .PHONY: seed
-seed: ## Load demo data
+seed: upgrade ## Load demo data (runs make upgrade first)
 	$(COMPOSE) run --rm web flask seed
 
 .PHONY: db-shell

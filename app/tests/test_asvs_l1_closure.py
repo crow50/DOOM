@@ -437,6 +437,23 @@ class TestCredentialUsability:
         assert result.exit_code != 0
         assert "already has" in result.output
 
+    def test_seed_on_an_unmigrated_database_says_to_run_make_upgrade(self, app):
+        """#42 - the raw `relation "users" does not exist` told nobody what to do."""
+        db.session.rollback()
+        db.session.remove()
+        db.drop_all()
+        try:
+            result = app.test_cli_runner().invoke(args=["seed"])
+        finally:
+            db.create_all()
+
+        # A ClickException is a clean exit(1) with a one-line message. Any other
+        # exception is the traceback this issue is about.
+        assert isinstance(result.exception, SystemExit), repr(result.exception)
+        assert result.exit_code == 1
+        assert "make upgrade" in result.output
+        assert "does not exist" not in result.output
+
     def test_seed_does_not_publish_a_fixed_password(self):
         source = (APP_PACKAGE / "cli.py").read_text(encoding="utf-8")
         body = source.split('@app.cli.command("seed")', 1)[1]
