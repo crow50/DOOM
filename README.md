@@ -258,8 +258,20 @@ If `make seed` fails with *"password authentication failed for user doom_app"*,
 this is almost certainly why - run `make verify-db-roles`, which reports it as a
 skipped bootstrap rather than a wrong password.
 
-**NFC.** Web NFC is Chromium-on-Android only; there is no iOS support. QR
-codes work everywhere and carry the same URL.
+**NFC.** Web NFC needs two things, and the page tells you which one is missing:
+
+- **A supported browser: Chrome on Android (89 or later).** Other Chromium-based
+  Android browsers may expose it, but Chrome is the one tested, and some privacy
+  browsers block it (DuckDuckGo did on the first device test). Firefox, every
+  browser on iOS (they all use WebKit), and desktop browsers do not support it
+  at all.
+- **A secure context: HTTPS.** Chrome hides the API on a plain-HTTP page, and a
+  phone reaching this host by LAN IP over HTTP is not secure. Use the HTTPS
+  address, with a certificate the phone trusts (`make trust-cert`, or one of the
+  topologies in `caddy/conf.d/README.md`).
+
+In an unsupported browser, or over HTTP, the NFC controls are disabled and say
+why. QR codes work everywhere and carry the same URL.
 
 ---
 

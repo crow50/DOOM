@@ -20,6 +20,7 @@
   var status = document.getElementById("nfc-status");
   var writeBtn = document.getElementById("nfc-write");
   var lockBtn = document.getElementById("nfc-lock");
+  var scanBtn = document.getElementById("nfc-scan");
 
   var shareUrl = root.getAttribute("data-share-url");
   var registerUrl = root.getAttribute("data-register-url");
@@ -31,20 +32,31 @@
     status.className = "nfc-status " + (kind || "");
   }
 
-  if (!("NDEFReader" in window)) {
-    say(
-      "This browser cannot write NFC tags. Web NFC works only in Chrome on " +
-      "Android. Use the QR code instead - it does the same job on any phone.",
-      "muted"
-    );
-    if (writeBtn) { writeBtn.disabled = true; }
-    if (lockBtn) { lockBtn.disabled = true; }
+  /* A button that does nothing is worse than no button, so when NFC cannot
+   * work every control is disabled, and the status line says why. */
+  function unavailable(message, kind) {
+    say(message, kind);
+    [writeBtn, lockBtn, scanBtn].forEach(function (button) {
+      if (button) { button.disabled = true; }
+    });
+  }
+
+  /* The secure-context check comes first, and not only for tidiness: Chrome
+   * hides NDEFReader entirely on an insecure page, so the "no NDEFReader"
+   * branch below would otherwise blame the browser on a page that is merely
+   * served over plain HTTP - and Chrome on Android would be told it is the
+   * wrong browser. */
+  if (!window.isSecureContext) {
+    unavailable("NFC needs a secure connection (HTTPS). Reach this page over https.", "error");
     return;
   }
 
-  if (!window.isSecureContext) {
-    say("NFC needs a secure connection (HTTPS). Reach this page over https.", "error");
-    if (writeBtn) { writeBtn.disabled = true; }
+  if (!("NDEFReader" in window)) {
+    unavailable(
+      "NFC needs Chrome on Android. This browser cannot write NFC tags. " +
+      "Use the QR code instead - it does the same job on any phone.",
+      "muted"
+    );
     return;
   }
 
@@ -112,7 +124,6 @@
   }
 
   /* Read mode: captures the tag's serial so it can be recognised later. */
-  var scanBtn = document.getElementById("nfc-scan");
   if (scanBtn) {
     scanBtn.addEventListener("click", function () {
       var reader = new NDEFReader();
