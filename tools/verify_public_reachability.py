@@ -242,7 +242,7 @@ def main(
         http_port = _port(env, "HTTP_PORT", 80)
         https_port = _port(env, "HTTPS_PORT", 443)
     except ValueError as exc:
-        report = Report([("fail", str(exc))])
+        report = Report([("fail", str(exc)), ("info", UNVERIFIED)])
     else:
         report = check(domain, http_port, https_port, resolver, listening)
 

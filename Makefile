@@ -31,6 +31,7 @@ STAMP      := $(shell date +%Y%m%d-%H%M%S)
 .PHONY: up
 up: ## Build if needed and start the whole stack
 	@# Warns, never blocks (#38): silent on localhost and on a passing check.
+	@# `|| true` is for a crash (no python3, a traceback), not for a failed check.
 	@python3 tools/verify_public_reachability.py --warn-only || true
 	$(COMPOSE) up -d --build
 	@echo
@@ -671,8 +672,9 @@ DEV_IMAGE_PATTERN := ^(doom-review-[^:]+|doomreview-[^:]+|doom-db-tls-test):|^do
 # other projects on this host left behind; it only costs them a slower build.
 .PHONY: prune-dev-artifacts
 prune-dev-artifacts: ## Remove review/test images and build cache (the stack is untouched)
-	@set -e; removed=0; kept=0; \
-	for img in $$(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -E '$(DEV_IMAGE_PATTERN)' || true); do \
+	@set -eo pipefail; removed=0; kept=0; \
+	all=$$(docker image ls --format '{{.Repository}}:{{.Tag}}'); \
+	for img in $$(printf '%s\n' "$$all" | grep -E '$(DEV_IMAGE_PATTERN)' || true); do \
 		if out=$$(docker rmi "$$img" 2>&1); then \
 			echo "  removed image  $$img"; removed=$$((removed + 1)); \
 		else \

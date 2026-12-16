@@ -199,5 +199,5 @@ Verify from a vantage point that is genuinely outside:
   (`docker compose logs caddy`) is proof the route is live. This is why the
   staging CA above is worth using for the first attempt.
 
-`make verify-public-reachability` (#38) is the local half of this; the
+`make verify-public-reachability` ([#38](https://github.com/crow50/doom/issues/38)) is the local half of this; the
 outside half is always yours to do.

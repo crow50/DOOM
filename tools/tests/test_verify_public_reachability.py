@@ -259,6 +259,7 @@ class MainTests(unittest.TestCase):
         code, out = self.run_main([], {**self.ENV, "HTTP_PORT": "eighty"})
         self.assertEqual(code, 1)
         self.assertIn("HTTP_PORT", out)
+        self.assertIn("unverified", out.splitlines()[-1].lower())
 
     def test_warn_only_prints_nothing_for_localhost(self):
         code, out = self.run_main(["--warn-only"], {"DOOM_DOMAIN": "localhost"})
