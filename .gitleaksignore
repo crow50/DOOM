@@ -28,3 +28,11 @@ b4de77d550281967fd7d013906867a257029c43d:app/tests/test_asvs_l2_closure.py:gener
 # scanning only the working tree instead of full history, which is a
 # larger change than this file should make on its own.
 a12c69c061d928ccb83d81fe14a587830cda4a6b:app/tests/test_asvs_l2_closure.py:generic-api-key:209
+
+# tools/tests/test_check_secret_env.py, as first committed: planted values for
+# the check that proves secret values are never printed. They had to look like
+# the real thing for that test to mean anything. The file no longer writes them
+# as literals, so only this one commit's lines need suppressing.
+001603224fca7bbec1a59a0ed22943a1712297f2:tools/tests/test_check_secret_env.py:generic-api-key:20
+001603224fca7bbec1a59a0ed22943a1712297f2:tools/tests/test_check_secret_env.py:generic-api-key:21
+001603224fca7bbec1a59a0ed22943a1712297f2:tools/tests/test_check_secret_env.py:generic-api-key:23

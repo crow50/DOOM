@@ -18,11 +18,12 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_secret_env as check
 
+# Built, not written out as name/value literals: a literal under a key named
+# like a secret is what gitleaks flags, and these are not secrets.
 SECRETS = {
-    "secret_key": "sk-planted-0123456789abcdef",
-    "postgres_password": "pg-planted-0123456789abcdef",
-    "app_db_password": "app-planted-0123456789abcdef",
-    "redis_password": "rd-planted-0123456789abcdef",
+    name: "%s-planted-%s" % (prefix, "0123456789abcdef")
+    for name, prefix in (("secret_key", "sk"), ("postgres_password", "pg"),
+                         ("app_db_password", "app"), ("redis_password", "rd"))
 }
 
 
