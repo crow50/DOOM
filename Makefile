@@ -265,8 +265,11 @@ db-shell: ## psql as the ADMIN role
 
 .PHONY: db-shell-app
 db-shell-app: ## psql as the RESTRICTED app role - use this to prove least privilege
-	$(COMPOSE) exec -e PGPASSWORD=$(APP_DB_PASSWORD) db \
-		psql -U $(APP_DB_USER) -d $(POSTGRES_DB) -h 127.0.0.1
+	@# The password is read from the secret file INSIDE the db container, so
+	@# it never crosses the host command line or the terminal (#52).  `exec`
+	@# keeps psql as the foreground process, which is what lets the TTY through.
+	$(COMPOSE) exec db sh -c 'PGPASSWORD="$$(cat /run/secrets/doom_app_db_password)" exec psql "$$@"' sh \
+		-U $(APP_DB_USER) -d $(POSTGRES_DB) -h 127.0.0.1
 
 # The two-role split is the control T-08, T-35 and D-08 all rest on, and until
 # this target existed nothing checked it: `make test` connects to a separate
@@ -290,8 +293,8 @@ db-shell-app: ## psql as the RESTRICTED app role - use this to prove least privi
 .PHONY: verify-db-roles
 verify-db-roles: ## Prove the app role exists and is properly restricted
 	@set -e; \
-	app_psql() { $(COMPOSE) exec -T -e PGPASSWORD=$(APP_DB_PASSWORD) db \
-		psql -v ON_ERROR_STOP=1 -qtAX -U $(APP_DB_USER) -d $(POSTGRES_DB) -h 127.0.0.1 "$$@"; }; \
+	app_psql() { $(COMPOSE) exec -T db sh -c 'PGPASSWORD="$$(cat /run/secrets/doom_app_db_password)" exec psql "$$@"' sh \
+		-v ON_ERROR_STOP=1 -qtAX -U $(APP_DB_USER) -d $(POSTGRES_DB) -h 127.0.0.1 "$$@"; }; \
 	echo "checking the application database role..."; \
 	\
 	app_psql -c 'SELECT 1' >/dev/null \
@@ -333,25 +336,43 @@ verify-db-roles: ## Prove the app role exists and is properly restricted
 # there by an entrypoint that assembled the DSNs in shell and exported them.
 # A check that names the variables it expects can only find the leak it
 # already knows about.  This one looks for the password values themselves,
-# in the master, in a worker, and in what `docker inspect` would show.
+# in every process of every running container, and in what `docker inspect`
+# shows for each.  It used to look at `web` alone, which said nothing about db,
+# cache, caddy or clamav.  `check-secret-env` is the static half: it reads the
+# Compose render and this Makefile, which a running container cannot show.
 .PHONY: verify-secrets
-verify-secrets: ## Prove no secret value is in any process environment or in docker inspect
+verify-secrets: check-secret-env ## Prove no secret value is in any container's process environment or docker inspect
 	@set -e; \
 	echo "checking that secret values stay out of process environments..."; \
-	environs=$$($(COMPOSE) exec -T web sh -c 'for p in /proc/[0-9]*; do cat $$p/environ 2>/dev/null; echo; done | tr "\\0" "\\n"'); \
-	for f in app_db_password redis_password secret_key; do \
-		val=$$(cat secrets/$$f); \
-		if docker inspect $$($(COMPOSE) ps -q web) --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -qF "$$val"; then \
-			echo "FAIL: the value of secrets/$$f appears in docker inspect"; exit 1; fi; \
-		if printf '%s' "$$environs" | grep -qF "$$val"; then \
-			echo "FAIL: the value of secrets/$$f is in a process environment inside web"; exit 1; fi; \
+	services=$$($(COMPOSE) ps --services --status running); \
+	[ -n "$$services" ] || { echo "FAIL: no running service to check - is the stack up?"; exit 1; }; \
+	for svc in $$services; do \
+		inspected=$$(docker inspect $$($(COMPOSE) ps -q $$svc) --format '{{range .Config.Env}}{{println .}}{{end}}{{json .Config.Cmd}} {{json .Config.Entrypoint}}'); \
+		environs=$$($(COMPOSE) exec -T $$svc sh -c 'for p in /proc/[0-9]*; do cat $$p/environ 2>/dev/null; echo; done | tr "\\0" "\\n"') \
+			|| { echo "FAIL: could not read the process environments inside $$svc"; exit 1; }; \
+		for f in secret_key postgres_password app_db_password redis_password; do \
+			val=$$(cat secrets/$$f); \
+			if printf '%s' "$$inspected" | grep -qF -- "$$val"; then \
+				echo "FAIL: the value of secrets/$$f appears in docker inspect of $$svc"; exit 1; fi; \
+			if printf '%s' "$$environs" | grep -qF -- "$$val"; then \
+				echo "FAIL: the value of secrets/$$f is in a process environment inside $$svc"; exit 1; fi; \
+		done; \
+		echo "  ok: $$svc"; \
 	done; \
-	echo "  ok: no secret value in docker inspect"; \
-	echo "  ok: no secret value in any process environment (master or workers)"; \
+	echo "  ok: no secret value in docker inspect or any process environment, in any service"; \
 	if $(COMPOSE) exec -T web sh -c "tr '\\0' '\\n' < /proc/1/environ" | grep -qE '^(DATABASE_URL|REDIS_URL|SECRET_KEY|APP_DB_PASSWORD|REDIS_PASSWORD)='; then \
 		echo "FAIL: a DSN or raw secret variable is set in PID 1's environment"; exit 1; fi; \
 	echo "  ok: only *_FILE paths reach the process; the DSNs are assembled in-process"; \
 	echo "  clean: secrets are files, and stay files"
+
+# Needs `make init` (secrets/ and .env); the stack need not be up.  Fails on a
+# secret value in a rendered Compose service, or on a recipe in this file that
+# hands one to docker.  Known gaps are in tools/secret-env-allowlist.txt, each
+# against the issue that removes it; the check fails when one stops leaking
+# too, so the list only shrinks.
+.PHONY: check-secret-env
+check-secret-env: ## Fail if a secret value reaches a Compose service environment or a docker argv in this Makefile
+	@python3 tools/check_secret_env.py
 
 .PHONY: verify-internal-tls
 verify-internal-tls: ## Prove db, cache and caddy->web require TLS, verified against our CA

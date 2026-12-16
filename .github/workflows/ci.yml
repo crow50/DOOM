@@ -140,6 +140,13 @@ jobs:
       # the secret-writing block with "Permission denied".
       - run: make init
 
+      # The static half of 6.4.1: no secret value in a rendered Compose service
+      # or on a docker command line in the Makefile. Needs secrets/ and .env, so
+      # Compose interpolates as it would for an operator, and runs before the
+      # stack exists. Known gaps are in tools/secret-env-allowlist.txt, each
+      # against the issue that removes it.
+      - run: make check-secret-env
+
       # Anonymous Docker Hub pulls from GitHub-hosted runners are rate-limited
       # and occasionally reset mid-handshake. That is exactly how this job last
       # failed - "connection reset by peer" fetching the postgres manifest,
