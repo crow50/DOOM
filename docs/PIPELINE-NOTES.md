@@ -33,10 +33,14 @@ So this is now a record of what runs, and a much shorter list of what does not.
 | **Hash-pinned installs** | A substituted artifact, not merely a wrong version | `app/requirements.txt` — every pin carries `--hash=sha256:` | every build |
 | **`make lint`** | `\|safe` / `Markup(` in templates, and the ASVS ledger against the code it cites | [`Makefile`](../Makefile), [`tools/security_assessment.py`](../tools/security_assessment.py) | every push and PR |
 | **`make test`** | Executable application regressions; operator and unassessed controls require separate evidence | `ci.yml` (`test`) | every push and PR |
+| **`make verify-internal-tls`** | A plaintext or foreign-CA hop between caddy, web, db and cache; the evidence cited for ASVS 12.3.1, 12.3.3 and 12.3.4 | [`Makefile`](../Makefile), [`tools/verify_internal_tls.py`](../tools/verify_internal_tls.py) | every push and PR, in the `test` job after `make upgrade` and `make seed`; **gates** |
+| **`make audit-verify`** | A removed, edited or forged audit row (exit 2, names the first break) | [`ci.yml`](../.github/workflows/ci.yml) (`test`), then again in `restore-drill` | every push and PR; **gates**. Runs after `make seed` so the chain has rows |
+| **Restore drill** | A backup that cannot be restored: up, upgrade, seed, record the audit head and an uploaded file's checksum, backup, wipe every data volume, up, restore, then compare both and run `make verify-db-roles` (a restored database once left the application role able to rewrite `audit_log`). Two negative runs (database leg skipped, uploads leg skipped) must fail | [`ci.yml`](../.github/workflows/ci.yml) (`restore-drill`), [`tools/restore-drill.sh`](../tools/restore-drill.sh), [operator page](RESTORE.md) | every push and PR; **gates** |
+| **Backup and restore recipes** | Fault handling in `make backup` and `make restore` against throwaway containers | [`tools/test_backup_restore.sh`](../tools/test_backup_restore.sh) | every push and PR (`lint-and-compile`) |
 
 ### How the workflows are laid out (D-46)
 
-`ci.yml` holds lint-and-compile, test, `build-images`, `sbom-scan` and
+`ci.yml` holds lint-and-compile, test, `restore-drill`, `build-images`, `sbom-scan` and
 `trivy-scan`, on pull requests, `main`, the weekly cron and manual runs.
 `build-images` builds the app and clamav images once; both scan jobs load that
 exact build (checked against its recorded image IDs) rather than building their
@@ -282,7 +286,9 @@ them unnoticed, and Renovate bumps the digest in its own pull request.
 `postgres:18.7-alpine`, `redis:8.12.0-alpine` and `caddy:2.11.9-alpine` are
 version-pinned only: reproducible to a tag, not to a digest. That is the same
 hole the action pins above closed, still open for those three; Renovate keeps
-their versions current.
+their versions current. `curlimages/curl`, which `make verify-internal-tls` runs
+to probe caddy -> web, is a fourth and is not pinned at all, neither to a version
+nor a digest; CI pre-pulls it with the same retry as the others.
 
 **The weekly scans exist because the repository is not the only thing that
 changes.** Trivy and the SBOM scan run on a cron as well as on push and pull

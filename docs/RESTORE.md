@@ -1,0 +1,84 @@
+# Restoring from a backup
+
+*For: whoever runs a DOOM stack and has to get it back. Read first: the README's
+Backups and Restoring paragraphs. Covers: the restore step by step, how to know it
+worked, and what CI proves about it.*
+
+A backup is a **pair**: the database dump (`doom-db-<stamp>.sql.gz`) and the uploads
+archive (`doom-uploads-<stamp>.tar.gz`). Every photo and document lives in the
+uploads volume, not in Postgres, so a restore needs both. Always keep the two files
+with the same stamp together.
+
+Neither archive contains `secrets/` or `.env`. Keep a separate copy of those two,
+stored apart from the archives. A host rebuilt without them gets new generated
+passwords (the database roles are re-created from the new ones, so that works) and a
+new `SECRET_KEY`, so cookies and tokens issued before the loss stop validating.
+
+## Before you start
+
+- Record the audit head hash **before** anything goes wrong, somewhere outside this
+  host: `make audit-verify` prints `Head hash: ...`. It is the only thing that lets
+  you tell afterwards that the audit log came back whole rather than merely
+  self-consistent.
+- Do the restore on the host you intend to run, with the stack up (`make up`): the
+  uploads half is unpacked by the running `web` container.
+
+## Restore into a fresh install
+
+1. `make init` (or put your saved `secrets/` and `.env` back), then `make up`.
+   Do **not** run `make upgrade` or `make seed`: the dump contains the schema and the
+   data, and `make restore` refuses to run into a database that already has tables.
+2. Restore both halves in one command:
+
+   ```sh
+   make restore DB=backups/doom-db-<stamp>.sql.gz UPLOADS=backups/doom-uploads-<stamp>.tar.gz
+   ```
+
+   Both archives are checked first. The database is restored in a single
+   transaction, so a failure changes nothing. It then re-applies the privilege rules
+   (`flask db-grants`), because a dump does not carry the `REVOKE` that makes
+   `audit_log` append-only for the application role. `restore complete` is printed
+   only if everything succeeded; any other ending means it did not.
+3. Verify (below).
+
+To restore over a database that already holds data, add `FORCE=1`: what is there is
+dropped inside the same transaction and replaced with the backup. Take a fresh
+`make backup` first if there is any chance you want it back.
+
+## Verify
+
+```sh
+make audit-verify
+```
+
+It must print `Audit chain intact: N of N rows verified.` and a `Head hash`. If you
+recorded the head before the loss, compare it. A head that differs from a recorded
+one, with a chain that still verifies, means the backup is older than the hash you
+recorded: rows written after it are gone. A chain that does not verify exits `2` and
+names the first broken link.
+
+Then run `make verify-db-roles`: it must report `audit_log is append-only for
+doom_app`. Finally sign in, and open an item that has a photo: that proves the uploads half.
+
+## What CI proves about this
+
+The `restore-drill` job in `.github/workflows/ci.yml` runs `tools/restore-drill.sh` on
+every push and pull request:
+
+1. `make up upgrade seed`, record the audit head hash, plant a file in the uploads
+   volume and record the checksum of every uploaded file.
+2. `make backup`.
+3. `docker compose down -v` (every data volume), `make up`, and check that the
+   database and the uploads volume are empty.
+4. `make restore`, then `make audit-verify`. The head hash and the uploads checksums
+   must be identical to step 1, and `make verify-db-roles` must still pass.
+5. Twice more, leaving out the database leg and then the uploads leg, and requiring
+   the comparison to **fail**. A drill that skipped a leg cannot go green.
+
+It does not cover encrypted backups (#72), a restore onto a host with a different
+`secrets/`, or restoring across application versions. Run the same steps by hand
+before relying on any of those.
+
+To run the drill yourself, use a throwaway machine. It **deletes the data volumes** of
+the Compose project `doom`, so it refuses to run outside GitHub Actions unless
+`DRILL_I_KNOW_THIS_WIPES_DATA=yes` is set.

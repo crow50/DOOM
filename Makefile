@@ -583,6 +583,16 @@ backup: ## Back up BOTH the database and the uploaded files
 # a database "not empty" for `make restore`.
 RESTORE_COUNT_SQL := SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r','p','v','m','S','f') AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e')
 
+# The privilege rules `flask db-grants` applies are not in a dump: pg_dump records
+# `GRANT SELECT,INSERT` on audit_log and no REVOKE, and the default privileges
+# from db/init/01-roles.sh hand the application role UPDATE and DELETE on every
+# table the restore creates. A restored database would therefore let the
+# application rewrite the audit log, so the rules are applied again here, as
+# `make upgrade` applies them (the restore drill and `make verify-db-roles`
+# prove the outcome). Overridable only so the shell test, which has no
+# application image, can stand it down.
+RESTORE_GRANTS ?= $(COMPOSE) run --rm -e DATABASE_URL="$(ADMIN_DSN)" web flask db-grants
+
 # Nothing is touched until both archives pass a check and the target database
 # is known to be empty (or FORCE=1 was given). The dump then runs as ONE
 # transaction that stops at its first error, so a restore either happens whole
@@ -612,6 +622,7 @@ restore: ## Restore a backup pair into an EMPTY database: make restore DB=... UP
 	if [ -n "$(UPLOADS)" ]; then \
 		gzip -dc "$(UPLOADS)" | $(COMPOSE) exec -T web tar xf - -C /var/lib/doom; \
 	fi; \
+	$(RESTORE_GRANTS); \
 	echo "restore complete"
 
 ## ------------------------------------------------------------------- clean

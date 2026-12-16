@@ -113,6 +113,7 @@ documented as carefully as the code.
 | [SECURITY.md](docs/SECURITY.md) | Which control answers which threat, and where it lives |
 | [DECISIONS.md](docs/DECISIONS.md) | Why each limit, algorithm and tradeoff is what it is |
 | [PIPELINE-NOTES.md](docs/PIPELINE-NOTES.md) | DevSecOps tooling roadmap |
+| [RESTORE.md](docs/RESTORE.md) | Restoring from a backup, verifying it, and what CI proves |
 | [DEMO.md](docs/DEMO.md) | Run-of-show for presenting it |
 | [security/](docs/security/) | The ASVS 5.0 ledger, the documented policies it requires, the open findings, and how to verify any of it yourself |
 | [INSPIRATION.md](docs/INSPIRATION.md) | What Sortly, Grocy, Homebox, Snipe-IT and real warehouse systems do differently, and what to borrow |
@@ -226,7 +227,7 @@ transaction and replace it with the backup. The uploads are unpacked by the web
 container's own user, so they come back owned by the app (uid 10001); do not
 unpack them with a host `tar` as root. The stack must be running (`make up`) for the uploads half.
 `tools/test_backup_restore.sh` exercises all of this against throwaway
-containers.
+containers. Step by step, and what CI proves about it: [docs/RESTORE.md](docs/RESTORE.md).
 
 **Rebuilding on a host that runs a live stack.** `make clean` deletes the
 `doom` Compose project's data volumes, `.env` and `secrets/`, and the project

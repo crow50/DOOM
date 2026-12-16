@@ -157,7 +157,7 @@ jobs:
       - name: Pre-pull third-party images
         run: |
           for attempt in 1 2 3; do
-            if docker compose pull --quiet db cache caddy; then exit 0; fi
+            if docker compose pull --quiet db cache caddy && docker pull --quiet curlimages/curl; then exit 0; fi
             echo "pull attempt $attempt failed; retrying in $((attempt * 10))s"
             sleep $((attempt * 10))
           done
@@ -200,7 +200,98 @@ jobs:
       # of this check grepped for variable *names* and missed the passwords
       # embedded in DATABASE_URL; this one greps for the values.
       - run: make verify-secrets
+
+      # The ledger cites verify-internal-tls as evidence for ASVS 12.3.1, 12.3.3
+      # and 12.3.4, and nothing ran it, so the evidence could have rotted
+      # unnoticed (#82). It exits non-zero when db, cache or caddy -> web
+      # accepts a plaintext connection or a certificate the internal CA did not
+      # issue.
+      - run: make verify-internal-tls
+
+      # After `make seed`, so the chain has rows: an empty chain verifies
+      # trivially. Exits 2 on a broken link or a gap in the sequence. The restore
+      # drill (restore-drill job) runs it again after a wipe and a restore.
+      - run: make audit-verify
       - name: Show container state and logs on failure (final)
+        if: failure()
+        run: make logs-dump
+
+  # A backup nobody has restored is a hope (#83). This builds a stack, records
+  # the audit chain's head hash and the checksum of an uploaded file, backs both
+  # up, destroys every data volume, brings the stack back EMPTY, restores, and
+  # requires the head hash and the checksum to be the same. It is a separate job
+  # because it wipes the volumes the `test` job's later steps rely on, and it
+  # runs on a throwaway runner, which is the only place tools/restore-drill.sh
+  # agrees to run.
+  #
+  # The last two steps are the negative test: each leaves out one leg of the
+  # restore and requires the comparison to fail, so a drill that skipped the
+  # database or the uploads could not have been green. Encrypted backups (#72)
+  # slot in as a second pass through the same four steps.
+  restore-drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PUBLIC_BASE_URL: http://localhost
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: make build
+      - run: make init
+
+      - name: Pre-pull third-party images
+        run: |
+          for attempt in 1 2 3; do
+            if docker compose pull --quiet db cache caddy; then exit 0; fi
+            echo "pull attempt $attempt failed; retrying in $((attempt * 10))s"
+            sleep $((attempt * 10))
+          done
+          echo "could not pull third-party images after 3 attempts"
+          exit 1
+
+      - run: make up
+      - run: make upgrade
+      - run: make seed
+
+      - name: Record the audit head and the uploads checksum, then back up
+        run: tools/restore-drill.sh before
+      - name: Wipe every data volume and start empty
+        run: tools/restore-drill.sh wipe
+      - name: make restore
+        run: tools/restore-drill.sh restore
+      - name: Head hash and uploads checksum are unchanged
+        run: tools/restore-drill.sh after
+      # A dump does not carry the REVOKE on audit_log (the default privileges
+      # grant the application role every verb on each table the restore
+      # creates), so this fails if `make restore` stops re-applying the rules.
+      - name: The restored database still enforces the role split
+        run: make verify-db-roles
+
+      - name: Negative test - database leg skipped must fail
+        run: |
+          tools/restore-drill.sh wipe
+          tools/restore-drill.sh restore --skip=db
+          # It must fail for THIS reason, not merely fail: any other
+          # non-zero exit (a dead container, a typo) would otherwise count as
+          # the drill catching the omission.
+          if out=$(tools/restore-drill.sh after 2>&1); then
+            echo "$out"; echo "the drill passed with the database leg skipped"; exit 1
+          fi
+          echo "$out"
+          echo "$out" | grep -q "FAIL: audit-verify failed" || { echo "it failed, but not for the expected reason"; exit 1; }
+      - name: Negative test - uploads leg skipped must fail
+        run: |
+          tools/restore-drill.sh wipe
+          tools/restore-drill.sh restore --skip=uploads
+          # It must fail for THIS reason, not merely fail: any other
+          # non-zero exit (a dead container, a typo) would otherwise count as
+          # the drill catching the omission.
+          if out=$(tools/restore-drill.sh after 2>&1); then
+            echo "$out"; echo "the drill passed with the uploads leg skipped"; exit 1
+          fi
+          echo "$out"
+          echo "$out" | grep -q "FAIL: the uploads volume does not match" || { echo "it failed, but not for the expected reason"; exit 1; }
+
+      - name: Show container state and logs on failure
         if: failure()
         run: make logs-dump
 
