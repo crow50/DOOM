@@ -237,6 +237,16 @@ never on a host with a live stack. If you must touch a live host, run
 `make backup` first. `make clean` prints the project, the running containers
 and the volumes it will remove before it asks you to type `yes`.
 
+**Reclaiming disk without `make clean`.** `make clean` only removes the images
+`docker-compose.yml` builds. The images left by the security-review tooling and
+one-off test builds (`doom-review-*`, `doomreview-<hash>-*`, `doom-clamav:test`,
+`doom-db-tls-test`) and Docker's build cache survive it, and on a small disk
+they add up. `make prune-dev-artifacts` removes those and lists what it
+removed. It is safe beside a live stack: it never stops a container or removes
+a volume or any image the stack uses, and it asks for no confirmation. Build
+cache belongs to the Docker daemon, so it also clears cache that other
+projects on the host left behind; they only build more slowly next time.
+
 **Changing anything in `db/init/` needs `make clean`.** Those scripts run only
 when the postgres data directory is empty; on an existing volume the entrypoint
 skips them silently, so an edit there has no effect until the volume is destroyed.

@@ -646,6 +646,33 @@ clean: ## Stop and DELETE all data volumes
 	@rm -f .env
 	@rm -rf secrets
 
+# Images the review and test tooling leaves behind, which `make clean` cannot
+# see because `--rmi local` only removes what docker-compose.yml builds:
+#   doom-review-*, doomreview-<hash>-*   tools/run_security_review.py
+#   doom-clamav:test, doom-db-tls-test   one-off test builds
+# Matched on repository:tag.  The stack's own images (doom-web, doom-db,
+# doom-clamav:latest, doom-web-test) deliberately do not match.
+DEV_IMAGE_PATTERN := ^(doom-review-[^:]+|doomreview-[^:]+|doom-db-tls-test):|^doom-clamav:test$$
+
+# Kept apart from `clean`: that deletes data volumes behind a confirmation,
+# this deletes nothing that cannot be rebuilt, so it asks nothing.  `docker
+# rmi` is run without -f, so an image a container still uses is kept and
+# reported rather than removed.  Volumes are never touched.  Build cache is
+# per Docker daemon, not per project, so `builder prune` also clears cache
+# other projects on this host left behind; it only costs them a slower build.
+.PHONY: prune-dev-artifacts
+prune-dev-artifacts: ## Remove review/test images and build cache (the stack is untouched)
+	@set -e; removed=0; kept=0; \
+	for img in $$(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -E '$(DEV_IMAGE_PATTERN)' || true); do \
+		if out=$$(docker rmi "$$img" 2>&1); then \
+			echo "  removed image  $$img"; removed=$$((removed + 1)); \
+		else \
+			echo "  kept image     $$img  ($$(printf '%s' "$$out" | head -1))"; kept=$$((kept + 1)); \
+		fi; \
+	done; \
+	echo "review/test images: $$removed removed, $$kept kept"; \
+	docker builder prune -f | sed -n 's/^Total:[[:space:]]*/build cache reclaimed: /p'
+
 .PHONY: help
 help: ## Show this help
 	@echo "D.O.O.M. - Don't Organize Only Move"
