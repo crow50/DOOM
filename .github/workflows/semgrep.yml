@@ -21,7 +21,7 @@ jobs:
     container:
       # Through the mirror by name: GitHub pulls a job container before any step
       # runs, so .github/actions/docker-hub-mirror cannot cover it.
-      image: mirror.gcr.io/semgrep/semgrep
+      image: mirror.gcr.io/semgrep/semgrep:latest@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
