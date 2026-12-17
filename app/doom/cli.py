@@ -14,7 +14,7 @@ import secrets
 
 import click
 from flask import Flask
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, select
 
 from . import movements, validation as v
 from .extensions import db
@@ -237,6 +237,19 @@ def register_cli(app: Flask) -> None:
         populated one is somebody's real inventory, and adding a throwaway
         login to it is not a demo, it is a back door.
         """
+        # An unmigrated database has no tables at all, and the first query
+        # below would surface that as `relation "users" does not exist` out of
+        # the driver - true, and no help to someone who has just run
+        # `make init && make up && make seed` (#42).
+        present = inspect(db.engine)
+        missing = [t for t in db.metadata.tables if not present.has_table(t)]
+        if missing:
+            raise click.ClickException(
+                "The database schema is missing (no table named "
+                f"{missing[0]!r}). Run `make upgrade` first to apply the "
+                "migrations, then `make seed` again."
+            )
+
         existing = db.session.execute(
             select(User).where(User.username == "demo")
         ).scalar_one_or_none()

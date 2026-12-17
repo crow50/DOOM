@@ -30,6 +30,9 @@ STAMP      := $(shell date +%Y%m%d-%H%M%S)
 ## ---------------------------------------------------------------- lifecycle
 .PHONY: up
 up: ## Build if needed and start the whole stack
+	@# Warns, never blocks (#38): silent on localhost and on a passing check.
+	@# `|| true` is for a crash (no python3, a traceback), not for a failed check.
+	@python3 tools/verify_public_reachability.py --warn-only || true
 	$(COMPOSE) up -d --build
 	@echo
 	@echo "  DOOM is starting at $(PUBLIC_BASE_URL)"
@@ -252,11 +255,11 @@ upgrade: ## Apply migrations and privilege rules (ADMIN role, never the app role
 	@# on the first CITEXT column the baseline migration creates.
 	$(COMPOSE) exec -T db psql -U $(POSTGRES_ADMIN_USER) -d $(POSTGRES_DB) -c "CREATE EXTENSION IF NOT EXISTS citext;"
 	$(COMPOSE) exec -T db psql -U $(POSTGRES_ADMIN_USER) -d $(POSTGRES_DB) -c "CREATE EXTENSION IF NOT EXISTS pg_trgm;"
-	$(COMPOSE) run --rm -e DATABASE_URL="$(ADMIN_DSN)" web flask db upgrade
-	$(COMPOSE) run --rm -e DATABASE_URL="$(ADMIN_DSN)" web flask db-grants
+	@$(COMPOSE) run --rm -e DATABASE_URL="$(ADMIN_DSN)" web flask db upgrade
+	@$(COMPOSE) run --rm -e DATABASE_URL="$(ADMIN_DSN)" web flask db-grants
 
 .PHONY: seed
-seed: ## Load demo data
+seed: upgrade ## Load demo data (runs make upgrade first)
 	$(COMPOSE) run --rm web flask seed
 
 .PHONY: db-shell
@@ -477,6 +480,13 @@ passwords-corpus: ## Regenerate the breach corpus in security/data/
 	@python3 tools/build_password_corpus.py
 
 ## ------------------------------------------------------------------- certs
+# Topology C only (caddy/conf.d/README.md).  Local checks: DOOM_DOMAIN through
+# this host's resolver and Caddy's own listeners.  Nothing leaves the host, and
+# whether the outside can reach it is always reported as unverified.
+.PHONY: verify-public-reachability
+verify-public-reachability: ## Pre-flight before an ACME attempt: DNS, CGNAT, local ports (no outside traffic)
+	@python3 tools/verify_public_reachability.py
+
 .PHONY: verify-cert
 verify-cert: ## Check the served certificate, and that a renewed file was picked up
 	@set -e; \
@@ -645,6 +655,34 @@ clean: ## Stop and DELETE all data volumes
 	$(COMPOSE) --profile test down -v --rmi local
 	@rm -f .env
 	@rm -rf secrets
+
+# Images the review and test tooling leaves behind, which `make clean` cannot
+# see because `--rmi local` only removes what docker-compose.yml builds:
+#   doom-review-*, doomreview-<hash>-*   tools/run_security_review.py
+#   doom-clamav:test, doom-db-tls-test   one-off test builds
+# Matched on repository:tag.  The stack's own images (doom-web, doom-db,
+# doom-clamav:latest, doom-web-test) deliberately do not match.
+DEV_IMAGE_PATTERN := ^(doom-review-[^:]+|doomreview-[^:]+|doom-db-tls-test):|^doom-clamav:test$$
+
+# Kept apart from `clean`: that deletes data volumes behind a confirmation,
+# this deletes nothing that cannot be rebuilt, so it asks nothing.  `docker
+# rmi` is run without -f, so an image a container still uses is kept and
+# reported rather than removed.  Volumes are never touched.  Build cache is
+# per Docker daemon, not per project, so `builder prune` also clears cache
+# other projects on this host left behind; it only costs them a slower build.
+.PHONY: prune-dev-artifacts
+prune-dev-artifacts: ## Remove review/test images and build cache (the stack is untouched)
+	@set -eo pipefail; removed=0; kept=0; \
+	all=$$(docker image ls --format '{{.Repository}}:{{.Tag}}'); \
+	for img in $$(printf '%s\n' "$$all" | grep -E '$(DEV_IMAGE_PATTERN)' || true); do \
+		if out=$$(docker rmi "$$img" 2>&1); then \
+			echo "  removed image  $$img"; removed=$$((removed + 1)); \
+		else \
+			echo "  kept image     $$img  ($$(printf '%s' "$$out" | head -1))"; kept=$$((kept + 1)); \
+		fi; \
+	done; \
+	echo "review/test images: $$removed removed, $$kept kept"; \
+	docker builder prune -f | sed -n 's/^Total:[[:space:]]*/build cache reclaimed: /p'
 
 .PHONY: help
 help: ## Show this help

@@ -47,6 +47,20 @@ demo, and worth saying aloud that you know it.
 There is no iOS support at all, so if the room's phone is an iPhone the NFC
 segment simply cannot run. QR works everywhere.
 
+What NFC needs from the phone, so you can check it before the room fills:
+
+- **Browser: Chrome on Android, version 89 or later.** Firefox, any browser on
+  iOS and any desktop browser do not support Web NFC. Other Chromium-based
+  Android browsers may, but Chrome is the one tested, and DuckDuckGo blocked it
+  on the first device test - open the link in Chrome.
+- **HTTPS, a secure context.** Chrome does not expose NFC on a plain-HTTP page,
+  so the address must be `https://` with a certificate the phone trusts (Option
+  A or B above).
+- **NFC switched on** in the phone's settings.
+
+In a browser that fails either test the NFC buttons are greyed out and the page
+says why, so the failure is visible on screen rather than a dead button.
+
 ---
 
 ## 1. Architecture (1 min)
@@ -252,7 +266,8 @@ Print a sheet. Scan a QR with any phone camera.
 > tote never means reprinting. The short code under each QR exists because
 > printed labels outlive domain names.
 
-On Chrome for Android: write a tag, rescan, lock it.
+On Chrome for Android over HTTPS: write a tag, rescan, lock it. Anywhere else
+the buttons are disabled and say why - show that if the room has an iPhone.
 
 > NFC tags are unauthenticated and clone in seconds. That is exactly why the
 > URL only ever opens the public read-only view - a cloned tag grants what the

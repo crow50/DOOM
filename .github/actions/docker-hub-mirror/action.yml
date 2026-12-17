@@ -1,0 +1,29 @@
+name: Docker Hub mirror
+description: Make the runner's Docker daemon pull Docker Hub images through mirror.gcr.io.
+
+# Pulls from Docker Hub on hosted runners fail for reasons no change here can
+# fix: 429 Too Many Requests on the shared addresses, and 401 "incorrect
+# username or password" with no login configured in this repository.
+# mirror.gcr.io is Google's pull-through cache of Docker Hub. The image names in
+# the Dockerfiles and docker-compose.yml do not change, so local installs and
+# Renovate are unaffected, and a miss falls back to Docker Hub. Digest-pinned
+# images are verified as before; tag-only ones now trust the cache as well.
+#
+# This covers `docker pull`, `docker run`, `docker compose` and the daemon's own
+# builder. It does NOT cover a docker-container Buildx builder (give
+# setup-buildx-action `buildkitd-config-inline`) or a job-level `container:`,
+# which is pulled before any step runs (name the mirror in the image).
+runs:
+  using: composite
+  steps:
+    - name: Point Docker at mirror.gcr.io
+      shell: bash
+      run: |
+        set -euo pipefail
+        config=/etc/docker/daemon.json
+        current='{}'
+        if sudo test -s "$config"; then current=$(sudo cat "$config"); fi
+        # Merged, not overwritten: the runner image ships its own settings here.
+        jq '."registry-mirrors" = ["https://mirror.gcr.io"]' <<<"$current" | sudo tee "$config" >/dev/null
+        sudo systemctl restart docker
+        docker info --format '{{json .RegistryConfig.Mirrors}}' | grep -q mirror.gcr.io

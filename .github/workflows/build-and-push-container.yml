@@ -58,8 +58,17 @@ jobs:
               print('image_id=' + candidate['image_id'], file=output)
           PY
 
+      # The Python base image and Buildx's own builder come from Docker Hub.
+      # Both FROM lines are pinned by digest, so the published image is built on
+      # the same bytes whichever registry served them.
+      - uses: ./.github/actions/docker-hub-mirror
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+        with:
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       # This step and the push below both used to be guarded on
       # `github.event_name == 'push'`, which has been the only trigger since the

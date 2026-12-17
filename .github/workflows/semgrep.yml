@@ -19,7 +19,9 @@ jobs:
     permissions:
       contents: read
     container:
-      image: semgrep/semgrep
+      # Through the mirror by name: GitHub pulls a job container before any step
+      # runs, so .github/actions/docker-hub-mirror cannot cover it.
+      image: mirror.gcr.io/semgrep/semgrep
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

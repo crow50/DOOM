@@ -93,6 +93,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ./.github/actions/docker-hub-mirror
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with: { python-version-file: ".python-version" }
       # Pinned: resolution and output formatting both vary between pip-tools
@@ -130,6 +131,7 @@ jobs:
       PUBLIC_BASE_URL: http://localhost
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ./.github/actions/docker-hub-mirror
       - run: make build
       - run: make init
 
@@ -235,6 +237,7 @@ jobs:
       PUBLIC_BASE_URL: http://localhost
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ./.github/actions/docker-hub-mirror
       - run: make build
       - run: make init
 
@@ -309,8 +312,15 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
+      # Before Buildx, whose own builder image comes from Docker Hub too.
+      - uses: ./.github/actions/docker-hub-mirror
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+        with:
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       - name: Build app image
         run: docker build -f app/Dockerfile --target runtime -t doom-organizer-app:${{ github.sha }} ./app

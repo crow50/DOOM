@@ -65,7 +65,11 @@ Serving this on a real domain, or behind the reverse proxy that already holds
 your certificates? `caddy/conf.d/README.md` covers the three ways to get a
 publicly trusted certificate without rebuilding the image, and
 `make verify-cert` checks that the one you are serving is the one you think
-you are.
+you are. Before pointing `DOOM_DOMAIN` at a public name, run
+`make verify-public-reachability` (and read the pre-flight checklist and the
+note on testing from the same LAN under topology C in that README): it tells
+you from this host alone whether DNS, a CGNAT address or the local ports will
+stop the certificate being issued, and it never contacts anything else.
 
 > **Set `PUBLIC_BASE_URL` in `.env` before printing labels.** It is encoded
 > into every QR code and NFC tag, and a label printed against the wrong
@@ -237,6 +241,16 @@ never on a host with a live stack. If you must touch a live host, run
 `make backup` first. `make clean` prints the project, the running containers
 and the volumes it will remove before it asks you to type `yes`.
 
+**Reclaiming disk without `make clean`.** `make clean` only removes the images
+`docker-compose.yml` builds. The images left by the security-review tooling and
+one-off test builds (`doom-review-*`, `doomreview-<hash>-*`, `doom-clamav:test`,
+`doom-db-tls-test`) and Docker's build cache survive it, and on a small disk
+they add up. `make prune-dev-artifacts` removes those and lists what it
+removed. It is safe beside a live stack: it never stops a container or removes
+a volume or any image the stack uses, and it asks for no confirmation. Build
+cache belongs to the Docker daemon, so it also clears cache that other
+projects on the host left behind; they only build more slowly next time.
+
 **Changing anything in `db/init/` needs `make clean`.** Those scripts run only
 when the postgres data directory is empty; on an existing volume the entrypoint
 skips them silently, so an edit there has no effect until the volume is destroyed.
@@ -244,8 +258,20 @@ If `make seed` fails with *"password authentication failed for user doom_app"*,
 this is almost certainly why - run `make verify-db-roles`, which reports it as a
 skipped bootstrap rather than a wrong password.
 
-**NFC.** Web NFC is Chromium-on-Android only; there is no iOS support. QR
-codes work everywhere and carry the same URL.
+**NFC.** Web NFC needs two things, and the page tells you which one is missing:
+
+- **A supported browser: Chrome on Android (89 or later).** Other Chromium-based
+  Android browsers may expose it, but Chrome is the one tested, and some privacy
+  browsers block it (DuckDuckGo did on the first device test). Firefox, every
+  browser on iOS (they all use WebKit), and desktop browsers do not support it
+  at all.
+- **A secure context: HTTPS.** Chrome hides the API on a plain-HTTP page, and a
+  phone reaching this host by LAN IP over HTTP is not secure. Use the HTTPS
+  address, with a certificate the phone trusts (`make trust-cert`, or one of the
+  topologies in `caddy/conf.d/README.md`).
+
+In an unsupported browser, or over HTTP, the NFC controls are disabled and say
+why. QR codes work everywhere and carry the same URL.
 
 ---
 
