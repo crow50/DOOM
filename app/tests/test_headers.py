@@ -17,6 +17,7 @@ import pytest
 from conftest import login, open_share
 from sqlalchemy import event
 from doom.extensions import db
+from doom.models import new_share_token
 
 
 class TestReferrerPolicy:
@@ -140,3 +141,55 @@ class TestPublicResponsesSkipTheDatabase:
 
         assert response.status_code == 200
         assert statements == []
+
+
+class TestPinnedBrowserControls:
+    """Controls the tests above left free to change or disappear (#87)."""
+
+    def test_referrer_policy_is_exactly_same_origin(self, client):
+        assert client.get("/").headers.get("Referrer-Policy") == "same-origin", (
+            "Referrer-Policy must stay 'same-origin'. 'no-referrer' looks stricter "
+            "but breaks Flask-WTF's CSRF check: every HTTPS form POST, sign-in "
+            "included, returns 400. See doom/security/headers.py."
+        )
+
+    @pytest.mark.parametrize(
+        "directive",
+        [
+            "camera=(self)",        # QR scanning needs it, for this origin only
+            "accelerometer=()",
+            "geolocation=()",
+            "gyroscope=()",
+            "magnetometer=()",
+            "microphone=()",
+            "payment=()",
+            "usb=()",
+        ],
+    )
+    def test_permissions_policy(self, client, directive):
+        policy = client.get("/").headers.get("Permissions-Policy", "")
+        assert directive in [part.strip() for part in policy.split(",")]
+
+    def test_the_app_sends_hsts_itself(self, client):
+        """Caddy sets it too; this copy survives a change of reverse proxy."""
+        hsts = client.get("/").headers.get("Strict-Transport-Security", "")
+        assert "max-age=31536000" in [part.strip() for part in hsts.split(";")]
+
+    def test_share_pages_are_not_stored(self, client, alice_item):
+        """Their viewers are anonymous, so the signed-in no-store never applies."""
+        alice_item.share_token = new_share_token()
+        alice_item.visibility = "shared"
+        db.session.commit()
+
+        response = open_share(client, alice_item.share_token)
+
+        assert response.status_code == 200
+        assert "no-store" in response.headers.get("Cache-Control", "")
+
+    def test_static_assets_stay_cacheable_when_signed_in(self, client, alice):
+        login(client, "alice")
+
+        response = client.get("/static/css/doom.css")
+
+        assert response.status_code == 200
+        assert "no-store" not in response.headers.get("Cache-Control", "")

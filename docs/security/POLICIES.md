@@ -129,7 +129,7 @@ consulted per request.
 
 | Policy | Value | Constant |
 |---|---|---|
-| Absolute lifetime | 12 hours | `SESSION_LIFETIME_HOURS` |
+| Absolute lifetime, counted from sign-in | 12 hours | `SESSION_LIFETIME_HOURS` |
 | Idle timeout | 60 minutes | `SESSION_IDLE_MINUTES` |
 | Concurrent sessions per account | 10 | `MAX_CONCURRENT_SESSIONS` |
 | Behaviour at the limit | the least recently used session is ended | `_enforce_session_cap` |

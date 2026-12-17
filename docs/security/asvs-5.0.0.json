@@ -1863,12 +1863,13 @@
       "level": 2,
       "requirement": "Verify that there is an absolute maximum session lifetime such that re-authentication is enforced according to risk analysis and documented security decisions.",
       "status": "Met",
-      "rationale": "Sessions expire after 12 hours without sliding refresh; signed timestamp enforces maximum lifetime.",
+      "rationale": "A session ends SESSION_LIFETIME_HOURS after sign-in however busy it is: load_user compares the session row's created_at and revokes it. The cookie's signed timestamp also expires an untouched cookie, but is not sufficient alone, because any change to the session signs a new one.",
       "evidence": [
-        "app/doom/config.py",
+        "app/tests/test_session_timeouts.py",
+        "app/doom/blueprints/auth.py",
         "app/doom/validation.py"
       ],
-      "verification": "Inspect the full quoted requirement against the referenced implementation and rerun the container suite; deployment-specific claims require the recorded proxy/role probes.",
+      "verification": "Re-run TestAbsoluteLifetime; backdate created_at past the limit on a session in use and confirm both the refusal and the revocation.",
       "exception": null,
       "migration": "tag-v4.0.3: MODIFIED, MOVED FROM v4.0.3-3.3.2",
       "finding_ids": []
