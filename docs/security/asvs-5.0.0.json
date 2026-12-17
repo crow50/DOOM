@@ -1867,6 +1867,7 @@
       "evidence": [
         "app/tests/test_session_timeouts.py",
         "app/doom/blueprints/auth.py",
+        "app/doom/config.py",
         "app/doom/validation.py"
       ],
       "verification": "Re-run TestAbsoluteLifetime; backdate created_at past the limit on a session in use and confirm both the refusal and the revocation.",

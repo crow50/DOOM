@@ -1457,6 +1457,9 @@ The reproducibility that is lost was already partial. `PIPELINE-NOTES.md` record
 that base images are pinned to tags and not digests, so a re-pushed tag would
 already change the image underneath a rebuild.
 
+*Since #81 the base images are pinned by digest, so that last argument is
+historical. The `apk upgrade` step still moves packages underneath a rebuild.*
+
 ### The scope of the exception
 
 Runtime stage only. The builder stage is not upgraded and does not need to be —

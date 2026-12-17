@@ -1,4 +1,4 @@
-"""Every image pulled from a registry is pinned by digest (#81).
+"""Every FROM and image: line that pulls from a registry has a digest (#81).
 
 A tag is a mutable pointer: without ``@sha256:`` a re-pushed image goes
 unnoticed. Renovate moves the digests along with their tags.
@@ -17,12 +17,12 @@ DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 FILES = (
     list(ROOT.glob("*/Dockerfile"))
     + list(ROOT.glob("docker-compose*.yml"))
-    + list(ROOT.glob(".github/workflows/*.yml"))
+    + list(ROOT.glob(".github/workflows/*.y*ml"))
 )
 
 
 def pulled_images(path):
-    """The registry references on a file's FROM and image: lines."""
+    """The registry references on a file's FROM, image: and container: lines."""
     stages = set()
     for line in path.read_text().splitlines():
         if path.name == "Dockerfile":
@@ -34,7 +34,7 @@ def pulled_images(path):
                 yield image
             stages.add(stage)
         else:
-            match = re.match(r"\s*image:\s*(\S+)", line)
+            match = re.match(r"\s*(?:image|container):\s*(\S+)", line)
             if match and not match.group(1).startswith("doom-"):
                 yield match.group(1)
 

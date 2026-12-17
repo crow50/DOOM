@@ -13,7 +13,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-IMAGE=${TEST_PG_IMAGE:-postgres:18.7-alpine}
+IMAGE=${TEST_PG_IMAGE:-$(sed -n 's/^FROM //p' "$ROOT/db/Dockerfile")}
 TMP=$(mktemp -d)
 PG=; WEB=; VOL=doom-backup-test-$$
 cleanup() {

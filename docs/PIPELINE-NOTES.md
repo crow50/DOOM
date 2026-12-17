@@ -285,9 +285,11 @@ app, clamav and db Dockerfiles, the `caddy` and `redis` `image:` lines in
 its multi-arch index (the Pi is arm64), so a re-pushed tag changes nothing
 unnoticed. That is the same hole the action pins above close.
 `tools/tests/test_image_pins.py` fails the `lint-and-compile` job on an unpinned one, and
-Renovate's `docker:pinDigests` preset moves each digest with its tag in the weekly
-train. The trade: a rebuild published under the same tag, a security fix
+Renovate's `docker:pinDigests` preset moves each digest with its tag, in the weekly
+train or, for a major, the majors pull request. The trade: a rebuild published under the same tag, a security fix
 included, now arrives as a Renovate pull request rather than on the next pull.
+`tools/test_backup_restore.sh` reads its Postgres image from `db/Dockerfile`, so it
+runs the same pinned one.
 `curlimages/curl`, which `make verify-internal-tls` runs to probe caddy -> web, is
 named on a `docker run` line rather than a `FROM` or `image:` one and is still
 not pinned at all, neither to a version nor a digest; CI pre-pulls it with the
