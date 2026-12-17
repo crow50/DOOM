@@ -205,7 +205,7 @@ reasoning in D-43.
 |---|---|---|
 | T-43 A printed barcode carrying a payload | Single choke point `^[0-9]{8,14}$` before any use; rejected not sanitised; never navigated to | `validation.py`, `forms.py`, `static/js/scan.js` |
 | T-43 | Restated as a database `CHECK`, so no path can bypass it | `models.py` |
-| T-40 SSRF via lookup | Provider from a dict in code; `allow_redirects=False`; private ranges blocked | `security/lookup.py` |
+| T-40 SSRF via lookup | Provider from a dict in code; `allow_redirects=False`; non-global ranges blocked | `security/lookup.py` |
 | T-41 Hostile upstream | Timeouts, 256 KB cap, expected keys only, own length limits | `security/lookup.py` |
 | T-42 Third-party disclosure | Off by default; opt-in; every call audited | `config.py`, `blueprints/items.py` |
 | T-46 Disk exhaustion | Per-account quota checked before write | `security/uploads.py` |
