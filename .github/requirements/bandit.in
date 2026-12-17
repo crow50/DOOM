@@ -1,0 +1,3 @@
+# The Bandit gate (bandit-python-scanning.yml). The .txt beside this file is
+# the hash-locked set CI installs; regenerate it with the command in its header.
+bandit[sarif]==1.9.4

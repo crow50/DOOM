@@ -2081,3 +2081,33 @@ export (`timestamp_utc`). Display moves; evidence does not.
   years, not days, so a few hours either way does not matter.
 - The overdue badge compares instants, so it is right in any zone. There is no
   scheduled job that acts on overdue items, so nothing else needed the zone.
+
+## D-49 — Some Scorecard rows stay low
+
+OpenSSF Scorecard (#98) scores how the repository is run. Several of its rows
+assume more than one maintainer. They are left low rather than satisfied in form
+only: the score is a supply-chain hygiene signal, not a certification, and a row
+moved by a gesture would say something untrue.
+
+| Row | Why it stays |
+|---|---|
+| Code-Review | Nobody else can approve a change |
+| Contributors | There is one maintainer |
+| Branch-Protection: required approvers, stale-review dismissal, last-push approval, code-owner review | Requiring an approval nobody can give blocks every merge |
+
+A bot or a second account that approves to move the number is rejected for the
+same reason.
+
+**Not chased, but not refused either.** Fuzzing and CII-Best-Practices are
+separate, optional work. Signed-Releases reads signatures or provenance attached
+to GitHub release assets, so it starts scoring only if signing (#85) attaches
+them there. It does not drive that design.
+
+**What this does not cover.** The row for whether branch protection applies to
+administrators is open. The `main` ruleset lets one account bypass it at any
+time; limiting that to bypass through a pull request is a repository setting
+only its admin can change.
+
+**The workflow is advisory.** It is not a required check. It has no
+`pull_request` trigger, so as a required check it would never report on a pull
+request.

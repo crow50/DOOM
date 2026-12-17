@@ -8,14 +8,20 @@ on:
     paths:
       - 'app/**'
       - '.github/workflows/bandit-python-scanning.yml'
+      - '.github/requirements/bandit.*'
   pull_request:
     paths:
       - 'app/**'
       - '.github/workflows/bandit-python-scanning.yml'
+      - '.github/requirements/bandit.*'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+# A job that needs more widens its own token.
+permissions:
+  contents: read
 
 jobs:
   analyze:
@@ -23,12 +29,12 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      security-events: write
+      security-events: write  # upload the SARIF report to code scanning
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with: { python-version-file: ".python-version" }
-      - run: pip install 'bandit[sarif]==1.9.4'
+      - run: pip install --require-hashes -r .github/requirements/bandit.txt
 
       # Run directly rather than through PyCQA/bandit-action: that action ends
       # its command with `|| true` and only uploads a SARIF file, so it can

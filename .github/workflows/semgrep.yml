@@ -11,6 +11,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# A job that needs more widens its own token.
+permissions:
+  contents: read
+
 jobs:
   semgrep:
     name: Semgrep Scan

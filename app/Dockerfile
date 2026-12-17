@@ -19,9 +19,11 @@ SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 ARG BUILD_BASE_VERSION=0.5-r3
 RUN apk add --no-cache build-base=${BUILD_BASE_VERSION}
 
+# --require-hashes on both installs: a lockfile that ever lost its hashes fails
+# the build instead of installing unchecked.
 COPY requirements.txt requirements-dev.txt ./
 RUN python -m venv --upgrade-deps /opt/venv \
- && /opt/venv/bin/pip install --no-cache-dir -r requirements.txt
+ && /opt/venv/bin/pip install --no-cache-dir --require-hashes -r requirements.txt
 
 # A second venv for the `test` stage: the runtime venv plus pytest.  Built
 # here, where pip and the compilers are, so the test stage below can copy it
@@ -33,7 +35,7 @@ RUN python -m venv --upgrade-deps /opt/venv \
 # the first time, and what the `! import pytest` check in the runtime stage
 # exists to catch.  The interpreter resolves its prefix from its own location.
 RUN cp -a /opt/venv /opt/venv-test \
- && /opt/venv-test/bin/python -m pip install --no-cache-dir -r requirements-dev.txt
+ && /opt/venv-test/bin/python -m pip install --no-cache-dir --require-hashes -r requirements-dev.txt
 
 
 # ---------------------------------------------------------------------------

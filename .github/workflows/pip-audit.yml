@@ -6,7 +6,7 @@ name: Pip Audit
 # so the dependency scan did not reliably fire even on main, let alone on a pull
 # request proposing a dependency change.  The second was any-branch on PR but
 # still main-only on push, which meant a feature branch with no PR open never
-# ran it at all.  Now: every push and PR that touches the lockfile.
+# ran it at all.  Now: every push and PR that touches the lockfile, and weekly.
 on:
   push:
     paths:
@@ -18,10 +18,17 @@ on:
       - 'app/requirements*.txt'
       - 'app/requirements*.in'
       - '.github/workflows/pip-audit.yml'
+  # An advisory can be published against a lockfile nobody has touched.
+  schedule:
+    - cron: '23 6 * * 1'  # Mondays 06:23 UTC
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+# A job that needs more widens its own token.
+permissions:
+  contents: read
 
 jobs:
   pip_audit:

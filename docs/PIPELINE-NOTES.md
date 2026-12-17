@@ -23,19 +23,20 @@ So this is now a record of what runs, and a much shorter list of what does not.
 |---|---|---|---|
 | **gitleaks** | Secrets entering history | [`gitleaks-secret-scanning.yml`](../.github/workflows/gitleaks-secret-scanning.yml) + [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) | push, PR, and pre-commit; uploads SARIF |
 | **bandit** | Weak hashing, `shell=True`, `eval`, hardcoded credentials | [`bandit-python-scanning.yml`](../.github/workflows/bandit-python-scanning.yml) | push and PR touching `app/`; **gates** on medium+ severity/confidence over `app/doom`, uploads full SARIF |
-| **pip-audit** | Known CVEs in pinned dependencies | [`pip-audit.yml`](../.github/workflows/pip-audit.yml) | push and PR touching the lockfile; **gates** |
+| **pip-audit** | Known CVEs in pinned dependencies | [`pip-audit.yml`](../.github/workflows/pip-audit.yml) | push and PR touching the lockfile, and **weekly**; **gates** |
 | **semgrep** | `p/flask` + `p/owasp-top-ten` over our own code | [`semgrep.yml`](../.github/workflows/semgrep.yml) | every push and PR; **gates** (`--error`) |
 | **hadolint** | Dockerfile smells — root users, unpinned tags | [`hadolint-docker-linting.yml`](../.github/workflows/hadolint-docker-linting.yml) | push and PR touching `app/Dockerfile` |
 | **trivy** | Image and OS-package CVEs; fails on HIGH/CRITICAL, uploads SARIF | [`ci.yml`](../.github/workflows/ci.yml) (`trivy-scan`) | every push and PR (a "Check for relevant changes" step skips the build when the diff touches no image input), and **weekly**; **gates** on HIGH+, unfixed included |
 | **syft** + **grype** | Third-party library inventory (CycloneDX SBOM), then known CVEs against it | [`ci.yml`](../.github/workflows/ci.yml) (`sbom-scan`) | every push and PR (same relevance step as trivy), and **weekly**; **gates** on HIGH+, including unfixed, uploads the SBOM as a build artifact and SARIF to the Security tab |
 | **Renovate** | Dependency currency — pinning as a maintained position, not a snapshot. One weekly non-major PR, one majors PR, a lock-file-maintenance PR, and a separate auto-merged PR for the exact `apk` pins (D-46) | [`renovate.json`](../.github/renovate.json) | weekly; `apk` pins at any time |
 | **Lockfile drift** | A hand-edited `requirements.txt` | [`ci.yml`](../.github/workflows/ci.yml) (`lint-and-compile`) | every push and PR |
-| **Hash-pinned installs** | A substituted artifact, not merely a wrong version | `app/requirements.txt` — every pin carries `--hash=sha256:` | every build |
+| **Hash-pinned installs** | A substituted artifact, not merely a wrong version | `app/requirements*.txt` and, for CI's own tools, `.github/requirements/*.txt`; every `pip install` in the image and the workflows passes `--require-hashes`. Not covered: the pip upgrade done by `venv --upgrade-deps`, and what the pip-audit action installs for itself | every build |
 | **`make lint`** | `\|safe` / `Markup(` in templates, and the ASVS ledger against the code it cites | [`Makefile`](../Makefile), [`tools/security_assessment.py`](../tools/security_assessment.py) | every push and PR |
 | **`make test`** | Executable application regressions; operator and unassessed controls require separate evidence | `ci.yml` (`test`) | every push and PR |
 | **`make verify-internal-tls`** | A plaintext or foreign-CA hop between caddy, web, db and cache; the evidence cited for ASVS 12.3.1, 12.3.3 and 12.3.4 | [`Makefile`](../Makefile), [`tools/verify_internal_tls.py`](../tools/verify_internal_tls.py) | every push and PR, in the `test` job after `make upgrade` and `make seed`; **gates** |
 | **`make audit-verify`** | A removed, edited or forged audit row (exit 2, names the first break) | [`ci.yml`](../.github/workflows/ci.yml) (`test`), then again in `restore-drill` | every push and PR; **gates**. Runs after `make seed` so the chain has rows |
 | **Restore drill** | A backup that cannot be restored: up, upgrade, seed, record the audit head and an uploaded file's checksum, backup, wipe every data volume, up, restore, then compare both and run `make verify-db-roles` (a restored database once left the application role able to rewrite `audit_log`). Two negative runs (database leg skipped, uploads leg skipped) must fail | [`ci.yml`](../.github/workflows/ci.yml) (`restore-drill`), [`tools/restore-drill.sh`](../tools/restore-drill.sh), [operator page](RESTORE.md) | every push and PR; **gates** |
+| **OpenSSF Scorecard** | How the repository is run: token scopes, pinning, branch rules | [`scorecard.yml`](../.github/workflows/scorecard.yml); `make scorecard`, `make scorecard-local` | push to `main` and weekly (a ruleset edit waits for the weekly run); **advisory**, publishes a public score, uploads SARIF. Some rows stay low on purpose (D-49) |
 | **Backup and restore recipes** | Fault handling in `make backup` and `make restore` against throwaway containers | [`tools/test_backup_restore.sh`](../tools/test_backup_restore.sh) | every push and PR (`lint-and-compile`) |
 
 ### How the workflows are laid out (D-46)
@@ -103,8 +104,12 @@ Two bits of hygiene that were applied to one workflow each and never to the rest
   inherited the repository default token, which is broader than a checkout and a
   `pip install` require. Each workflow now names its scopes — `contents: read`
   for most, plus `security-events: write` where a SARIF file is uploaded,
-  `pull-requests: write` for gitleaks' PR summary, and `packages: write` for the
-  publish.
+  `pull-requests: write` for gitleaks' PR summary, `packages: write` for the
+  publish, and `id-token: write` for Scorecard's signed result.
+
+The block sits at the top of each workflow, read-only, and a job that writes
+something widens it with the reason on the same line. Scorecard reads it that
+way (#98), and `tools/tests/test_workflows.py` fails on a workflow without one.
 
 A `pull_request: branches: [main]` filter was also removed from `trivy`,
 `hadolint` and `gitleaks`, finishing a change made to `sbom-scanning.yml`

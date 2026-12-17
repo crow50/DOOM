@@ -475,6 +475,42 @@ verify-version: ## Check a release tag agrees with __version__ (TAG=v1.2.3, or H
 	fi; \
 	echo "  clean: tag $$tag matches __version__ $$code"
 
+## --------------------------------------------------------------- scorecard
+# OpenSSF Scorecard: how the repository is run (token scopes, pinning, branch
+# rules). The published score comes from .github/workflows/scorecard.yml; these
+# two are for looking before a merge. Compare per check, never by aggregate:
+# local mode runs only the checks that need no GitHub data, so its average is
+# over a different set.
+#
+# Renovate moves the tag and digest, in one PR with the workflow's action. Check
+# that this is the Scorecard version the action bundles (its go.mod): if the two
+# differ, a local row can disagree with the published one.
+# ghcr.io, not gcr.io/openssf, which refuses pulls.
+SCORECARD_IMAGE := ghcr.io/ossf/scorecard:v5.7.0@sha256:70b14bcf41b0a1dda48742257a95bf284f81a6dca866e5c96e3f533bb102666f
+
+# The token is read when the recipe runs and handed over by NAME, so its value
+# is in no argv, no file and not in .env (#54). Reading the branch rules needs a
+# login that can see this repository's settings.
+.PHONY: scorecard
+scorecard: ## Score crow50/DOOM as it is on GitHub with OpenSSF Scorecard (needs gh auth login)
+	@set -eu; \
+	GITHUB_AUTH_TOKEN="$$(gh auth token)" || { echo "no GitHub token: run 'gh auth login' first" >&2; exit 1; }; \
+	export GITHUB_AUTH_TOKEN; \
+	docker run --rm -e GITHUB_AUTH_TOKEN $(SCORECARD_IMAGE) \
+		--repo=github.com/crow50/DOOM --show-details
+
+# The container gets an export of HEAD, streamed into it, and no mount: .env,
+# secrets/ and anything else untracked or ignored cannot be reached, and nothing
+# is written to the host. Commit a change before scoring it. --rm removes the
+# container, and the copy with it, when the run ends.
+.PHONY: scorecard-local
+scorecard-local: ## Score the last commit (HEAD) with Scorecard's local-mode checks, before merging
+	@set -euo pipefail; \
+	cid=$$(docker create --rm $(SCORECARD_IMAGE) --local=/src --show-details); \
+	git archive --prefix=src/ HEAD | docker cp - "$$cid:/" \
+		|| { docker rm "$$cid" >/dev/null; exit 1; }; \
+	docker start -a "$$cid"
+
 .PHONY: passwords-corpus
 passwords-corpus: ## Regenerate the breach corpus in security/data/
 	@python3 tools/build_password_corpus.py

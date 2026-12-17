@@ -21,7 +21,7 @@ pin in `app/requirements.in`, then recompile the lockfile
 agrees with it:
 
 ```
-pip install 'pip-tools==7.6.1'
+pip install --require-hashes -r .github/requirements/pip-tools.txt
 pip-compile --generate-hashes app/requirements.in -o app/requirements.txt
 ```
 

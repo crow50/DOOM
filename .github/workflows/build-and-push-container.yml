@@ -27,13 +27,17 @@ concurrency:
 env:
   IMAGE_NAME: doom-organizer
 
+# A job that needs more widens its own token.
+permissions:
+  contents: read
+
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
-      packages: write
+      packages: write  # push the image to GHCR
 
     steps:
       - name: Checkout repository

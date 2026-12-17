@@ -99,7 +99,7 @@ jobs:
       # Pinned: resolution and output formatting both vary between pip-tools
       # releases, so an unpinned install makes this check fail on its own
       # upgrade rather than on anything in the repository.
-      - run: pip install 'pip-tools==7.6.1'
+      - run: pip install --require-hashes -r .github/requirements/pip-tools.txt
 
       # Seed the output file from the committed lockfile before recompiling.
       # pip-compile honours the pins already in its output file unless --upgrade
@@ -382,9 +382,9 @@ jobs:
     # actions: read lets `gh run download` fetch the shared images.
     permissions:
       contents: read
-      security-events: write
+      security-events: write  # upload SARIF to code scanning
       actions: read
-      issues: write
+      issues: write  # open or comment on the weekly-failure issue
 
     steps:
       - name: Checkout code
@@ -629,9 +629,9 @@ jobs:
 
     permissions:
       contents: read
-      security-events: write
+      security-events: write  # upload SARIF to code scanning
       actions: read
-      issues: write
+      issues: write  # open or comment on the weekly-failure issue
 
     steps:
       - name: Checkout code
