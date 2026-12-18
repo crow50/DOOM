@@ -189,6 +189,13 @@ h2 { font-size: 1.05rem; margin: 0 0 0.75rem; }
 
 .empty { color: var(--ink-muted); font-style: italic; margin: 0.5rem 0; }
 
+/* Put-away banner on Capture (#212). */
+.putaway {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 0.5rem; margin-bottom: 1rem; padding: 0.6rem 0.8rem;
+  border: 1px solid var(--accent); border-radius: 6px;
+}
+.putaway p { margin: 0; }
 .breadcrumb { font-size: 0.85rem; color: var(--ink-muted); margin-bottom: 1rem; }
 .breadcrumb a { color: var(--ink-muted); text-decoration: none; }
 .breadcrumb a:hover { color: var(--accent); }

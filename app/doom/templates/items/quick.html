@@ -9,8 +9,19 @@
     A photo is enough. Name it, file it and count it later — or don't.
   </p>
 
+  {% if putaway %}
+    {# Put-away (#212): every capture goes here until the person stops. #}
+    <div class="putaway" role="status">
+      <p>Putting away into <strong>{{ putaway_path }}</strong>. Each capture is filed here.</p>
+      <a class="button button-small button-quiet" href="{{ url_for('items.quick') }}">Stop</a>
+    </div>
+  {% endif %}
+
   <form method="post" enctype="multipart/form-data" novalidate>
     {{ form.hidden_tag() }}
+    {% if putaway %}
+      <input type="hidden" name="location_id" value="{{ putaway.id }}">
+    {% endif %}
 
     {# capture="environment" opens the rear camera directly on a phone. The
        server still decides what the file is by reading its magic bytes, so
@@ -30,7 +41,7 @@
     <details class="capture-more">
       <summary>Add detail now <span class="muted small">(optional)</span></summary>
       <div class="capture-more-body">
-        {{ field(form.location_id) }}
+        {% if not putaway %}{{ field(form.location_id) }}{% endif %}
 
         <div class="field" id="scan-panel" data-lookup="{{ 'on' if lookup_enabled else 'off' }}">
           {{ form.barcode.label }}
