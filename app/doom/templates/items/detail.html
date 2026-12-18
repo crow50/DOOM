@@ -45,7 +45,7 @@
     <form method="post" action="{{ url_for('items.adjust', item_id=item.id) }}" novalidate>
       {{ adjust_form.hidden_tag() }}
       {{ field(adjust_form.delta, placeholder="-1 or +5") }}
-      {{ field(adjust_form.reason, placeholder="Used two on the deck job") }}
+      {{ field(adjust_form.reason, placeholder="Used two on the deck job", id="adjust-reason") }}
       {{ adjust_form.submit(class="button button-small") }}
     </form>
   </section>
@@ -55,7 +55,7 @@
     <form method="post" action="{{ url_for('items.move', item_id=item.id) }}" novalidate>
       {{ move_form.hidden_tag() }}
       {{ field(move_form.location_id) }}
-      {{ field(move_form.reason, placeholder="Moved to the workshop") }}
+      {{ field(move_form.reason, placeholder="Moved to the workshop", id="move-reason") }}
       {{ move_form.submit(class="button button-small") }}
     </form>
   </section>
