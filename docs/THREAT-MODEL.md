@@ -125,7 +125,7 @@ Each threat carries the control that answers it. `T-##` identifiers are cited by
 | T-14 | Host header poisoning of generated label URLs | URLs built from a configured `PUBLIC_BASE_URL`, never `request.host_url` |
 | T-15 | Lost quantity update under concurrent scans | Row lock, then atomic `UPDATE … SET quantity = quantity + :delta`; never read-modify-write (D-18, D-45) |
 | T-39 | Oversubscribed checkout - two people signing out the last unit at once | The invariant spans two tables, so arithmetic in SQL cannot carry it: the item row is taken with `SELECT … FOR UPDATE` before availability is computed |
-| T-40 | SSRF via the barcode lookup | Provider from a dict in code, never a request; no user-supplied URL; redirects refused; private, loopback and link-local ranges blocked (CWE-918) |
+| T-40 | SSRF via the barcode lookup | Provider from a dict in code, never a request; no user-supplied URL; redirects refused; private, loopback, link-local and every other non-global range (including 100.64.0.0/10) blocked (CWE-918) |
 | T-41 | Hostile or broken lookup upstream | Connect and read timeouts, streamed body capped at 256 KB, only expected keys read, our own length limits applied (CWE-400) |
 | T-42 | Inventory contents leaked to a third party | Lookup off by default, opt-in, stated in the UI, every call written to the audit log (CWE-200) |
 | T-43 | **A printed barcode as an injection vector** | A barcode is arbitrary bytes anyone can print, arriving with the authority of a physical object. Single choke point `^[0-9]{8,14}$` (GS1 GTIN) before any use — form, database CHECK, and browser. A failing code is rejected, never stored. A scanned value is never navigated to (CWE-20, 89, 22) |

@@ -23,6 +23,7 @@ plainly that enabling it sends product codes to a third party (T-42).
 from __future__ import annotations
 
 import ipaddress
+import json
 import logging
 import socket
 from dataclasses import dataclass
@@ -63,6 +64,10 @@ def _assert_public_address(hostname: str) -> None:
     Every returned address must be public; one bad answer fails the whole
     lookup rather than being skipped.
 
+    ``is_global`` and the flags are both needed. Shared address space
+    (100.64.0.0/10: carrier-grade NAT, Tailscale) sets no flag, while
+    multicast and 64:ff9b::/96 count as global.
+
     KNOWN LIMITATION: this resolves and then lets requests connect, which
     leaves a DNS-rebinding window between the two. Closing it fully needs a
     transport adapter pinned to the validated IP. Recorded rather than hidden.
@@ -84,6 +89,7 @@ def _assert_public_address(hostname: str) -> None:
             or address.is_reserved
             or address.is_multicast
             or address.is_unspecified
+            or not address.is_global
         ):
             logger.error(
                 "lookup_blocked_internal_address",
@@ -184,8 +190,6 @@ def lookup_barcode(barcode: str, provider_key: str) -> ProductSuggestion:
         response.close()
 
     try:
-        import json
-
         data = json.loads(body.decode("utf-8", errors="replace"))
     except (ValueError, UnicodeDecodeError) as exc:
         raise LookupUnavailable("the lookup response was not valid JSON") from exc

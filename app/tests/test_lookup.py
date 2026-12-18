@@ -45,6 +45,11 @@ class TestInternalAddressBlocking:
         "192.168.1.10",     # private
         "172.19.0.2",       # the docker network db and cache live on
         "0.0.0.0",
+        "100.64.0.1",       # shared address space: carrier-grade NAT, Tailscale
+        "100.127.255.254",  # the other end of the same range
+        "::ffff:100.64.0.1",  # the same, written as IPv4-mapped IPv6
+        "224.0.0.1",        # multicast counts as "global", so needs its own flag
+        "64:ff9b::a00:1",   # NAT64 form of 10.0.0.1: also "global"
     ])
     def test_internal_resolution_is_refused(self, address):
         """DNS is not ours, even when the hostname is pinned."""
