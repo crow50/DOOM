@@ -32,7 +32,8 @@
     <h2>Inside</h2>
     <div class="actions">
       <a class="button button-small" href="{{ url_for('locations.create') }}">Add sublocation</a>
-      <a class="button button-small" href="{{ url_for('items.create', location=location.id) }}">Add item</a>
+      <a class="button button-small" href="{{ url_for('items.quick', into=location.id) }}">Capture here</a>
+      <a class="button button-small button-quiet" href="{{ url_for('items.create', location=location.id) }}">Add item</a>
     </div>
   </div>
 
@@ -109,11 +110,10 @@
 <section class="panel panel-danger">
   <h2>Delete</h2>
   <p class="muted small">
-    Deleting removes everything inside this location as well.
+    Deleting removes the locations inside this one as well. Items stored here
+    are kept, without a location. You will see what goes before anything is
+    deleted.
   </p>
-  <form method="post" action="{{ url_for('locations.delete', location_id=location.id) }}">
-    {{ confirm_form.hidden_tag() }}
-    <button class="button button-danger" type="submit">Delete {{ location.name }}</button>
-  </form>
+  <a class="button button-danger" href="{{ url_for('locations.delete', location_id=location.id) }}">Delete {{ location.name }}…</a>
 </section>
 {% endblock %}

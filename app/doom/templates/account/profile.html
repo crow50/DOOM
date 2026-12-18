@@ -69,7 +69,7 @@
     <h2>Password</h2>
     <form method="post" action="{{ url_for('auth.change_password') }}" novalidate>
       {{ password_form.hidden_tag() }}
-      {{ field(password_form.current_password) }}
+      {{ field(password_form.current_password, id="password-current-password") }}
       {{ field(password_form.new_password) }}
       {{ field(password_form.confirm) }}
       {{ submit(password_form.submit) }}

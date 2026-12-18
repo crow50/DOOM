@@ -12,7 +12,7 @@
   {# GET, no CSRF token: this changes no state. The term is bound as a
      parameter server-side, never concatenated into SQL. #}
   <form class="search" method="get" action="{{ url_for('items.index') }}">
-    {{ form.q(class="input", placeholder="Search items", maxlength=search_max) }}
+    {{ form.q(class="input", placeholder="Search items", maxlength=search_max, **{"aria-label": "Search items"}) }}
     <button class="button button-small" type="submit">Search</button>
   </form>
 
@@ -51,7 +51,7 @@
           <a href="{{ url_for('items.detail', item_id=item.id) }}">{{ item.display_name }}</a>
           <span class="muted small">x{{ item.quantity }}</span>
           {% if item.location %}
-            <span class="muted small">in {{ item.location.name }}</span>
+            <span class="muted small">in {{ location_path(item.location_id) or item.location.name }}</span>
           {% else %}
             <span class="badge badge-unfiled">unfiled</span>
           {% endif %}

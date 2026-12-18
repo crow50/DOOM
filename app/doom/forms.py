@@ -26,9 +26,9 @@ from wtforms import (
     PasswordField,
     SelectField,
     StringField,
-    SubmitField,
     TextAreaField,
 )
+from wtforms import SubmitField as _SubmitField
 from wtforms.validators import (
     DataRequired,
     Email,
@@ -42,6 +42,20 @@ from wtforms.validators import (
 
 from . import validation as v
 from .security.passwords import PasswordPolicyError, check_policy
+
+
+class SubmitField(_SubmitField):
+    """A submit button with no id.
+
+    WTForms ids a field by its name, so every form's button rendered as
+    id="submit" and a page with several forms repeated it (#216). Nothing
+    targets a button by id, and a button needs no label, so the id is dropped
+    rather than made unique. False tells the widget to leave the attribute out.
+    """
+
+    def __call__(self, **kwargs):
+        kwargs.setdefault("id", False)
+        return super().__call__(**kwargs)
 
 
 class SafeUrl:

@@ -75,9 +75,6 @@
     and every label already printed for this {{ node_type }} stops working, so
     you will need to reprint.
   </p>
-  <form method="post" action="{{ url_for('labels.rotate', node_type=node_type, node_id=node.id) }}">
-    {{ form.hidden_tag() }}
-    <button class="button button-danger" type="submit">Rotate link</button>
-  </form>
+  <a class="button button-danger" href="{{ url_for('labels.rotate', node_type=node_type, node_id=node.id) }}">Rotate link…</a>
 </section>
 {% endblock %}

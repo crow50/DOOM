@@ -95,3 +95,20 @@ def test_the_script_submitted_share_form_has_no_control_named_submit():
         "share-unlock.js submits this form; a field named 'submit' shadows "
         "the form's submit method in the browser (#206)"
     )
+
+
+STYLESHEET = TEMPLATES.parent / "static" / "css" / "doom.css"
+
+
+def test_links_without_a_class_have_a_theme_colour():
+    """Otherwise they fall back to the browser's blue, 1.6:1 on the dark theme (#208).
+    Contrast itself needs a browser to measure; that is #217."""
+    css = STYLESHEET.read_text()
+    assert re.search(r":where\(a\)[^{]*\{[^}]*color:\s*var\(--accent\)", css)
+    assert re.search(r":where\(a:visited\)", css)
+
+
+def test_buttons_in_the_nav_keep_their_dark_text():
+    """``.nav a`` outranks ``.button`` and turned + Capture's label grey on orange (#207)."""
+    css = STYLESHEET.read_text()
+    assert re.search(r"\.nav a\.button[^{]*\{[^}]*color:\s*#1a1109", css)

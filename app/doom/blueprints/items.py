@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import uuid
 
 from flask import (
     Blueprint, abort, current_app, flash, jsonify, redirect, render_template,
@@ -96,6 +97,30 @@ def _location_choices(include_unassigned: bool = True) -> list[tuple[str, str]]:
     return choices
 
 
+def _owned_location(tree: LocationTree, raw: str | None) -> Location | None:
+    """One of the current user's locations by id, or None for anything else."""
+    if not raw:
+        return None
+    try:
+        return tree.get(uuid.UUID(raw))
+    except ValueError:
+        return None
+
+
+def _path_labeller(items):
+    """``location_id -> "Garage / Shelf 2 / Blue tote"`` for a list of items.
+
+    Two totes with the same name in different buildings are the question this
+    application exists to answer, so a list shows the whole path, not the last
+    part (#215). One query for the owner's tree, whatever the number of rows,
+    and none when nothing listed is filed. Owner pages only: the public share
+    view never shows an ancestor (T-20).
+    """
+    if not any(item.location_id for item in items):
+        return lambda location_id: ""
+    return LocationTree.load(current_user.id).path_label
+
+
 @bp.route("/")
 @login_required
 def index():
@@ -139,6 +164,7 @@ def index():
         "items/index.html",
         items=items,
         total=total,
+        location_path=_path_labeller(items),
         form=form,
         unassigned_count=unassigned_count,
         showing_unassigned=request.args.get("unassigned") == "1",
@@ -149,6 +175,10 @@ def index():
 @login_required
 def detail(item_id: str):
     item = get_owned_or_404(Item, item_id)
+    location_trail = (
+        LocationTree.load(current_user.id).path(item.location_id)
+        if item.location_id else []
+    )
 
     links = db.session.execute(
         select(DocLink).where(DocLink.item_id == item.id)
@@ -176,6 +206,7 @@ def detail(item_id: str):
     return render_template(
         "items/detail.html",
         item=item,
+        location_trail=location_trail,
         links=links,
         events=events,
         open_checkouts=open_checkouts,
@@ -267,13 +298,27 @@ def quick():
     form = QuickCaptureForm()
     form.location_id.choices = _location_choices()
 
+    # Put-away (#212): ?into=<location> files every capture there until the
+    # person stops. Only one of their own locations counts; anything else is
+    # ignored and Capture behaves as usual.
+    tree = LocationTree.load(current_user.id)
+    putaway = _owned_location(tree, request.args.get("into"))
+    if putaway is not None and request.method == "GET":
+        form.location_id.data = str(putaway.id)
+
+    def page():
+        return render_template(
+            "items/quick.html", form=form, putaway=putaway,
+            putaway_path=tree.path_label(putaway.id) if putaway else "",
+        )
+
     if form.validate_on_submit():
         files = [f for f in request.files.getlist("file") if f and f.filename]
         name = (form.name.data or "").strip()
 
         if not name and not files:
             flash("Add a photo or a name - either is enough.", "error")
-            return render_template("items/quick.html", form=form)
+            return page()
 
         try:
             item = movements.capture(
@@ -284,7 +329,7 @@ def quick():
         except movements.MovementRefused as refused:
             db.session.rollback()
             flash(str(refused), "error")
-            return render_template("items/quick.html", form=form)
+            return page()
 
         stored = 0
         upload_dir = current_app.config["UPLOAD_DIR"]
@@ -319,7 +364,7 @@ def quick():
             db.session.rollback()
             if dropped_note:
                 flash(dropped_note, "error")
-            return render_template("items/quick.html", form=form)
+            return page()
 
         db.session.commit()
 
@@ -327,9 +372,13 @@ def quick():
         if dropped_note:
             message += f" Kept {stored} file(s). {dropped_note}"
         flash(message, "success")
+        # A capture that was filed keeps its location for the next one, so
+        # filing ten things into one bin is one choice, not ten (#212).
+        if form.location_id.data:
+            return redirect(url_for("items.quick", into=form.location_id.data))
         return redirect(url_for("items.quick"))
 
-    return render_template("items/quick.html", form=form)
+    return page()
 
 
 @bp.route("/<item_id>/file", methods=["POST"])
@@ -626,11 +675,28 @@ def check_in(item_id: str, checkout_id: str):
     return redirect(url_for("items.detail", item_id=item.id))
 
 
-@bp.route("/<item_id>/delete", methods=["POST"])
+@bp.route("/<item_id>/delete", methods=["GET", "POST"])
 @login_required
 def delete(item_id: str):
     item = get_owned_or_404(Item, item_id)
     form = ConfirmForm()
+
+    if request.method == "GET":
+        # The confirmation step (#211). Reading it changes nothing.
+        files = db.session.scalar(
+            select(func.count()).select_from(Attachment).where(Attachment.item_id == item.id)
+        )
+        consequences = [f"{item.display_name} and its history are deleted."]
+        if files:
+            consequences.append(f"Its {files} photo(s) and document(s) are deleted with it.")
+        consequences.append("This cannot be undone.")
+        return render_template(
+            "confirm.html", form=form,
+            verb="Delete", subject=item.display_name,
+            consequences=consequences,
+            action=url_for("items.delete", item_id=item.id),
+            cancel_url=url_for("items.detail", item_id=item.id),
+        )
 
     if not form.validate_on_submit():
         flash("That request could not be verified.", "error")

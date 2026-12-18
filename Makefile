@@ -69,6 +69,42 @@ logs-dump: ## Print recent logs and container state, then exit
 ps: ## Show container status
 	$(COMPOSE) ps
 
+## ----------------------------------------------------------------- preview
+# A throwaway instance of the working tree, for clicking through a branch
+# (#218). Its own compose project, port and networks, so it runs beside a live
+# stack without touching it; see preview/compose.yml for what it leaves out.
+# -p and -f are explicit so a COMPOSE_PROJECT_NAME or COMPOSE_FILE exported
+# from .env can never point these recipes at the live project.
+PREVIEW_PORT    ?= 8443
+PREVIEW_RUN     := preview/.run
+PREVIEW_COMPOSE := docker compose -p doom-preview -f preview/compose.yml
+
+.PHONY: preview
+preview: ## Throwaway instance of the working tree at https://localhost:8443, beside any live stack
+	@mkdir -p $(PREVIEW_RUN)
+	@# Fresh throwaway secrets for each preview. World-readable on purpose: the
+	@# container user (10001) reads them through a bind mount, and they guard
+	@# nothing but this instance.
+	@test -s $(PREVIEW_RUN)/secret_key || openssl rand -hex 32 > $(PREVIEW_RUN)/secret_key
+	@test -s $(PREVIEW_RUN)/web_tls.key || openssl req -x509 -newkey rsa:2048 -nodes -days 7 \
+		-subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
+		-keyout $(PREVIEW_RUN)/web_tls.key -out $(PREVIEW_RUN)/web_tls.crt 2>/dev/null
+	@chmod 644 $(PREVIEW_RUN)/*
+	PREVIEW_PORT=$(PREVIEW_PORT) $(PREVIEW_COMPOSE) up -d --build --wait db cache clamav web
+	@echo
+	@echo "  Preview of the working tree at https://localhost:$(PREVIEW_PORT) (self-signed certificate)."
+	@$(PREVIEW_COMPOSE) logs --no-color --no-log-prefix migrate | grep -iE "username|password" || true
+	@echo "  Data is in memory. Stop and remove everything with: make preview-down"
+
+.PHONY: preview-down
+preview-down: ## Stop the preview and remove its containers, networks and secrets
+	$(PREVIEW_COMPOSE) down --volumes --remove-orphans
+	@rm -rf $(PREVIEW_RUN)
+
+.PHONY: preview-logs
+preview-logs: ## Print the preview's recent logs
+	-$(PREVIEW_COMPOSE) logs --no-color --tail=200
+
 ## ------------------------------------------------------------------- setup
 .PHONY: init
 init: ## Create .env and generate strong secrets (safe to re-run)
