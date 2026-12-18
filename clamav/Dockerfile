@@ -6,7 +6,7 @@
 # hardware. Alpine's own clamav-daemon package is multi-arch, current, and
 # keeps this container on the same distro branch as db, cache and caddy.
 # ---------------------------------------------------------------------------
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 # Take security updates from the pinned Alpine branch before installing
 # clamav, the same way app/Dockerfile's runtime stage does, so fixed musl and
@@ -14,10 +14,10 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 #
 # The exact revision is a Renovate-managed pin (renovate.json, custom manager for
 # the repology datasource): Alpine's index keeps only the current revision of a
-# package, so a stale pin stops resolving and the build fails. alpine_3_24 is
+# package, so a stale pin stops resolving and the build fails. alpine_3_25 is
 # the Alpine release of the base image above; change it with it. clamav and
 # clamav-daemon are released together and share one version.
-# renovate: datasource=repology depName=alpine_3_24/clamav versioning=loose
+# renovate: datasource=repology depName=alpine_3_25/clamav versioning=loose
 ARG CLAMAV_VERSION=1.4.7-r0
 RUN apk upgrade --no-cache \
  && apk add --no-cache clamav=${CLAMAV_VERSION} clamav-daemon=${CLAMAV_VERSION} \
