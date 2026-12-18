@@ -35,3 +35,6 @@ htmlcov/
 .idea/
 *.swp
 .DS_Store
+
+# make preview (#218)
+preview/.run/
