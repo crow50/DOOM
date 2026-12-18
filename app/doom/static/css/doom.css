@@ -27,6 +27,14 @@ body {
   font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
+/* Links with no class of their own.  Without this they took the browser's
+ * default blue, about 1.6:1 on this background (#208).  :where() keeps the
+ * specificity at zero, so .button, .nav a and every other class still win,
+ * visited or not.  The accent is 5.8:1 or better on --bg, --surface and
+ * --surface-2. */
+:where(a), :where(a:visited) { color: var(--accent); }
+:where(a:hover) { color: #ff8d5e; }
+
 /* ---------- masthead ---------- */
 .masthead {
   border-bottom: 1px solid var(--line);
@@ -140,6 +148,9 @@ code {
 .nav { display: flex; align-items: center; gap: 1rem; font-size: 0.9rem; }
 .nav a { color: var(--ink-muted); text-decoration: none; }
 .nav a:hover { color: var(--ink); }
+/* .nav a is more specific than .button, so it was painting the muted grey
+ * over the orange + Capture button: 1.01:1 (#207). Dark text is 7.2:1. */
+.nav a.button, .nav a.button:hover { color: #1a1109; white-space: nowrap; }
 
 .inline-form { display: inline; }
 
@@ -412,8 +423,10 @@ input[type="date"] { color-scheme: dark; }
 .scan-status.error { color: var(--danger); }
 
 /* ---------- masthead search ---------- */
-.masthead-search { display: flex; gap: 0.35rem; flex: 1; max-width: 22rem; margin: 0 0.5rem; }
-.masthead-search .input { padding: 0.35rem 0.6rem; font-size: 0.9rem; }
+/* A 12rem basis with a 10rem floor: on a narrow screen the search wraps onto
+ * its own line instead of shrinking to 24px beside the brand and nav (#207). */
+.masthead-search { display: flex; gap: 0.35rem; flex: 1 1 12rem; min-width: 10rem; max-width: 22rem; margin: 0 0.5rem; }
+.masthead-search .input { flex: 1; min-width: 0; padding: 0.35rem 0.6rem; font-size: 0.9rem; }
 .icon-button {
   background: var(--surface-2); border: 1px solid var(--line);
   border-radius: 8px; padding: 0.3rem 0.55rem; cursor: pointer; font-size: 0.9rem;
