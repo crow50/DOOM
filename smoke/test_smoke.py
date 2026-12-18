@@ -67,7 +67,9 @@ CONTRAST_JS = """
     const style = getComputedStyle(el);
     if (box.width < 2 || box.height < 2 || style.visibility === "hidden" || el.disabled) continue;
     const text = (el.innerText || el.value || "").trim();
-    if (!text) continue;
+    // An emoji-only control (the search button) draws in its own colours,
+    // whatever CSS color says; its name comes from aria-label.
+    if (!/[\\p{L}\\p{N}]/u.test(text)) continue;
     const fg = parse(style.color);
     const bg = behind(el);
     const a = lum(fg), b = lum(bg);
