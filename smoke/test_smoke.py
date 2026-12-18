@@ -131,10 +131,13 @@ def test_capture_share_and_open(browser, owner, size):
     page.fill("#name", thing)
     page.locator("details.capture-more summary").click()
     page.select_option("#location_id", value=location_id)
-    # A phone's picker closes after a choice and leaves nothing on top of the
-    # form; select_option opens no picker, so take the focus off as the close does.
-    page.locator("#location_id").blur()
-    page.get_by_role("button", name="Capture").click()
+    if size == "phone":
+        # Focusing a form control in Chromium's phone emulation can leave the
+        # page zoomed, and a pointer click then lands beside the button. On a
+        # phone the keyboard's Go key sends the form, so do that.
+        page.locator("#name").press("Enter")
+    else:
+        page.get_by_role("button", name="Capture").click()
     page.wait_for_load_state()
     assert page.locator(".flash-success").filter(has_text=thing).count() == 1, (
         page.locator(".flashes").inner_text() if page.locator(".flashes").count() else page.content()[:2000]
