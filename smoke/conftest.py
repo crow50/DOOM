@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import secrets
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import Browser, Page, sync_playwright
@@ -43,6 +44,7 @@ class Watched:
 
     def __init__(self, page: Page):
         self.page = page
+        OPEN_PAGES.append(page)
         self.problems: list[str] = []
         page.on("pageerror", lambda exc: self.problems.append(f"script error: {exc}"))
         page.on("console", self._console)
@@ -57,9 +59,33 @@ class Watched:
         assert not self.problems, "\n".join(self.problems)
 
 
+OPEN_CONTEXTS: list = []
+
+
 def new_context(browser: Browser, size: str):
+    """A fresh browser profile; closed after the test, once any screenshot is taken."""
     # The preview uses a self-signed certificate made for each run.
-    return browser.new_context(ignore_https_errors=True, **VIEWPORTS[size])
+    context = browser.new_context(ignore_https_errors=True, **VIEWPORTS[size])
+    OPEN_CONTEXTS.append(context)
+    return context
+
+
+SHOTS = Path(__file__).parent / "artifacts"
+OPEN_PAGES: list[Page] = []
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    """On a failure, keep a full-page screenshot of every page still open."""
+    outcome = yield
+    report = outcome.get_result()
+    if report.when == "call" and report.failed:
+        SHOTS.mkdir(exist_ok=True)
+        for n, page in enumerate(OPEN_PAGES):
+            try:
+                page.screenshot(path=SHOTS / f"{item.name}-{n}.png", full_page=True)
+            except Exception:  # a closed page has nothing to show
+                pass
 
 
 @pytest.fixture(params=sorted(VIEWPORTS))
@@ -89,4 +115,7 @@ def owner(browser, size):
     page.wait_for_url(lambda url: "/login" not in url)
 
     yield watched
-    context.close()
+    for opened in OPEN_CONTEXTS:
+        opened.close()
+    OPEN_CONTEXTS.clear()
+    OPEN_PAGES.clear()

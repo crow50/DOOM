@@ -14,7 +14,9 @@ import secrets
 import struct
 import zlib
 
+import pytest
 from conftest import BASE_URL, Watched, new_context
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 # WCAG 2.2 AA for normal text.
 MIN_CONTRAST = 4.5
@@ -81,6 +83,18 @@ CONTRAST_JS = """
 """
 
 
+def open_shared(visitor: Watched, link: str) -> None:
+    """Open a share link as a scan does and wait for the page it leads to."""
+    visitor.page.goto(link)
+    try:
+        visitor.page.wait_for_url(re.compile(r"/t/v/"), timeout=10_000)
+    except PlaywrightTimeout:
+        pytest.fail(
+            "the share link stayed on the opening page"
+            + (": " + "; ".join(visitor.problems) if visitor.problems else "")
+        )
+
+
 def assert_readable(watched: Watched, what: str) -> None:
     faint = watched.page.evaluate(CONTRAST_JS, MIN_CONTRAST)
     assert not faint, f"{what}: links or buttons below {MIN_CONTRAST}:1 - " + "; ".join(faint)
@@ -117,6 +131,9 @@ def test_capture_share_and_open(browser, owner, size):
     page.fill("#name", thing)
     page.locator("details.capture-more summary").click()
     page.select_option("#location_id", value=location_id)
+    # A phone's picker closes after a choice and leaves nothing on top of the
+    # form; select_option opens no picker, so take the focus off as the close does.
+    page.locator("#location_id").blur()
     page.get_by_role("button", name="Capture").click()
     page.wait_for_load_state()
     assert page.locator(".flash-success").filter(has_text=thing).count() == 1, (
@@ -138,16 +155,11 @@ def test_capture_share_and_open(browser, owner, size):
     owner.check()
 
     # Opened signed out, in a fresh browser, as a scanned label is (#206).
-    visitor_context = new_context(browser, size)
-    visitor = Watched(visitor_context.new_page())
-    try:
-        visitor.page.goto(share_link)
-        visitor.page.wait_for_url(re.compile(r"/t/v/"), timeout=10_000)
-        assert visitor.page.locator("h1").inner_text().strip() == thing
-        assert_readable(visitor, "shared item")
-        visitor.check()
-    finally:
-        visitor_context.close()
+    visitor = Watched(new_context(browser, size).new_page())
+    open_shared(visitor, share_link)
+    assert visitor.page.locator("h1").inner_text().strip() == thing
+    assert_readable(visitor, "shared item")
+    visitor.check()
 
     # Add a PIN; the same link now asks for it first.
     pin = f"{secrets.randbelow(10**6):06d}"
@@ -157,16 +169,11 @@ def test_capture_share_and_open(browser, owner, size):
     share_link = page.locator("p.break").first.inner_text().strip()
     owner.check()
 
-    visitor_context = new_context(browser, size)
-    visitor = Watched(visitor_context.new_page())
-    try:
-        visitor.page.goto(share_link)
-        visitor.page.wait_for_url(re.compile(r"/t/v/"), timeout=10_000)
-        assert visitor.page.locator("h1").inner_text().strip() == "PIN required"
-        visitor.page.fill("#pin", pin)
-        visitor.page.get_by_role("button", name="Unlock").click()
-        visitor.page.wait_for_load_state()
-        assert visitor.page.locator("h1").inner_text().strip() == thing
-        visitor.check()
-    finally:
-        visitor_context.close()
+    visitor = Watched(new_context(browser, size).new_page())
+    open_shared(visitor, share_link)
+    assert visitor.page.locator("h1").inner_text().strip() == "PIN required"
+    visitor.page.fill("#pin", pin)
+    visitor.page.get_by_role("button", name="Unlock").click()
+    visitor.page.wait_for_load_state()
+    assert visitor.page.locator("h1").inner_text().strip() == thing
+    visitor.check()
