@@ -96,7 +96,8 @@ def test_capture_share_and_open(browser, owner, size):
     page.get_by_role("button", name="Save").click()
     page.wait_for_url(re.compile(r"/locations/[0-9a-f-]{36}$"))
     location_id = page.url.rsplit("/", 1)[1]
-    assert page.locator("h1").first.inner_text().strip() == place
+    # The heading carries a kind badge after the name.
+    assert page.locator("h1").first.inner_text().strip().startswith(place)
     assert_readable(owner, "location page")
 
     # The masthead search keeps room to type on every size (#208).
