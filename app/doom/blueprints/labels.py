@@ -26,7 +26,7 @@ from sqlalchemy import select
 from .. import nodes
 from .. import validation as v
 from ..extensions import db
-from ..forms import ShareForm
+from ..forms import ConfirmForm, ShareForm
 from ..models import Item, Location, new_share_token, new_short_code
 from ..security.audit import record_audit
 from ..security.authz import get_owned_or_404
@@ -211,16 +211,33 @@ def sheet():
     )
 
 
-@bp.route("/<node_type>/<node_id>/rotate", methods=["POST"])
+@bp.route("/<node_type>/<node_id>/rotate", methods=["GET", "POST"])
 @login_required
 def rotate(node_type: str, node_id: str):
     """Issue a new token, invalidating every printed label for this node.
 
     The revocation path for a leaked URL. Destructive in the physical world -
     existing labels stop resolving - so it is a deliberate POST behind a CSRF
-    token, never something that can happen by following a link.
+    token, never something that can happen by following a link. The GET only
+    shows what will stop working (#211).
     """
     node = nodes.get_node_or_404(node_type, node_id)
+
+    if request.method == "GET":
+        name = getattr(node, "display_name", None) or node.name
+        return render_template(
+            "confirm.html", form=ConfirmForm(),
+            verb="Issue a new link for", subject=name,
+            consequences=[
+                f"The current link for {name} stops working immediately.",
+                "Every label already printed or NFC tag already written for it "
+                "stops working too, and will need to be replaced.",
+                "This cannot be undone.",
+            ],
+            action=url_for("labels.rotate", node_type=node_type, node_id=node.id),
+            confirm_label="Issue a new link",
+            cancel_url=url_for("labels.label", node_type=node_type, node_id=node.id),
+        )
 
     form = ShareForm()
     if not form.validate_on_submit():
