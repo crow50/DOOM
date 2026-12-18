@@ -660,4 +660,7 @@ class TestBrowserFacingControls:
             response = guarded.post("/login", data={
                 "username": "alice", "password": "a-long-enough-passphrase",
             })
-            assert response.status_code == 400
+            # Refused: sent back to sign in (#214) rather than signed in.
+            assert response.status_code == 303
+            assert response.headers["Location"] == "/login"
+            assert guarded.get("/locations/").status_code in (302, 303)

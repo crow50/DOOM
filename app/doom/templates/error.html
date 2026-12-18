@@ -16,6 +16,12 @@
     <p class="muted small">Quote this reference when reporting the problem.</p>
   {% endif %}
 
-  <p><a class="button" href="{{ url_for('main.index') }}">Back to start</a></p>
+  <p>
+    {% if back_url %}
+      <a class="button" href="{{ back_url }}">Back to the form</a>
+    {% else %}
+      <a class="button" href="{{ url_for('main.index') }}">Back to start</a>
+    {% endif %}
+  </p>
 </section>
 {% endblock %}

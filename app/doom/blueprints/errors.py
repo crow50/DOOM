@@ -15,10 +15,13 @@ from __future__ import annotations
 
 import logging
 
-from flask import Flask, g, jsonify, render_template, request
+from flask import Flask, flash, g, jsonify, redirect, render_template, request, url_for
+from flask_login import current_user
+from flask_wtf.csrf import CSRFError
 from werkzeug.exceptions import HTTPException
 
 from ..extensions import db
+from ..security.redirects import safe_referrer_path
 
 logger = logging.getLogger(__name__)
 
@@ -70,8 +73,14 @@ def _rollback_session() -> None:
         logger.exception("error_rollback_failed")
 
 
-def _render(status: int, correlation_id: str | None = None):
-    title, detail = _MESSAGES.get(status, _MESSAGES[500])
+def _render(
+    status: int,
+    correlation_id: str | None = None,
+    *,
+    message: tuple[str, str] | None = None,
+    back_url: str | None = None,
+):
+    title, detail = message or _MESSAGES.get(status, _MESSAGES[500])
 
     if _wants_json():
         body = {"error": title, "detail": detail}
@@ -87,6 +96,7 @@ def _render(status: int, correlation_id: str | None = None):
                 title=title,
                 detail=detail,
                 correlation_id=correlation_id,
+                back_url=back_url,
             ),
             status,
         )
@@ -107,7 +117,58 @@ def _render(status: int, correlation_id: str | None = None):
         )
 
 
+#: Shown when a signed-in person sends a form whose token no longer matches,
+#: usually a tab left open across a sign-out and sign-in elsewhere.
+_STALE_FORM = (
+    "Form expired",
+    "That form was opened before your last sign-in, so it was not sent. "
+    "Open it again and re-enter what you typed.",
+)
+
+
+def _handle_csrf_failure(exc: CSRFError):
+    """A form whose anti-forgery token is missing or wrong (#214).
+
+    The request is always refused: the view never runs, because CSRFProtect
+    raised this in before_request. What changes is what the person is told.
+    The usual cause is an ended session (the 12-hour cookie expired, or was
+    cleared), and the generic "could not be understood" page gave them no way
+    to tell that from a fault, so they are sent to sign in and brought back to
+    the page the form was on.
+
+    The return address comes from the Referer, checked against
+    PUBLIC_BASE_URL and the same redirect allowlist as every other ``next``
+    (T-26), never from the form body, which is exactly what failed the check.
+    """
+    logger.info(
+        "client_error",
+        extra={"extra_fields": {
+            "status": 400,
+            "name": "CSRFError",
+            "reason": str(exc.description)[:300],
+        }},
+    )
+
+    if _wants_json():
+        return _render(400)
+
+    back = safe_referrer_path("locations.index")
+    # A sign-in page sent with a stale token gets no "next": it would only
+    # bring the person back to the sign-in page they are about to see.
+    if request.blueprint == "auth" or back.startswith(url_for("auth.login")):
+        back = None
+
+    if current_user.is_authenticated:
+        return _render(400, message=_STALE_FORM, back_url=back)
+
+    flash("Your session ended, so that was not saved. Sign in to carry on.", "info")
+    return redirect(url_for("auth.login", next=back) if back else url_for("auth.login"), 303)
+
+
 def init_app(app: Flask) -> None:
+
+    # Registered for the subclass so it wins over the HTTPException handler.
+    app.register_error_handler(CSRFError, _handle_csrf_failure)
 
     @app.errorhandler(HTTPException)
     def handle_http_exception(exc: HTTPException):

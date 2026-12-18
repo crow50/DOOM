@@ -9,13 +9,19 @@
    comment describes the filter rather than naming it. A lint rule with a
    carve-out list is a lint rule waiting to be worked around. #}
 
-{% macro field(f, autofocus=false, placeholder="") %}
+{# id: needed when two forms on one page share a field name (Adjust count and
+   Move both have "reason"). WTForms ids a field by its name, so without it
+   the page repeats an id and the second label points at the first form's
+   field (#216). #}
+{% macro field(f, autofocus=false, placeholder="", id=none) %}
+  {% set field_id = id or f.id %}
   <div class="field">
-    {{ f.label }}
+    {{ f.label(for_=field_id) }}
     {# maxlength is a usability hint only. The identical bound is enforced by
        the WTForms validator, the ORM column and a Postgres CHECK, all reading
        the same constant from validation.py. #}
     {{ f(
+         id=field_id,
          class="input" ~ (" input-error" if f.errors else ""),
          autofocus=autofocus,
          placeholder=placeholder,
@@ -106,6 +112,7 @@
          what a file actually is by reading its magic bytes, so renaming a
          script to .jpg gets it no further than the picker (T-12). #}
       <input class="input" type="file" name="file" multiple
+             aria-label="Choose photos or documents to upload"
              accept="image/jpeg,image/png,image/webp,application/pdf,text/plain,.md">
       <p class="field-hint">
         JPEG, PNG, WebP, PDF, text or Markdown. Up to {{ upload_max_mb }} MB each.
