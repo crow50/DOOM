@@ -93,9 +93,6 @@
 
 <section class="panel panel-danger">
   <h2>Delete</h2>
-  <form method="post" action="{{ url_for('items.delete', item_id=item.id) }}">
-    {{ confirm_form.hidden_tag() }}
-    <button class="button button-danger" type="submit">Delete {{ item.display_name }}</button>
-  </form>
+  <a class="button button-danger" href="{{ url_for('items.delete', item_id=item.id) }}">Delete {{ item.display_name }}…</a>
 </section>
 {% endblock %}

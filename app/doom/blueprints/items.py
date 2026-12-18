@@ -626,11 +626,29 @@ def check_in(item_id: str, checkout_id: str):
     return redirect(url_for("items.detail", item_id=item.id))
 
 
-@bp.route("/<item_id>/delete", methods=["POST"])
+@bp.route("/<item_id>/delete", methods=["GET", "POST"])
 @login_required
 def delete(item_id: str):
     item = get_owned_or_404(Item, item_id)
     form = ConfirmForm()
+
+    if request.method == "GET":
+        # The confirmation step (#211). Reading it changes nothing.
+        files = db.session.scalar(
+            select(func.count()).select_from(Attachment).where(Attachment.item_id == item.id)
+        )
+        consequences = [f"{item.display_name} and its history are deleted."]
+        if files:
+            consequences.append(f"Its {files} photo(s) and document(s) are deleted with it.")
+        consequences.append("This cannot be undone.")
+        return render_template(
+            "confirm.html", form=form,
+            heading=f"Delete {item.display_name}?",
+            consequences=consequences,
+            action=url_for("items.delete", item_id=item.id),
+            confirm_label=f"Delete {item.display_name}",
+            cancel_url=url_for("items.detail", item_id=item.id),
+        )
 
     if not form.validate_on_submit():
         flash("That request could not be verified.", "error")

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ heading }} - DOOM{% endblock %}
+
+{% block content %}
+{# The second, deliberate step before something that cannot be undone (#211).
+   A page rather than a script dialog: the CSP allows no inline script, and
+   this has to work with JavaScript off. The page itself changes nothing; only
+   the POST below does, with its CSRF token (T-09). #}
+<section class="panel panel-narrow panel-danger">
+  <h1>{{ heading }}</h1>
+  <ul class="list">
+    {% for line in consequences %}<li>{{ line }}</li>{% endfor %}
+  </ul>
+  <form method="post" action="{{ action }}">
+    {{ form.hidden_tag() }}
+    <div class="actions">
+      <button class="button button-danger" type="submit">{{ confirm_label }}</button>
+      <a class="button button-quiet" href="{{ cancel_url }}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}
