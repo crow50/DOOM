@@ -462,7 +462,9 @@ class ShareTokenForm(FlaskForm):
             "spellcheck": "false",
         },
     )
-    submit = SubmitField("Open")
+    #: Not ``submit``: a control by that name shadows HTMLFormElement.submit(),
+    #: and share-unlock.js submits this form from script (#206).
+    open = SubmitField("Open")
 
 
 class TotpForm(FlaskForm):

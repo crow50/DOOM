@@ -63,3 +63,35 @@ def test_no_template_sets_an_inline_style():
         for match in INLINE_STYLE.finditer(source):
             bad.append(f"{path.relative_to(TEMPLATES)}:{_lineno(source, match.start())}")
     assert not bad, f"inline style attributes (blocked by the CSP): {bad}"
+
+
+#: ``form.submit()`` called on a form element.  A control named ``submit``
+#: inside the form replaces that method with the control, so the call throws
+#: and the page silently stops (#206).  The prototype's method cannot be
+#: shadowed, so scripts call ``HTMLFormElement.prototype.submit.call(form)``.
+SHADOWABLE_SUBMIT = re.compile(r"(?<!prototype)\.submit\(\s*\)")
+
+SCRIPTS = TEMPLATES.parent / "static" / "js"
+
+
+def test_no_script_calls_a_shadowable_form_submit():
+    scripts = sorted(SCRIPTS.rglob("*.js"))
+    assert scripts, "no scripts found; the guard would pass forever"
+    bad = []
+    for path in scripts:
+        source = path.read_text()
+        for match in SHADOWABLE_SUBMIT.finditer(source):
+            bad.append(f"{path.relative_to(SCRIPTS)}:{_lineno(source, match.start())}")
+    assert not bad, (
+        f"form.submit() can be shadowed by a control named 'submit': {bad}. "
+        "Use HTMLFormElement.prototype.submit.call(form)."
+    )
+
+
+def test_the_script_submitted_share_form_has_no_control_named_submit():
+    from doom.forms import ShareTokenForm
+
+    assert not hasattr(ShareTokenForm, "submit"), (
+        "share-unlock.js submits this form; a field named 'submit' shadows "
+        "the form's submit method in the browser (#206)"
+    )
