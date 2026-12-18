@@ -69,5 +69,8 @@
   if (status) {
     status.textContent = "Opening…";
   }
-  form.submit();
+  /* Not the form's own submit method: a control named "submit" shadows that
+   * method, and the page then stays on "Opening…" with a TypeError (#206).
+   * The prototype's method cannot be shadowed by a field name. */
+  HTMLFormElement.prototype.submit.call(form);
 })();
