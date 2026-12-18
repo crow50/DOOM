@@ -6,6 +6,7 @@ an application with it on, as test_asvs_l1_closure does for V3.5.1.
 
 from __future__ import annotations
 
+import os
 import re
 from urllib.parse import parse_qs, urlparse
 
@@ -17,7 +18,8 @@ from doom.config import TestConfig
 from doom.extensions import db
 from doom.models import Location
 
-ORIGIN = "https://test.invalid"
+# "Ours" is whatever PUBLIC_BASE_URL says: it differs between a local run and CI.
+ORIGIN = os.environ["PUBLIC_BASE_URL"].rstrip("/")
 TOKEN = re.compile(r'name="csrf_token" type="hidden" value="([^"]+)"|value="([^"]+)" name="csrf_token"')
 
 
