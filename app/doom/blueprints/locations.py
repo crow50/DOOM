@@ -173,6 +173,12 @@ def create():
     form = LocationForm()
     form.parent_id.choices = _parent_choices()
 
+    # "Add sublocation" on a location page passes that location (#213). Only
+    # the caller's own locations are among the choices, so an id they do not
+    # own matches nothing and the field stays at the top level.
+    if request.method == "GET" and request.args.get("parent"):
+        form.parent_id.data = request.args.get("parent")
+
     if form.validate_on_submit():
         parent = None
         if form.parent_id.data:

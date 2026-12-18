@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import uuid
 
 from flask import (
     Blueprint, abort, current_app, flash, jsonify, redirect, render_template,
@@ -48,7 +49,9 @@ ITEMS_LIST_LIMIT = 200
 QUICK_CAPTURE_MAX_FILES = 5
 
 
-def _location_choices(include_unassigned: bool = True) -> list[tuple[str, str]]:
+def _location_choices(
+    include_unassigned: bool = True, exclude: uuid.UUID | None = None,
+) -> list[tuple]:
     """Every location this user owns, labelled with its path.
 
     Previously this filtered on a hardcoded set of "item-bearing" kinds, which
@@ -62,7 +65,7 @@ def _location_choices(include_unassigned: bool = True) -> list[tuple[str, str]]:
     a public one.
     """
     tree = LocationTree.load(current_user.id)
-    rows = tree.ordered()
+    rows = [r for r in tree.ordered() if r.id != exclude]
 
     def option(r):
         return (
@@ -83,14 +86,15 @@ def _location_choices(include_unassigned: bool = True) -> list[tuple[str, str]]:
         for location_id in movements.recent_destinations(
             current_user.id, v.RECENT_LOCATION_COUNT
         )
-        if tree.get(location_id) is not None
+        if tree.get(location_id) is not None and location_id != exclude
     ]
 
     if recent:
         choices.extend(option(r) for r in recent)
         # A disabled separator, so the repeat below is obviously a full list
-        # rather than duplicates.
-        choices.append(("", "- all locations -"))
+        # rather than duplicates. Disabled for real: as a plain option its
+        # empty value meant "unassigned", so choosing it unfiled the item (#210).
+        choices.append(("", "- all locations -", {"disabled": True}))
 
     choices.extend(option(r) for r in rows)
     return choices
@@ -170,8 +174,12 @@ def detail(item_id: str):
         .order_by(Attachment.created_at)
     ).scalars().all()
 
+    # Without the item's own location: Move preselects the first choice, and
+    # that was often where the item already was (#210).
     move_form = MoveItemForm()
-    move_form.location_id.choices = _location_choices(include_unassigned=False)
+    move_form.location_id.choices = _location_choices(
+        include_unassigned=False, exclude=item.location_id
+    )
 
     return render_template(
         "items/detail.html",
