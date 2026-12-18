@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from conftest import login
+from markupsafe import escape
 from doom.extensions import db
 from doom.models import Item, Location
 
@@ -46,6 +47,8 @@ class TestDeleteLocation:
         _inside(alice_bin)
         login(client, "alice")
         html = client.get(f"/locations/{alice_bin.id}/delete").get_data(as_text=True)
+        assert f"Delete {escape(alice_bin.name)}?" in html
+        assert f">Delete {escape(alice_bin.name)}</button>" in html
         assert "The 1 location(s) inside it are deleted too." in html
         assert "The 1 item(s) stored there are kept" in html
         assert db.session.get(Location, alice_bin.id) is not None
@@ -65,6 +68,8 @@ class TestRotateLink:
         login(client, "alice")
         before = alice_bin.share_token
         html = client.get(f"/labels/location/{alice_bin.id}/rotate").get_data(as_text=True)
+        assert f"Issue a new link for {escape(alice_bin.name)}?" in html
+        assert ">Issue a new link</button>" in html
         assert "Every label already printed or NFC tag already written" in html
         db.session.refresh(alice_bin)
         assert alice_bin.share_token == before

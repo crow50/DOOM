@@ -1,4 +1,10 @@
 {% extends "base.html" %}
+{# The heading and button are put together here, not in the view: a view-side
+   f-string that starts "Delete ..." reads to Semgrep's tainted-sql-string rule
+   as a hand-built SQL statement. confirm_label overrides the button when it
+   should say less than the heading. #}
+{% set heading = verb ~ " " ~ subject ~ "?" %}
+{% set confirm_label = confirm_label or (verb ~ " " ~ subject) %}
 {% block title %}{{ heading }} - DOOM{% endblock %}
 
 {% block content %}

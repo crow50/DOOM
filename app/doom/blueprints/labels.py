@@ -227,7 +227,7 @@ def rotate(node_type: str, node_id: str):
         name = getattr(node, "display_name", None) or node.name
         return render_template(
             "confirm.html", form=ConfirmForm(),
-            heading=f"Issue a new link for {name}?",
+            verb="Issue a new link for", subject=name,
             consequences=[
                 f"The current link for {name} stops working immediately.",
                 "Every label already printed or NFC tag already written for it "

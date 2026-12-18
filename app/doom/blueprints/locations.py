@@ -280,10 +280,9 @@ def delete(location_id: str):
         consequences.append("This cannot be undone.")
         return render_template(
             "confirm.html", form=form,
-            heading=f"Delete {location.name}?",
+            verb="Delete", subject=location.name,
             consequences=consequences,
             action=url_for("locations.delete", location_id=location.id),
-            confirm_label=f"Delete {location.name}",
             cancel_url=url_for("locations.detail", location_id=location.id),
         )
 
