@@ -63,3 +63,20 @@ def test_no_template_sets_an_inline_style():
         for match in INLINE_STYLE.finditer(source):
             bad.append(f"{path.relative_to(TEMPLATES)}:{_lineno(source, match.start())}")
     assert not bad, f"inline style attributes (blocked by the CSP): {bad}"
+
+
+STYLESHEET = TEMPLATES.parent / "static" / "css" / "doom.css"
+
+
+def test_links_without_a_class_have_a_theme_colour():
+    """Otherwise they fall back to the browser's blue, 1.6:1 on the dark theme (#208).
+    Contrast itself needs a browser to measure; that is #217."""
+    css = STYLESHEET.read_text()
+    assert re.search(r":where\(a\)[^{]*\{[^}]*color:\s*var\(--accent\)", css)
+    assert re.search(r":where\(a:visited\)", css)
+
+
+def test_buttons_in_the_nav_keep_their_dark_text():
+    """``.nav a`` outranks ``.button`` and turned + Capture's label grey on orange (#207)."""
+    css = STYLESHEET.read_text()
+    assert re.search(r"\.nav a\.button[^{]*\{[^}]*color:\s*#1a1109", css)

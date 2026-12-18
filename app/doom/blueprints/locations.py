@@ -261,12 +261,36 @@ def edit(location_id: str):
     return render_template("locations/form.html", form=form, location=location)
 
 
-@bp.route("/<location_id>/delete", methods=["POST"])
+@bp.route("/<location_id>/delete", methods=["GET", "POST"])
 @login_required
 def delete(location_id: str):
-    """POST with a CSRF token - never a GET link (T-09)."""
+    """GET shows what will be lost; only the POST, with its CSRF token, deletes (T-09)."""
     location = get_owned_or_404(Location, location_id)
     form = ConfirmForm()
+
+    if request.method == "GET":
+        # The confirmation step (#211). Reading it changes nothing.
+        tree = LocationTree.load(current_user.id)
+        subtree = tree.descendants(location.id)
+        inside = len(subtree) - 1
+        items = db.session.scalar(
+            select(func.count()).select_from(Item).where(Item.location_id.in_(subtree))
+        )
+        consequences = [f"{tree.path_label(location.id)} is deleted."]
+        if inside:
+            consequences.append(f"The {inside} location(s) inside it are deleted too.")
+        if items:
+            consequences.append(
+                f"The {items} item(s) stored there are kept, but no longer have a location."
+            )
+        consequences.append("This cannot be undone.")
+        return render_template(
+            "confirm.html", form=form,
+            verb="Delete", subject=location.name,
+            consequences=consequences,
+            action=url_for("locations.delete", location_id=location.id),
+            cancel_url=url_for("locations.detail", location_id=location.id),
+        )
 
     if not form.validate_on_submit():
         flash("That request could not be verified.", "error")

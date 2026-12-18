@@ -8,6 +8,7 @@
 <section class="panel">
   <form class="search" method="get" action="{{ url_for('search.index') }}">
     <input class="input" type="search" name="q" value="{{ term }}"
+           aria-label="Search everything"
            placeholder="Anything — a name, a note, an address, a barcode"
            maxlength="{{ search_max }}" autofocus>
     <button class="button button-small" type="submit">Search</button>
@@ -31,7 +32,7 @@
       <ul class="list">
         {% for loc in locations %}
           <li>
-            <a href="{{ url_for('locations.detail', location_id=loc.id) }}">{{ loc.name }}</a>
+            <a href="{{ url_for('locations.detail', location_id=loc.id) }}">{{ location_path(loc.id) or loc.name }}</a>
             {{ kind_badge(loc.kind) }}
             {% if loc.address %}<span class="muted small">{{ loc.address }}</span>{% endif %}
           </li>
@@ -54,7 +55,7 @@
             <a href="{{ url_for('items.detail', item_id=item.id) }}">{{ item.display_name }}</a>
             <span class="muted small">x{{ item.quantity }}</span>
             {% if item.location %}
-              <span class="muted small">in {{ item.location.name }}</span>
+              <span class="muted small">in {{ location_path(item.location_id) or item.location.name }}</span>
             {% else %}
               <span class="badge badge-unfiled">unfiled</span>
             {% endif %}
