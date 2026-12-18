@@ -11,3 +11,26 @@ Default five-label vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, 
 ### Domain docs
 
 Single-context: one `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Provenance
+
+DOOM's provenance standard is **W3C PROV-DM**. Use its vocabulary (entity, activity, agent, `used`, `wasGeneratedBy`, `wasAssociatedWith`, `wasDerivedFrom`, `wasAttributedTo`) wherever you describe or record who did what to what, including internal tracking such as handoffs, PR descriptions and issue notes. For your own work: the session is an activity, commits and files are entities, you are a software agent acting on behalf of the human.
+
+- **Use the `prov` library** ([trungdong/prov](https://github.com/trungdong/prov), MIT, no required dependencies; extras only for RDF/XML/dot). Never hand-write PROV-N, PROV-JSON or PROV-O serialisers or a graph model. It is deliberately not in `app/requirements.in` yet: add it in the first PR that actually builds PROV output, so CI checks it on the image's Python (3.15) there. Compile the lockfile from the repo root exactly as CI does.
+- **The ledgers stay the source of truth.** PROV is a projection built from them (`prov.model.ProvDocument` from rows), not a new table or a second write path. Item place and count changes go through `app/doom/movements.py` only (D-45); `audit_log` is append-only and never `UPDATE`d or `DELETE`d (T-45).
+- **Metrics come later, from the PROV document**, so keep identifiers stable: one `doom:` namespace, ids are the row UUIDs, the movement or audit kind goes in `prov:type`. No IPs, share tokens or PINs in attributes.
+- **A new audit action needs two things:** an entry in `app/doom/audit_labels.py` (a test enforces it) and a line here if it changes the mapping.
+
+### Where DOOM already tracks history, and the PROV mapping
+
+| DOOM record | PROV | Notes |
+|---|---|---|
+| `Item`, `Location`, `Attachment` | **Entity** | A move or count change is a new state of the Item, linked `wasDerivedFrom` the old one. |
+| `movements` row (`kind`: captured, created, filed, moved, unfiled, returned, adjusted, corrected) | **Activity** (instant: start = end = `created_at`) | `used` the Item and `from_location`; generated the new state at `to_location`; `delta_qty` and `reason` are attributes. |
+| `checkouts` row | **Activity** (interval: `checked_out_at` to `returned_at`) | Open row means the activity has not ended. `holder_name` is a free-text agent, usually not a DOOM user. |
+| `audit_log` row (`item_updated`, `upload_stored`, `share_updated`, `link_added`, ...) | **Activity** | The edits trail. Rows already covered by a movement or checkout (`item_moved`, `item_created`, ...) are skipped, as `timeline.py` does. |
+| Scans: `share_viewed` (label scan), `barcode_lookup`, `nfc_tag_registered` / `nfc_tag_reassigned` | **Activity** | A label scan has no actor: record no agent rather than inventing one. `barcode_lookup` also involves the lookup provider as a software agent. A bare NFC read is not recorded. |
+| `User` via `movements.actor_id`, `checkouts.actor_id`, `audit_log.actor_user_id` + `actor_username` | **Agent** (person) | `wasAssociatedWith` the activity. Audit rows keep the username with no foreign key, so the agent survives account deletion. |
+| `app/doom/timeline.py` | n/a | Already merges the three ledgers into one per-object history; build PROV there rather than beside it. |
+
+Known gaps: an edit (`item_updated`) records that it happened but not the before and after values, so edits give no revision chain yet. `audit_log.object_id` is a string, not a foreign key. Raise either as an issue before building on it.
