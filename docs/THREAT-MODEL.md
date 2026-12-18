@@ -116,7 +116,7 @@ Each threat carries the control that answers it. `T-##` identifiers are cited by
 
 | ID | Threat | Control |
 |---|---|---|
-| T-08 | SQL injection | ORM with bound parameters throughout; the one raw query uses `text()` with bind params. **Second layer:** the DML-only role means even a successful injection cannot `DROP` or escalate |
+| T-08 | SQL injection | ORM with bound parameters throughout; LIKE wildcards in a search term are escaped by SQLAlchemy (`icontains(..., autoescape=True)`), and no `text()` is built from user input. **Second layer:** the DML-only role means even a successful injection cannot `DROP` or escalate |
 | T-09 | Cross-site request forgery | `CSRFProtect` globally; `SameSite=Lax`; no state change on a GET |
 | T-10 | Mass assignment of `owner_id` / `visibility` / `share_token` | Objects built field-by-field from validated forms; never `**request.form` |
 | T-11 | Path traversal via filename | Stored names are generated UUIDs. No user string reaches a path - **prevented by construction, not by filtering** |
