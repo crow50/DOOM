@@ -207,3 +207,53 @@ class TestSearchScoping:
 
     def test_requires_authentication(self, client):
         assert client.get("/search?q=anything").status_code == 302
+
+
+class TestMultiFileRequestLimit:
+    """Capture takes several photos, so its request limit covers several (#209)."""
+
+    def test_upload_routes_allow_every_file_at_its_limit(self, app):
+        assert v.UPLOAD_REQUEST_MAX_BYTES > v.UPLOAD_MAX_BYTES * v.UPLOAD_REQUEST_MAX_FILES
+        for path in ("/items/quick", "/files/upload/item/00000000-0000-0000-0000-000000000000"):
+            with app.test_request_context(path, method="POST"):
+                from flask import request
+                assert request.max_content_length == v.UPLOAD_REQUEST_MAX_BYTES, path
+
+    def test_every_other_route_keeps_the_one_file_limit(self, app):
+        with app.test_request_context("/items/new", method="POST"):
+            from flask import request
+            assert request.max_content_length == v.UPLOAD_MAX_BYTES
+
+    def test_several_photos_over_one_file_limit_are_all_saved(self, client, alice):
+        """Five ~2 MB photos used to be refused with a 413 and lose the capture."""
+        login(client, "alice")
+        photos = [_noise_jpeg(seed) for seed in range(v.UPLOAD_REQUEST_MAX_FILES)]
+        assert sum(len(p) for p in photos) > v.UPLOAD_MAX_BYTES
+        response = client.post("/items/quick", data={
+            "name": "Box of cables",
+            "file": [(io.BytesIO(p), f"photo{i}.jpg") for i, p in enumerate(photos)],
+        }, content_type="multipart/form-data")
+
+        assert response.status_code == 302
+        item = db.session.query(Item).filter_by(owner_id=alice.id).one()
+        photos_saved = db.session.query(Attachment).filter_by(item_id=item.id).count()
+        assert photos_saved == v.UPLOAD_REQUEST_MAX_FILES
+
+    def test_over_the_request_limit_is_refused(self, client, alice):
+        login(client, "alice")
+        too_much = b"\0" * (v.UPLOAD_REQUEST_MAX_BYTES + 1)
+        response = client.post("/items/quick", data={
+            "file": (io.BytesIO(too_much), "big.jpg"),
+        }, content_type="multipart/form-data")
+        assert response.status_code == 413
+
+
+def _noise_jpeg(seed: int) -> bytes:
+    """A photo-sized JPEG: random noise barely compresses, so about 2 MB."""
+    import random
+
+    rng = random.Random(seed)
+    image = Image.frombytes("RGB", (1600, 1200), rng.randbytes(1600 * 1200 * 3))
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG", quality=95)
+    return buffer.getvalue()

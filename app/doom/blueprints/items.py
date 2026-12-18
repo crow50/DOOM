@@ -46,7 +46,7 @@ bp = Blueprint("items", __name__, url_prefix="/items")
 
 # Caps for this view (D-01). The page says when either one cuts something off.
 ITEMS_LIST_LIMIT = 200
-QUICK_CAPTURE_MAX_FILES = 5
+QUICK_CAPTURE_MAX_FILES = v.UPLOAD_REQUEST_MAX_FILES
 
 
 def _location_choices(

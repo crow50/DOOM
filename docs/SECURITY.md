@@ -152,7 +152,7 @@ too often. Hence: private by default, no upward links, nothing to enumerate.
 | T-22 GPS in photos | EXIF destroyed by re-encoding | `security/uploads.py` |
 | T-29 Decompression bomb | `Image.MAX_IMAGE_PIXELS` bounded | `security/uploads.py` |
 | T-11 Path traversal | Stored names are generated UUIDs; no user string reaches a path | `security/uploads.py` |
-| T-28 Oversized upload | Caddy 12 MB → Flask 10 MB → per-file check | `Caddyfile`, `config.py` |
+| T-28 Oversized upload | Caddy 12 MB → Flask 10 MB → per-file check; the two upload routes Caddy 53 MB → Flask 51 MB (5 files) → 10 MB per file | `Caddyfile`, `config.py`, `wrappers.py` |
 | T-24 Direct file access | Caddy serves **no** route for the uploads volume | `Caddyfile` |
 | Inline document execution | PDFs always `Content-Disposition: attachment` + sandbox CSP | `blueprints/files.py` |
 

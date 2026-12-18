@@ -210,7 +210,8 @@ class Config:
 
     # --- uploads ------------------------------------------------------------
     # Werkzeug refuses a larger body before buffering it, so an oversized
-    # upload costs almost nothing to reject (T-28).
+    # upload costs almost nothing to reject (T-28). The upload routes get
+    # UPLOAD_REQUEST_MAX_BYTES instead, through doom.wrappers.DoomRequest.
     MAX_CONTENT_LENGTH = v.UPLOAD_MAX_BYTES
     UPLOAD_DIR = os.environ.get("UPLOAD_DIR", "/var/lib/doom/uploads")
 

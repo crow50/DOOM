@@ -67,12 +67,22 @@ http://{$DOOM_DOMAIN:localhost} {
 	encode gzip
 
 	# Second of two body-size gates (T-28), not the first: Werkzeug rejects an
-	# oversized Content-Length before reading the body, so a 13 MB upload gets
-	# Flask's styled 413 without this ever firing.  Set slightly above the
-	# app's 10 MB limit so that stays true, and so the one case this does
-	# catch - a chunked body with no declared length - is stopped here before
-	# it reaches Python.
-	request_body {
+	# oversized Content-Length before reading the body, so an oversized upload
+	# gets Flask's styled 413 without this ever firing.  Each limit is set
+	# slightly above the app's, so that stays true, and so the one case this
+	# does catch - a chunked body with no declared length - is stopped here
+	# before it reaches Python.
+	#
+	# The two multi-file upload routes take up to five 10 MB files, so the app
+	# allows them 51 MB (UPLOAD_REQUEST_MAX_BYTES, #209); every other route
+	# keeps the one-file 10 MB limit.  Keep these paths in step with
+	# validation.UPLOAD_ENDPOINTS.
+	@multi_file_upload path /items/quick /files/upload/*
+	request_body @multi_file_upload {
+		max_size 53MB
+	}
+	@not_multi_file_upload not path /items/quick /files/upload/*
+	request_body @not_multi_file_upload {
 		max_size 12MB
 	}
 
