@@ -23,6 +23,7 @@ from .. import searchindex as si
 from .. import validation as v
 from ..capped import fetch_capped
 from ..extensions import db, limiter
+from ..location_tree import LocationTree
 from ..models import Attachment, DocLink, Item, Location
 from ..security.authz import owned_query
 
@@ -162,8 +163,13 @@ def index():
     items, item_total = search_items(term)
     locations, location_total = search_locations(term)
 
+    # Whole paths, so same-named locations can be told apart (#215). One
+    # query for the owner's tree, whatever the number of results.
+    tree = LocationTree.load(current_user.id) if items or locations else None
+
     return render_template(
         "search.html", term=term,
         items=items, item_total=item_total,
         locations=locations, location_total=location_total,
+        location_path=tree.path_label if tree else (lambda location_id: ""),
     )

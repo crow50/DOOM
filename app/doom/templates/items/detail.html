@@ -23,8 +23,14 @@
   {% endif %}
   {% if item.description %}<p class="notes">{{ item.description }}</p>{% endif %}
   {% if item.location %}
-    <p class="muted small">
-      Stored in <a href="{{ url_for('locations.detail', location_id=item.location.id) }}">{{ item.location.name }}</a>
+    {# The whole path, each part linked, so two bins with the same name in
+       different places can be told apart (#215). Owner view only (T-20). #}
+    <p class="muted small location-trail">
+      Stored in
+      {% for node in location_trail or [item.location] %}
+        {% if not loop.first %}<span class="crumb-sep">/</span>{% endif %}
+        <a href="{{ url_for('locations.detail', location_id=node.id) }}">{{ node.name }}</a>
+      {% endfor %}
     </p>
   {% else %}
     <p class="muted small">Not assigned to a location.</p>

@@ -32,7 +32,8 @@
     <h2>Inside</h2>
     <div class="actions">
       <a class="button button-small" href="{{ url_for('locations.create') }}">Add sublocation</a>
-      <a class="button button-small" href="{{ url_for('items.create', location=location.id) }}">Add item</a>
+      <a class="button button-small" href="{{ url_for('items.quick', into=location.id) }}">Capture here</a>
+      <a class="button button-small button-quiet" href="{{ url_for('items.create', location=location.id) }}">Add item</a>
     </div>
   </div>
 
