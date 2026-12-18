@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 
 from flask import (
     Blueprint,
@@ -96,8 +97,20 @@ def load_user(user_id: str):
             )
             return None
 
-        # Inactivity timeout (ASVS 5.0.0-7.3.1). The absolute lifetime on the
-        # cookie caps how long a session can live; this caps how long an
+        # Absolute lifetime (ASVS 5.0.0-7.3.2), measured from sign-in. The
+        # cookie's signed timestamp cannot do this alone: any request that
+        # changes the session, a flash message included, signs a fresh one, so
+        # a session in use would never end.
+        if _outlived(record):
+            _revoke(record, "absolute lifetime")
+            logger.info(
+                "session_lifetime_reached",
+                extra={"extra_fields": {"user_id": str(user.id)}},
+            )
+            return None
+
+        # Inactivity timeout (ASVS 5.0.0-7.3.1). The absolute lifetime above
+        # caps how long a session can live; this caps how long an
         # abandoned one stays usable, which is the case that actually happens -
         # a phone left on a bench, a browser left open on a shared terminal.
         #
@@ -114,6 +127,11 @@ def load_user(user_id: str):
         _touch(record)
 
     return user
+
+
+def _outlived(record) -> bool:
+    """True when the sign-in behind this session is older than it may get."""
+    return utcnow() - record.created_at > timedelta(hours=v.SESSION_LIFETIME_HOURS)
 
 
 def _expired(record) -> bool:

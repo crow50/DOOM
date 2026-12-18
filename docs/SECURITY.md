@@ -48,7 +48,7 @@ validation.py   ITEM_NAME_MAX = 120
 | T-01 | Per-IP limit (10 / 15 min) + per-account lockout (5 failures) | `blueprints/auth.py` |
 | T-02 Username enumeration | Identical error text; dummy Argon2 verify when the user does not exist | `security/passwords.py` |
 | T-02 | Login form deliberately skips shape validation so all attempts take one path | `forms.py` |
-| T-03 Cookie theft | `HttpOnly`, `Secure`, `SameSite=Lax`, 12-hour lifetime | `config.py` |
+| T-03 Cookie theft | `HttpOnly`, `Secure`, `SameSite=Lax`, 12-hour lifetime counted from sign-in | `config.py`, `blueprints/auth.py` |
 | T-04 Session fixation | `session.clear()` then re-issue on login | `blueprints/auth.py` |
 | T-05 Forged cookie | Startup **fails closed** if `SECRET_KEY` is missing or a placeholder | `config.py` |
 | T-06 Stale session after password change | `session_version` compared in the user loader | `blueprints/auth.py` |

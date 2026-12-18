@@ -279,16 +279,21 @@ that the two do not update the same file twice, which means a skipped lockfile
 gets no Python updates at all. Regenerate a lockfile with exactly the command its
 header shows.
 
-**Base images: two are digest-pinned, three are not.** The app image
-(`python:3.15.2-alpine3.23@sha256:...`) and the clamav image
-(`alpine:3.24@sha256:...`) are pinned to a digest, so a re-pushed tag cannot change
-them unnoticed, and Renovate bumps the digest in its own pull request.
-`postgres:18.7-alpine`, `redis:8.12.0-alpine` and `caddy:2.11.9-alpine` are
-version-pinned only: reproducible to a tag, not to a digest. That is the same
-hole the action pins above closed, still open for those three; Renovate keeps
-their versions current. `curlimages/curl`, which `make verify-internal-tls` runs
-to probe caddy -> web, is a fourth and is not pinned at all, neither to a version
-nor a digest; CI pre-pulls it with the same retry as the others.
+**Every image pulled from a registry is pinned by digest.** Each `FROM` in the
+app, clamav and db Dockerfiles, the `caddy` and `redis` `image:` lines in
+`docker-compose.yml`, and the Semgrep job container name a tag *and* the digest of
+its multi-arch index (the Pi is arm64), so a re-pushed tag changes nothing
+unnoticed. That is the same hole the action pins above close.
+`tools/tests/test_image_pins.py` fails the `lint-and-compile` job on an unpinned one, and
+Renovate's `docker:pinDigests` preset moves each digest with its tag, in the weekly
+train or, for a major, the majors pull request. The trade: a rebuild published under the same tag, a security fix
+included, now arrives as a Renovate pull request rather than on the next pull.
+`tools/test_backup_restore.sh` reads its Postgres image from `db/Dockerfile`, so it
+runs the same pinned one.
+`curlimages/curl`, which `make verify-internal-tls` runs to probe caddy -> web, is
+named on a `docker run` line rather than a `FROM` or `image:` one and is still
+not pinned at all, neither to a version nor a digest; CI pre-pulls it with the
+same retry as the others.
 
 **The weekly scans exist because the repository is not the only thing that
 changes.** Trivy and the SBOM scan run on a cron as well as on push and pull
