@@ -12,7 +12,8 @@
     "managerFilePatterns": [
       "/^app/requirements\\.txt$/",
       "/^app/requirements-dev\\.txt$/",
-      "/^\\.github/requirements/[^/]+\\.txt$/"
+      "/^\\.github/requirements/[^/]+\\.txt$/",
+      "/^smoke/requirements\\.txt$/"
     ]
   },
   "pip_requirements": {

@@ -59,6 +59,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       images: ${{ steps.diff.outputs.images }}
+      smoke: ${{ steps.diff.outputs.smoke }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -73,19 +74,28 @@ jobs:
         run: |
           if [ "$EVENT" = "schedule" ] || [ "$EVENT" = "workflow_dispatch" ]; then
             echo "images=true" >> "$GITHUB_OUTPUT"
+            echo "smoke=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$EVENT" = "pull_request" ]; then base="$PR_BASE"; else base="$PUSH_BEFORE"; fi
           if [ -z "$base" ] || ! git cat-file -e "$base" 2>/dev/null; then
             echo "images=true" >> "$GITHUB_OUTPUT"
+            echo "smoke=true" >> "$GITHUB_OUTPUT"
             echo "base commit unavailable to diff against; treating as relevant"
             exit 0
           fi
-          if git diff --name-only "$base" "$HEAD_SHA" \
-              | grep -qE '^(app/|caddy/|clamav/|db/|\.github/workflows/ci\.yml)'; then
+          changed=$(git diff --name-only "$base" "$HEAD_SHA")
+          if echo "$changed" | grep -qE '^(app/|caddy/|clamav/|db/|\.github/workflows/ci\.yml)'; then
             echo "images=true" >> "$GITHUB_OUTPUT"
           else
             echo "images=false" >> "$GITHUB_OUTPUT"
+          fi
+          # The browser smoke test drives the app through make preview, so it
+          # runs when the app, the preview or the test itself changes.
+          if echo "$changed" | grep -qE '^(app/|preview/|smoke/|Makefile$|\.github/workflows/ci\.yml)'; then
+            echo "smoke=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "smoke=false" >> "$GITHUB_OUTPUT"
           fi
 
   lint-and-compile:
@@ -217,6 +227,36 @@ jobs:
       - name: Show container state and logs on failure (final)
         if: failure()
         run: make logs-dump
+
+  # A real browser through the path every owner takes (#217): register, sign
+  # in, file a location, capture a photo into it, share the item and open the
+  # link signed out, with and without a PIN, at phone and desktop size. The
+  # Flask test client runs no JavaScript and applies no CSP, so it passed while
+  # every scanned label was stuck on "Opening" (#206), and it cannot see colour
+  # or layout (#207, #208). This runs against make preview, the same throwaway
+  # stack an operator uses to try a branch, so the preview is exercised too.
+  smoke:
+    needs: changes
+    if: needs.changes.outputs.smoke == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ./.github/actions/docker-hub-mirror
+      # Not .python-version: the test runs on the host, and Playwright's
+      # dependencies (greenlet) ship wheels for released Pythons first.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with: { python-version: "3.13" }
+      - run: pip install --require-hashes -r smoke/requirements.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: make preview
+      - run: python -m pytest -v -p no:cacheprovider smoke
+      - name: Preview logs on failure
+        if: failure()
+        run: make preview-logs
+      - name: Remove the preview
+        if: always()
+        run: make preview-down
 
   # A backup nobody has restored is a hope (#83). This builds a stack, records
   # the audit chain's head hash and the checksum of an uploaded file, backs both
