@@ -258,9 +258,24 @@ VISIBILITY_LEVELS = ("private", "shared")
 # Uploads
 # ---------------------------------------------------------------------------
 
-#: Enforced by Flask's MAX_CONTENT_LENGTH before the body is buffered, and
-#: again by Caddy at 12 MB so absurd bodies never reach Python at all (T-28).
+#: The limit on one file.  Checked per file by ``read_capped`` and stored as a
+#: CHECK on ``attachments.byte_size``.
 UPLOAD_MAX_BYTES = 10 * 1024 * 1024
+
+#: The limit on one upload request, which may carry several files: five at the
+#: per-file limit, plus room for the form.  It used to be UPLOAD_MAX_BYTES
+#: itself, so capture offered five photos and refused three ordinary phone
+#: photos with a 413, losing the whole capture (#209).  Capture takes at most
+#: UPLOAD_REQUEST_MAX_FILES files; an item or location page takes more
+#: (files.UPLOAD_MAX_FILES), but only as many as fit in this.
+#: Applied only to the upload routes (``doom.wrappers.DoomRequest``); every
+#: other request keeps UPLOAD_MAX_BYTES as its body limit.  Caddy caps the
+#: same routes slightly above this, and the rest at 12 MB (T-28).
+UPLOAD_REQUEST_MAX_FILES = 5
+UPLOAD_REQUEST_MAX_BYTES = UPLOAD_MAX_BYTES * UPLOAD_REQUEST_MAX_FILES + 1024 * 1024
+
+#: Endpoints that take a multi-file upload and so get UPLOAD_REQUEST_MAX_BYTES.
+UPLOAD_ENDPOINTS = frozenset({"items.quick", "files.upload"})
 
 #: Content types are decided by inspecting magic bytes, never by trusting the
 #: filename or the browser's Content-Type header (T-12).

@@ -108,7 +108,7 @@
       <input class="input" type="file" name="file" multiple
              accept="image/jpeg,image/png,image/webp,application/pdf,text/plain,.md">
       <p class="field-hint">
-        JPEG, PNG, WebP, PDF, text or Markdown. Up to {{ upload_max_mb }} MB each.
+        JPEG, PNG, WebP, PDF, text or Markdown. Up to {{ upload_max_mb }} MB each, {{ upload_request_max_mb }} MB in one upload.
         Photos are re-encoded on upload, which strips EXIF - including GPS
         coordinates that would otherwise reveal where the picture was taken.
       </p>

@@ -14,6 +14,7 @@ from .localtime import current_zone_name, local_time
 from .security import headers as security_headers
 from .security import logging as structured_logging
 from .security import sessions as secure_sessions
+from .wrappers import DoomRequest
 
 __version__ = "0.2.1"
 
@@ -30,6 +31,7 @@ def create_app(config_object: type[Config] = Config) -> Flask:
         raise ConfigError("DEBUG must remain off; refusing to start.")
 
     _apply_proxy_fix(app)
+    app.request_class = DoomRequest
 
     # Before the extensions: Flask-WTF reads the itsdangerous default when it
     # first builds a CSRF serializer, and the login manager reads the session
@@ -118,6 +120,10 @@ def _register_template_globals(app: Flask) -> None:
             "username_min": v.USERNAME_MIN,
             "username_max": v.USERNAME_MAX,
             "upload_max_mb": v.UPLOAD_MAX_BYTES // (1024 * 1024),
+            "upload_max_files": v.UPLOAD_REQUEST_MAX_FILES,
+            "upload_request_max_mb": (
+                v.UPLOAD_MAX_BYTES * v.UPLOAD_REQUEST_MAX_FILES // (1024 * 1024)
+            ),
             "quantity_max": v.QUANTITY_MAX,
             "search_max": v.SEARCH_QUERY_MAX,
             "lookup_enabled": bool(app.config.get("BARCODE_LOOKUP_PROVIDER")),

@@ -18,7 +18,7 @@
     <label class="capture-drop" for="capture-file">
       <span class="capture-icon" aria-hidden="true">📷</span>
       <span class="capture-label">Take a photo</span>
-      <span class="muted small">or choose a file</span>
+      <span class="muted small">or choose files, up to {{ upload_max_files }} at {{ upload_max_mb }} MB each</span>
       <input id="capture-file" class="capture-input" type="file" name="file"
              multiple accept="image/jpeg,image/png,image/webp"
              capture="environment">
