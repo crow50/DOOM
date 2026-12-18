@@ -11,7 +11,8 @@
   "pip-compile": {
     "managerFilePatterns": [
       "/^app/requirements\\.txt$/",
-      "/^app/requirements-dev\\.txt$/"
+      "/^app/requirements-dev\\.txt$/",
+      "/^\\.github/requirements/[^/]+\\.txt$/"
     ]
   },
   "pip_requirements": {
@@ -21,6 +22,15 @@
     "enabled": true
   },
   "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The Scorecard container behind 'make scorecard': a tag and its digest in a Makefile variable, which no built-in manager reads.",
+      "managerFilePatterns": ["/^Makefile$/"],
+      "matchStrings": [
+        "SCORECARD_IMAGE := (?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]+)"
+      ],
+      "datasourceTemplate": "docker"
+    },
     {
       "customType": "regex",
       "description": "Exact 'apk add' pins. Each pin is an ARG with a '# renovate:' comment above it; Alpine's index keeps only the current revision of a package, so a stale pin stops resolving and the build fails.",
@@ -48,6 +58,12 @@
       "description": "syft (sbom-action) writes the SBOM that grype (scan-action) reads; a newer syft can emit a CycloneDX version an older grype rejects, so they always move in one PR, majors included",
       "matchPackageNames": ["anchore/sbom-action", "anchore/scan-action"],
       "groupName": "anchore sbom + scan actions",
+      "separateMajorMinor": false
+    },
+    {
+      "description": "The workflow's scorecard-action bundles one Scorecard version and 'make scorecard' runs a container of another pin, so updates to either are proposed together",
+      "matchPackageNames": ["ossf/scorecard-action", "ghcr.io/ossf/scorecard"],
+      "groupName": "scorecard",
       "separateMajorMinor": false
     },
     {

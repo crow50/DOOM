@@ -177,6 +177,8 @@ make test           # the suite that pins every control claimed above
 make audit-verify   # walk the audit hash chain, print the head hash
 make lint           # autoescape bypasses, and the docs against the ledger
 make db-shell-app   # connect as the app's restricted role and try DROP TABLE
+make scorecard      # OpenSSF Scorecard of the repository on GitHub
+make scorecard-local  # its offline-capable checks on your last commit
 ```
 
 Run `make test` for the count; it is deliberately not written down anywhere,

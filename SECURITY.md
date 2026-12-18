@@ -3,9 +3,13 @@
 This is a self-hosted personal project, not a service with users to protect,
 but reports are welcome and will be taken seriously.
 
-**Please do not open a public issue for a security problem.** Open a GitHub
-security advisory on the repository instead, or contact the maintainer
-directly.
+**Please do not open a public issue for a security problem.** Report the
+vulnerability privately through a GitHub security advisory:
+
+<https://github.com/crow50/DOOM/security/advisories/new>
+
+Or contact the maintainer directly. You should get a first reply within 14
+days. There is one maintainer, so no date is promised for a fix.
 
 Useful things to include: what you did, what happened, what you expected, and
 which version or commit you were on. A proof of concept helps but is not

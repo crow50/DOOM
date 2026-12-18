@@ -1,0 +1,54 @@
+name: OpenSSF Scorecard
+
+# How the repository is RUN - token scopes, pinning, branch rules - which none
+# of the other scanners look at. Advisory: it is not a required check, and some
+# rows stay low on purpose (docs/DECISIONS.md D-49).
+#
+# publish_results sends the result to api.scorecard.dev, which the README badge
+# reads. That API accepts it only from a workflow of this shape: no top-level
+# env or defaults, no write scope at the top, and a job made only of the actions
+# it approves, with no `run:` step, container or job-level env. Adding a step
+# here can make publishing fail; tools/tests/test_workflows.py pins the shape.
+# https://github.com/ossf/scorecard-action#workflow-restrictions
+#
+# No pull_request trigger: the action supports the default branch only. To score
+# a change before it merges, run `make scorecard-local`.
+on:
+  # Fires for classic branch protection rules; a ruleset edit is picked up by
+  # the weekly run.
+  branch_protection_rule:
+  schedule:
+    - cron: '41 6 * * 1'  # Mondays 06:41 UTC
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: read-all
+
+jobs:
+  analysis:
+    name: Scorecard analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write  # upload the SARIF report to code scanning
+      id-token: write  # sign the result published to api.scorecard.dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5  # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
+        with:
+          sarif_file: results.sarif
+          category: scorecard
