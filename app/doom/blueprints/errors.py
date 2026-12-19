@@ -20,6 +20,7 @@ from flask_login import current_user
 from flask_wtf.csrf import CSRFError
 from werkzeug.exceptions import HTTPException
 
+from .. import telemetry
 from ..extensions import db
 from ..security.redirects import safe_referrer_path
 
@@ -185,6 +186,7 @@ def init_app(app: Flask) -> None:
                 extra={"extra_fields": {"status": status, "name": exc.name}},
                 exc_info=exc,
             )
+            telemetry.report_exception(exc)
             _rollback_session()
             return _render(status, correlation_id)
 
@@ -216,5 +218,6 @@ def init_app(app: Flask) -> None:
             "unhandled_exception",
             extra={"extra_fields": {"type": type(exc).__name__}},
         )
+        telemetry.report_exception(exc)
         _rollback_session()
         return _render(500, correlation_id)
