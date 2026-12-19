@@ -162,7 +162,7 @@ select(model).where(model.id == parsed, model.owner_id == current_user.id)
 
 Search for `' OR 1=1 --` → no results, no error.
 
-Show the one raw query in `blueprints/items.py`, then the second layer:
+Show the search in `blueprints/items.py` (ORM-built, term bound, wildcards escaped by SQLAlchemy), then the second layer:
 
 ```bash
 make db-shell-app     # connects as the RESTRICTED role the app uses

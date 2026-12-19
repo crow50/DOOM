@@ -921,7 +921,9 @@ database parses the user's search syntax itself, and there is one less place to
 get quoting wrong (CWE-89). Full-text search alone would return nothing for
 `dri`, because it matches whole lexemes, so a term also matches as a substring
 (`ILIKE`) of any searched field. The escaping of `%`, `_` and `\` for that
-`ILIKE` is still done by hand in `search.py`; #101 replaces it.
+`ILIKE` is SQLAlchemy's own (`icontains(..., autoescape=True)`, #101): the
+items list and the global search both use it, so there is no hand-written
+escaping left to get wrong.
 
 **Ownership scoping is the load-bearing part** (T-44). Locations carry site
 addresses (D-24) — the single most sensitive field in the schema — so a search

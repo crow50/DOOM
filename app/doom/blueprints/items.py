@@ -10,7 +10,7 @@ from flask import (
     request, url_for,
 )
 from flask_login import current_user, login_required
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select
 
 from .. import item_identity, movements, nodes, validation as v
 from ..capped import dropped_notice, fetch_capped
@@ -131,24 +131,16 @@ def index():
     query = owned_query(Item)
 
     if form.q.data:
-        # The one raw-SQL construct in the application, and the worked example
-        # for docs/SECURITY.md.
-        #
-        # The term is a BOUND PARAMETER (:term). SQLAlchemy sends the statement
-        # and the value separately, so the database never parses user input as
-        # SQL. Building this with an f-string is the whole of CWE-89:
-        #
-        #     text(f"... ILIKE '%{term}%'")   # <-- never
-        #
-        # Wildcards in the term are escaped so a search for "100%" is a
-        # literal search rather than a match-everything scan.
+        # The term goes to the database as a BOUND PARAMETER, never spliced
+        # into the SQL, so it is never parsed as SQL (CWE-89). SQLAlchemy also
+        # escapes ``%``, ``_`` and ``\`` (``autoescape=True``), so a search for
+        # "100%" is a literal search rather than a match-everything scan.
         term = form.q.data.strip()[: v.SEARCH_QUERY_MAX]
-        escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         query = query.where(
-            text(
-                "(items.name ILIKE :term ESCAPE '\\' "
-                "OR coalesce(items.description, '') ILIKE :term ESCAPE '\\')"
-            ).bindparams(term=f"%{escaped}%")
+            or_(
+                Item.name.icontains(term, autoescape=True),
+                func.coalesce(Item.description, "").icontains(term, autoescape=True),
+            )
         )
 
     # Unassigned items are surfaced here rather than on the locations tree,

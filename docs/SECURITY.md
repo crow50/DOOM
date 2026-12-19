@@ -59,7 +59,7 @@ validation.py   ITEM_NAME_MAX = 120
 | Threat | Control | Where |
 |---|---|---|
 | T-08 | SQLAlchemy ORM throughout; zero string interpolation into SQL | all blueprints |
-| T-08 | The one raw query uses `text()` with bound parameters | `blueprints/items.py` |
+| T-08 | Search and the items list are ORM-built; LIKE wildcards in the term are escaped by SQLAlchemy (`icontains(..., autoescape=True)`), not by hand. No `text()` is built from user input: the few that remain are fixed statements, a key bound as a parameter, operator commands, or index DDL | `blueprints/items.py`, `blueprints/search.py` |
 | T-35 Post-injection escalation | App connects as `doom_app`: DML only, not superuser, not owner | `db/init/01-roles.sh` |
 | T-35 | Migrations use a **separate** admin DSN the app never holds | `Makefile` |
 
@@ -67,18 +67,22 @@ validation.py   ITEM_NAME_MAX = 120
 
 ```python
 term = form.q.data.strip()[: v.SEARCH_QUERY_MAX]
-escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 query = query.where(
-    text("(items.name ILIKE :term ESCAPE '\\' "
-         "OR coalesce(items.description, '') ILIKE :term ESCAPE '\\')")
-    .bindparams(term=f"%{escaped}%")
+    or_(
+        Item.name.icontains(term, autoescape=True),
+        func.coalesce(Item.description, "").icontains(term, autoescape=True),
+    )
 )
 ```
 
-The statement and the value travel separately, so the database never parses
-user input as SQL. Writing `text(f"... ILIKE '%{term}%'")` instead is the
-entirety of CWE-89. Wildcards are escaped so searching `100%` is a literal
-search, not a match-everything scan.
+On PostgreSQL that is `items.name ILIKE '%' || %(param)s || '%' ESCAPE '/'`
+(and the same over `coalesce(items.description, '')`). The statement and the
+value travel separately, so the database never parses user input as SQL.
+Splicing the term into a string instead is the entirety of CWE-89, and there is
+no string to splice into: this is the expression language, not `text()`.
+SQLAlchemy escapes `%`, `_` and the escape character itself in the value, so
+searching `100%` is a literal search, not a match-everything scan. Nothing is
+escaped by hand; there is no pattern to build wrongly.
 
 **Verified** - as `doom_app`:
 
