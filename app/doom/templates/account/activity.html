@@ -22,7 +22,7 @@
   </form>
 
   <p class="muted small">
-    {{ total }} event{{ 's' if total != 1 }} recorded for your account.
+    {{ pagination.total }} event{{ 's' if pagination.total != 1 }} recorded for your account.
     Failed sign-ins and blocked access attempts are included - a run of them is
     what an attack looks like from the inside.
   </p>
@@ -44,14 +44,14 @@
       </tbody>
     </table>
 
-    {% if pages > 1 %}
+    {% if pagination.pages > 1 %}
       <nav class="pager">
-        {% if page > 1 %}
-          <a href="{{ url_for('account.activity', page=page-1, action=action) }}">← Newer</a>
+        {% if pagination.has_prev %}
+          <a href="{{ url_for('account.activity', page=pagination.prev_num, action=action) }}">← Newer</a>
         {% endif %}
-        <span class="muted small">Page {{ page }} of {{ pages }}</span>
-        {% if page < pages %}
-          <a href="{{ url_for('account.activity', page=page+1, action=action) }}">Older →</a>
+        <span class="muted small">Page {{ pagination.page }} of {{ pagination.pages }}</span>
+        {% if pagination.has_next %}
+          <a href="{{ url_for('account.activity', page=pagination.next_num, action=action) }}">Older →</a>
         {% endif %}
       </nav>
     {% endif %}

@@ -232,11 +232,6 @@ def revoke_session():
 @login_required
 def activity():
     """Paged activity feed, filterable by action."""
-    try:
-        page = max(1, int(request.args.get("page", 1)))
-    except (TypeError, ValueError):
-        page = 1
-
     # The registry is the allowlist, and the dropdown offers only the registry
     # actions this user has rows for - so every option offered is one that
     # filters (#110). A value outside the registry is dropped rather than
@@ -257,23 +252,20 @@ def activity():
     if action:
         query = query.where(AuditLog.action == action)
 
-    total = db.session.scalar(
-        select(func.count()).select_from(query.subquery())
+    # The scoping predicate is in the statement handed over: paginate counts and
+    # slices it, and does not change who may see what. A ?page= that is not a
+    # number, or is below 1, is read as page 1; one past the end is an empty page.
+    pagination = db.paginate(
+        query.order_by(AuditLog.created_at.desc()),
+        per_page=v.ACTIVITY_PAGE_SIZE,
+        max_per_page=v.ACTIVITY_PAGE_SIZE,
+        error_out=False,
     )
-
-    size = v.ACTIVITY_PAGE_SIZE
-    rows = db.session.execute(
-        query.order_by(AuditLog.created_at.desc())
-        .offset((page - 1) * size)
-        .limit(size)
-    ).scalars().all()
 
     return render_template(
         "account/activity.html",
-        entries=[(e, audit_label(e.action)) for e in rows],
-        page=page,
-        pages=max(1, (total + size - 1) // size),
-        total=total,
+        entries=[(e, audit_label(e.action)) for e in pagination.items],
+        pagination=pagination,
         action=action,
         actions=[(a, audit_label(a)) for a in present if a in AUDIT_LABELS],
     )
