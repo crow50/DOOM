@@ -149,7 +149,7 @@ def _revoke(record, reason: str) -> None:
     "this request is unauthenticated" rather than "the site is down".
     """
     try:
-        record.revoked_at = utcnow()
+        record.end()
         db.session.commit()
         record_audit(
             action="session_revoked", object_type="user",
@@ -439,14 +439,12 @@ def _enforce_session_cap(user: User) -> None:
     until it means nothing.
     """
     live = db.session.execute(
-        select(UserSession)
-        .where(UserSession.user_id == user.id, UserSession.revoked_at.is_(None))
-        .order_by(UserSession.last_seen_at.desc())
+        UserSession.live_for(user).order_by(UserSession.last_seen_at.desc())
     ).scalars().all()
 
     # -1 because the session about to be created needs a place too.
     for stale in live[max(v.MAX_CONCURRENT_SESSIONS - 1, 0):]:
-        stale.revoked_at = utcnow()
+        stale.end()
         record_audit(
             action="session_revoked", object_type="user", object_id=str(user.id),
             detail="concurrent session limit", actor_id=user.id,
@@ -490,7 +488,7 @@ def logout():
     if session_id:
         record = db.session.get(UserSession, session_id)
         if record is not None and record.user_id == current_user.id:
-            record.revoked_at = utcnow()
+            record.end()
             db.session.commit()
 
     record_audit(

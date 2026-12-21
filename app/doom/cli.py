@@ -19,8 +19,8 @@ from sqlalchemy import func, inspect, select
 from . import movements, validation as v
 from .config import app_db_role
 from .extensions import db
-from .models import Location, User, UserSession, utcnow
-from .security.audit import record_audit
+from .models import Location, User, utcnow
+from .security.revocation import end_sessions
 from .security.passwords import (
     PasswordPolicyError,
     check_policy,
@@ -92,19 +92,7 @@ def register_cli(app: Flask) -> None:
         ended = 0
         for user in users:
             user.session_version += 1
-            rows = db.session.execute(
-                select(UserSession).where(
-                    UserSession.user_id == user.id,
-                    UserSession.revoked_at.is_(None),
-                )
-            ).scalars().all()
-            for row in rows:
-                row.revoked_at = utcnow()
-            ended += len(rows)
-            record_audit(
-                action="sessions_revoked_by_operator", object_type="user",
-                object_id=str(user.id), detail=f"{len(rows)} session(s)",
-            )
+            ended += end_sessions(user, action="sessions_revoked_by_operator")
 
         db.session.commit()
         click.echo(

@@ -36,6 +36,7 @@ from sqlalchemy import (
     text,
     UniqueConstraint,
     func,
+    select,
 )
 from sqlalchemy.dialects.postgresql import CITEXT, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -273,6 +274,26 @@ class UserSession(UUIDMixin, db.Model):
     @property
     def is_active(self) -> bool:
         return self.revoked_at is None
+
+    @classmethod
+    def live_for(cls, user):
+        """A SELECT of this user's sessions that have not been ended.
+
+        The one definition of "live": every listing, cap and bulk revocation
+        starts here, so none of them can forget the revoked_at test.
+        """
+        return select(cls).where(cls.user_id == user.id, cls.revoked_at.is_(None))
+
+    def end(self) -> bool:
+        """End this session. The one place ``revoked_at`` is set.
+
+        False if it had already ended, in which case the original time stays:
+        "this session was ended, and when" is evidence (see ``revoked_at``).
+        """
+        if self.revoked_at is not None:
+            return False
+        self.revoked_at = utcnow()
+        return True
 
     @property
     def short_agent(self) -> str:
