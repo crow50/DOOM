@@ -7,6 +7,7 @@ the default rather than something each view remembers to add.
 from __future__ import annotations
 
 import logging
+import uuid
 
 from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
@@ -120,9 +121,9 @@ def _contents_previews(limit_per_node: int = 4) -> dict:
     }
 
 
-@bp.route("/<location_id>")
+@bp.route("/<uuid:location_id>")
 @login_required
-def detail(location_id: str):
+def detail(location_id: uuid.UUID):
     location = get_owned_or_404(Location, location_id)
 
     children = db.session.execute(
@@ -216,9 +217,9 @@ def create():
     return render_template("locations/form.html", form=form, location=None)
 
 
-@bp.route("/<location_id>/edit", methods=["GET", "POST"])
+@bp.route("/<uuid:location_id>/edit", methods=["GET", "POST"])
 @login_required
-def edit(location_id: str):
+def edit(location_id: uuid.UUID):
     location = get_owned_or_404(Location, location_id)
 
     form = LocationForm(obj=location)
@@ -261,9 +262,9 @@ def edit(location_id: str):
     return render_template("locations/form.html", form=form, location=location)
 
 
-@bp.route("/<location_id>/delete", methods=["GET", "POST"])
+@bp.route("/<uuid:location_id>/delete", methods=["GET", "POST"])
 @login_required
-def delete(location_id: str):
+def delete(location_id: uuid.UUID):
     """GET shows what will be lost; only the POST, with its CSRF token, deletes (T-09)."""
     location = get_owned_or_404(Location, location_id)
     form = ConfirmForm()
@@ -325,17 +326,17 @@ def delete(location_id: str):
     return redirect(url_for("locations.index"))
 
 
-@bp.route("/<location_id>/links", methods=["POST"])
+@bp.route("/<uuid:location_id>/links", methods=["POST"])
 @login_required
-def add_link(location_id: str):
+def add_link(location_id: uuid.UUID):
     location = get_owned_or_404(Location, location_id)
     nodes.add_link(location)
     return redirect(url_for("locations.detail", location_id=location.id))
 
 
-@bp.route("/<location_id>/links/<link_id>/delete", methods=["POST"])
+@bp.route("/<uuid:location_id>/links/<uuid:link_id>/delete", methods=["POST"])
 @login_required
-def delete_link(location_id: str, link_id: str):
+def delete_link(location_id: uuid.UUID, link_id: uuid.UUID):
     location = get_owned_or_404(Location, location_id)
     nodes.remove_link(location, link_id)
     return redirect(url_for("locations.detail", location_id=location.id))

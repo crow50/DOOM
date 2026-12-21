@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import io
 import logging
+import uuid
 
 import qrcode
 from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
@@ -106,9 +107,9 @@ def ensure_label(node) -> None:
             logger.error("short_code_allocation_failed")
 
 
-@bp.route("/<node_type>/<node_id>", methods=["GET", "POST"])
+@bp.route("/<node_type>/<uuid:node_id>", methods=["GET", "POST"])
 @login_required
-def label(node_type: str, node_id: str):
+def label(node_type: str, node_id: uuid.UUID):
     """Sharing controls and a single printable label for one node."""
     node = nodes.get_node_or_404(node_type, node_id)
 
@@ -211,9 +212,9 @@ def sheet():
     )
 
 
-@bp.route("/<node_type>/<node_id>/rotate", methods=["GET", "POST"])
+@bp.route("/<node_type>/<uuid:node_id>/rotate", methods=["GET", "POST"])
 @login_required
-def rotate(node_type: str, node_id: str):
+def rotate(node_type: str, node_id: uuid.UUID):
     """Issue a new token, invalidating every printed label for this node.
 
     The revocation path for a leaked URL. Destructive in the physical world -

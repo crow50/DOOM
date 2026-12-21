@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import re
+import uuid
 
 from flask import Blueprint, jsonify, render_template, request
 from flask_login import current_user, login_required
@@ -51,9 +52,9 @@ def index():
     return render_template("nfc/index.html", tags=tags)
 
 
-@bp.route("/register/<node_type>/<node_id>", methods=["POST"])
+@bp.route("/register/<node_type>/<uuid:node_id>", methods=["POST"])
 @login_required
-def register(node_type: str, node_id: str):
+def register(node_type: str, node_id: uuid.UUID):
     """Bind a scanned tag UID to a node.
 
     CSRF-protected like any other state change: the fetch() in nfc.js sends

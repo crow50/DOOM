@@ -25,7 +25,7 @@ from .extensions import db
 from .forms import ConfirmForm, DocLinkForm
 from .models import DocLink, Item, Location
 from .security.audit import record_audit
-from .security.authz import get_owned_or_404, uuid_or_404
+from .security.authz import get_owned_or_404
 
 Node = Item | Location
 
@@ -117,19 +117,19 @@ def add_link(node: Node) -> None:
                 flash(error, "error")
 
 
-def remove_link(node: Node, link_id: str) -> None:
+def remove_link(node: Node, link_id: uuid.UUID) -> None:
     """Handle the remove-a-link form for a node the view has already vetted."""
     node_type = node_type_of(node)
     form = ConfirmForm()
 
     if form.validate_on_submit():
         # Scoped by the node, which was itself ownership-checked: a link id that
-        # belongs to another node (or another user's) matches nothing. Coerced,
-        # not passed through, so an unparseable id is a 404 and not a DataError
-        # surfacing as a 500 (D-06).
+        # belongs to another node (or another user's) matches nothing. An
+        # unparseable id never gets here: the route's <uuid:link_id> converter
+        # 404s it first, so it cannot surface as a DataError and a 500 (D-06).
         column = DocLink.item_id if node_type == "item" else DocLink.location_id
         link = db.session.execute(
-            select(DocLink).where(DocLink.id == uuid_or_404(link_id), column == node.id)
+            select(DocLink).where(DocLink.id == link_id, column == node.id)
         ).scalar_one_or_none()
 
         if link is not None:
