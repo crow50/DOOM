@@ -200,9 +200,9 @@ def create():
             owner_id=current_user.id,
             parent_id=parent.id if parent else None,
             kind=form.kind.data,
-            name=form.name.data.strip(),
-            address=(form.address.data or "").strip() or None,
-            notes=(form.notes.data or "").strip() or None,
+            name=form.name.data,
+            address=form.address.data,
+            notes=form.notes.data,
             depth=depth,
         )
         db.session.add(location)
@@ -245,10 +245,10 @@ def edit(location_id: uuid.UUID):
             flash(str(refused), "error")
             return render_template("locations/form.html", form=form, location=location)
 
-        location.name = form.name.data.strip()
+        location.name = form.name.data
         location.kind = form.kind.data
-        location.address = (form.address.data or "").strip() or None
-        location.notes = (form.notes.data or "").strip() or None
+        location.address = form.address.data
+        location.notes = form.notes.data
 
         record_audit(
             action="location_updated", object_type="location",

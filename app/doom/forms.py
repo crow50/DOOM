@@ -44,6 +44,27 @@ from . import validation as v
 from .security.passwords import PasswordPolicyError, check_policy
 
 
+def strip(value):
+    """WTForms filter: trim surrounding whitespace, leave a non-string (None) alone."""
+    return value.strip() if isinstance(value, str) else value
+
+
+def empty_to_none(value):
+    """WTForms filter: an empty value is stored as NULL, not as an empty string.
+
+    Put after :func:`strip`, so a field holding only spaces counts as empty. Filters
+    run on submitted data and on the ``obj=`` prefill alike; a field whose model
+    value is None stays None and renders blank.
+    """
+    return value or None
+
+
+#: Optional free text, stored as NULL when blank. Required text (a name that must
+#: exist, a holder) takes ``strip`` alone: it has no empty case to turn into NULL.
+OPTIONAL_TEXT = (strip, empty_to_none)
+REQUIRED_TEXT = (strip,)
+
+
 class SubmitField(_SubmitField):
     """A submit button with no id.
 
@@ -171,11 +192,13 @@ class ProfileForm(FlaskForm):
 
     display_name = StringField(
         "Display name",
+        filters=OPTIONAL_TEXT,
         validators=[Optional(), Length(max=v.DISPLAY_NAME_MAX)],
         description="Shown instead of your username in activity history.",
     )
     email = StringField(
         "Email",
+        filters=OPTIONAL_TEXT,
         validators=[Optional(), Length(max=v.EMAIL_MAX), Email()],
         description=(
             "Optional. Never used for delivery - this deployment has no mail "
@@ -185,6 +208,7 @@ class ProfileForm(FlaskForm):
     timezone = SelectField(
         "Timezone",
         choices=[],
+        filters=OPTIONAL_TEXT,
         validators=[Optional()],
         description="Used to show timestamps in your local time.",
     )
@@ -242,6 +266,7 @@ class ChangePasswordForm(FlaskForm):
 class LocationForm(FlaskForm):
     name = StringField(
         "Name",
+        filters=REQUIRED_TEXT,
         validators=[DataRequired(), Length(min=1, max=v.LOCATION_NAME_MAX)],
     )
     # SelectField validates against its own choices, so an arbitrary kind
@@ -266,11 +291,12 @@ class LocationForm(FlaskForm):
     #: application - see the note in models.Location.address.
     address = TextAreaField(
         "Address",
+        filters=OPTIONAL_TEXT,
         validators=[Optional(), Length(max=v.ADDRESS_MAX)],
         description="Only used for sites. Never shown on a shared page.",
     )
     notes = TextAreaField(
-        "Notes", validators=[Optional(), Length(max=v.NOTES_MAX)]
+        "Notes", filters=OPTIONAL_TEXT, validators=[Optional(), Length(max=v.NOTES_MAX)]
     )
     submit = SubmitField("Save")
 
@@ -313,7 +339,7 @@ class QuickCaptureForm(FlaskForm):
     """
 
     name = StringField(
-        "Name", validators=[Optional(), Length(max=v.ITEM_NAME_MAX)]
+        "Name", filters=OPTIONAL_TEXT, validators=[Optional(), Length(max=v.ITEM_NAME_MAX)]
     )
     location_id = SelectField("Where", choices=[], validators=[Optional()])
     barcode = BarcodeField("Barcode", validators=[Optional()])
@@ -322,11 +348,12 @@ class QuickCaptureForm(FlaskForm):
 
 class ItemForm(FlaskForm):
     name = StringField(
-        "Name", validators=[Optional(), Length(max=v.ITEM_NAME_MAX)]
+        "Name", filters=OPTIONAL_TEXT, validators=[Optional(), Length(max=v.ITEM_NAME_MAX)]
     )
     barcode = BarcodeField("Barcode", validators=[Optional()])
     description = TextAreaField(
-        "Description", validators=[Optional(), Length(max=v.DESCRIPTION_MAX)]
+        "Description", filters=OPTIONAL_TEXT,
+        validators=[Optional(), Length(max=v.DESCRIPTION_MAX)],
     )
     quantity = IntegerField(
         "Quantity",
@@ -355,7 +382,8 @@ class QuantityAdjustForm(FlaskForm):
         ],
     )
     reason = StringField(
-        "Reason", validators=[Optional(), Length(max=v.MOVEMENT_REASON_MAX)]
+        "Reason", filters=OPTIONAL_TEXT,
+        validators=[Optional(), Length(max=v.MOVEMENT_REASON_MAX)],
     )
     submit = SubmitField("Apply")
 
@@ -370,6 +398,7 @@ class CheckoutForm(FlaskForm):
 
     holder_name = StringField(
         "Checked out to",
+        filters=REQUIRED_TEXT,
         validators=[DataRequired(), Length(min=1, max=v.HOLDER_NAME_MAX)],
     )
     quantity = IntegerField(
@@ -379,7 +408,8 @@ class CheckoutForm(FlaskForm):
     )
     due_back_at = DateField("Due back", validators=[Optional()])
     note = StringField(
-        "Note", validators=[Optional(), Length(max=v.CHECKOUT_NOTE_MAX)]
+        "Note", filters=OPTIONAL_TEXT,
+        validators=[Optional(), Length(max=v.CHECKOUT_NOTE_MAX)],
     )
     submit = SubmitField("Check out")
 
@@ -397,7 +427,8 @@ class ReturnForm(FlaskForm):
     """Check an item back in."""
 
     note = StringField(
-        "Note", validators=[Optional(), Length(max=v.CHECKOUT_NOTE_MAX)]
+        "Note", filters=OPTIONAL_TEXT,
+        validators=[Optional(), Length(max=v.CHECKOUT_NOTE_MAX)],
     )
     submit = SubmitField("Return")
 
@@ -405,17 +436,20 @@ class ReturnForm(FlaskForm):
 class MoveItemForm(FlaskForm):
     location_id = SelectField("Move to", choices=[], validators=[DataRequired()])
     reason = StringField(
-        "Reason", validators=[Optional(), Length(max=v.MOVEMENT_REASON_MAX)]
+        "Reason", filters=OPTIONAL_TEXT,
+        validators=[Optional(), Length(max=v.MOVEMENT_REASON_MAX)],
     )
     submit = SubmitField("Move")
 
 
 class DocLinkForm(FlaskForm):
     label = StringField(
-        "Label", validators=[DataRequired(), Length(max=v.LINK_LABEL_MAX)]
+        "Label", filters=REQUIRED_TEXT,
+        validators=[DataRequired(), Length(max=v.LINK_LABEL_MAX)],
     )
     url = StringField(
-        "URL", validators=[DataRequired(), Length(max=v.URL_MAX), SafeUrl()]
+        "URL", filters=REQUIRED_TEXT,
+        validators=[DataRequired(), Length(max=v.URL_MAX), SafeUrl()],
     )
     submit = SubmitField("Add link")
 

@@ -103,8 +103,8 @@ def add_link(node: Node) -> None:
     if form.validate_on_submit():
         db.session.add(
             DocLink(
-                label=form.label.data.strip(),
-                url=form.url.data.strip(),
+                label=form.label.data,
+                url=form.url.data,
                 **target(node_type, node.id),
             )
         )

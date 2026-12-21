@@ -312,7 +312,7 @@ def quick():
 
     if form.validate_on_submit():
         files = [f for f in request.files.getlist("file") if f and f.filename]
-        name = (form.name.data or "").strip()
+        name = form.name.data
 
         if not name and not files:
             flash("Add a photo or a name - either is enough.", "error")
@@ -320,7 +320,7 @@ def quick():
 
         try:
             item = movements.capture(
-                current_user.id, name=name or None,
+                current_user.id, name=name,
                 location_id=form.location_id.data or None,
                 barcode=form.barcode.data or None,
             ).item
@@ -423,11 +423,11 @@ def create():
         try:
             item = movements.capture(
                 current_user.id,
-                name=(form.name.data or "").strip() or None,
+                name=form.name.data,
                 location_id=form.location_id.data or None,
                 quantity=form.quantity.data,
                 barcode=form.barcode.data or None,
-                description=(form.description.data or "").strip() or None,
+                description=form.description.data,
                 kind=movements.Kind.CREATED,
             ).item
         except movements.MovementRefused as refused:
@@ -461,9 +461,9 @@ def edit(item_id: uuid.UUID):
             flash(item_identity.REFUSE_UNNAMED, "error")
             return render_template("items/form.html", form=form, item=item)
 
-        item.name = (form.name.data or "").strip() or None
+        item.name = form.name.data
         item.barcode = form.barcode.data or None
-        item.description = (form.description.data or "").strip() or None
+        item.description = form.description.data
 
         # Where it is and how many are the module's business: each change is
         # its own Movement, written with its audit row (D-45).
@@ -504,7 +504,7 @@ def adjust(item_id: uuid.UUID):
     try:
         outcome = movements.adjust(
             current_user.id, item.id, form.delta.data,
-            note=(form.reason.data or "").strip() or None,
+            note=form.reason.data,
         )
     except movements.MovementRefused as refused:
         db.session.rollback()
@@ -538,7 +538,7 @@ def move(item_id: uuid.UUID):
     try:
         outcome = movements.relocate(
             current_user.id, item.id, form.location_id.data,
-            note=(form.reason.data or "").strip() or None,
+            note=form.reason.data,
         )
     except movements.MovementRefused as refused:
         db.session.rollback()
@@ -601,12 +601,12 @@ def checkout(item_id: uuid.UUID):
     record = Checkout(
         item_id=locked.id,
         actor_id=current_user.id,
-        holder_name=form.holder_name.data.strip(),
+        holder_name=form.holder_name.data,
         quantity=form.quantity.data,
         from_location_id=locked.location_id,
         # End of that day where the user is, not 23:59 UTC (#129).
         due_back_at=end_of_local_day(due, current_user.timezone) if due else None,
-        note=(form.note.data or "").strip() or None,
+        note=form.note.data,
     )
     db.session.add(record)
 
@@ -649,7 +649,7 @@ def check_in(item_id: uuid.UUID, checkout_id: uuid.UUID):
 
     record.returned_at = utcnow()
     if form.note.data:
-        suffix = f"returned: {form.note.data.strip()}"
+        suffix = f"returned: {form.note.data}"
         record.note = f"{record.note} / {suffix}" if record.note else suffix
 
     # Returning puts it back where it came from, if that is still known.
