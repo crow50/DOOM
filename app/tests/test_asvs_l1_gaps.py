@@ -152,7 +152,7 @@ class TestDeniedAccessIsPersisted:
         self, client, alice, alice_item
     ):
         login(client, "alice")
-        response = client.post(f"/items/{alice_item.id}/links/not-a-uuid/delete")
+        response = client.post(f"/links/item/{alice_item.id}/not-a-uuid/delete")
         assert response.status_code in (404, 302), response.status_code
 
 

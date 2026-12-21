@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import breadcrumb, kind_badge, field, empty_state, attachments_panel, history_panel %}
+{% from "_macros.html" import breadcrumb, kind_badge, field, empty_state, attachments_panel, history_panel, links_panel %}
 {% block title %}{{ location.name }} - DOOM{% endblock %}
 
 {% block content %}
@@ -71,39 +71,7 @@
 
 {{ attachments_panel("location", location, attachments, confirm_form) }}
 
-<section class="panel">
-  <h2>Documentation</h2>
-  {% if links %}
-    <ul class="list">
-      {% for link in links %}
-        <li>
-          {# rel="noopener noreferrer" stops the opened page reaching back
-             through window.opener, and stops the referrer carrying a share
-             token off-site. nofollow keeps stored links out of ranking
-             signals. The scheme was allowlisted at input. #}
-          <a href="{{ link.url }}" target="_blank" rel="noopener noreferrer nofollow">{{ link.label }}</a>
-          <span class="muted small">{{ link.url }}</span>
-          <form class="inline-form" method="post"
-                action="{{ url_for('locations.delete_link', location_id=location.id, link_id=link.id) }}">
-            {{ confirm_form.hidden_tag() }}
-            <button class="linkish danger" type="submit">remove</button>
-          </form>
-        </li>
-      {% endfor %}
-    </ul>
-  {% else %}
-    {{ empty_state("No linked documentation yet - manuals, how-tos, datasheets.") }}
-  {% endif %}
-
-  <form method="post" action="{{ url_for('locations.add_link', location_id=location.id) }}" novalidate>
-    {{ link_form.hidden_tag() }}
-    <div class="row">
-      {{ field(link_form.label, placeholder="Assembly manual") }}
-      {{ field(link_form.url, placeholder="https://example.com/manual.pdf") }}
-    </div>
-    {{ link_form.submit(class="button button-small") }}
-  </form>
-</section>
+{{ links_panel("location", location, links, confirm_form, link_form) }}
 
 {{ history_panel(events, "Nothing recorded for this location yet.") }}
 
