@@ -16,6 +16,8 @@ import os
 from datetime import timedelta
 from urllib.parse import quote
 
+from sqlalchemy.engine import URL
+
 from . import validation as v
 
 
@@ -91,6 +93,17 @@ def _require(name: str, *, min_length: int = 1) -> str:
     return value
 
 
+def app_db_role() -> str:
+    """The restricted application role's name: one definition, read by the DSN
+    below and by ``flask db-grants``.
+
+    The default is ``doom_app``, which is also what ``docker-compose.yml`` and
+    ``db/init/01-roles.sh`` fall back to. Stripped, so a stray space in ``.env``
+    cannot make the DSN and the REVOKE name two different roles.
+    """
+    return os.environ.get("APP_DB_USER", "doom_app").strip()
+
+
 def _database_url() -> str:
     """The application's DSN, assembled here so no password touches the environment.
 
@@ -112,12 +125,11 @@ def _database_url() -> str:
     if explicit:
         return explicit
 
-    user = os.environ.get("APP_DB_USER", "doom_app").strip()
     name = os.environ.get("POSTGRES_DB", "doom").strip()
     password = _require("APP_DB_PASSWORD", min_length=16)
-    # quote() rather than trusting `make init`'s hex: a password that arrives
-    # from somewhere else must not be able to smuggle a host or a query string
-    # into the DSN.
+    # URL.create rather than trusting `make init`'s hex or building a string by
+    # hand: every part is data to SQLAlchemy, so a password that arrives from
+    # somewhere else cannot smuggle a host or a query string into the DSN.
     #
     # sslmode=verify-full, not require: `require` encrypts but accepts any
     # certificate, which is encryption without authentication - a
@@ -125,12 +137,19 @@ def _database_url() -> str:
     # verify-full checks the presented certificate is signed by our CA AND
     # names the host being dialled (ASVS 5.0.0-12.3.1, 12.3.4). db/init/00-hba.sh
     # is the other half: pg_hba.conf refuses a connection that isn't TLS at all.
-    ca_path = quote(INTERNAL_CA_PATH, safe="/")
-    return (
-        f"postgresql+psycopg://{quote(user, safe='')}:{quote(password, safe='')}"
-        f"@db:5432/{quote(name, safe='')}"
-        f"?sslmode=verify-full&sslrootcert={ca_path}"
-    )
+    #
+    # Rendered to a string at the end, because DATABASE_URL (above) is a plain
+    # string and Flask-SQLAlchemy, tools/verify_internal_tls.py and the engine
+    # all take one. hide_password=False is the point: str(URL) would mask it.
+    return URL.create(
+        "postgresql+psycopg",
+        username=app_db_role(),
+        password=password,
+        host="db",
+        port=5432,
+        database=name,
+        query={"sslmode": "verify-full", "sslrootcert": INTERNAL_CA_PATH},
+    ).render_as_string(hide_password=False)
 
 
 def _redis_url() -> str:

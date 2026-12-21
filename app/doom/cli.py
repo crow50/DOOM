@@ -17,6 +17,7 @@ from flask import Flask
 from sqlalchemy import func, inspect, select
 
 from . import movements, validation as v
+from .config import app_db_role
 from .extensions import db
 from .models import Location, User, UserSession, utcnow
 from .security.audit import record_audit
@@ -25,6 +26,23 @@ from .security.passwords import (
     check_policy,
     hash_password,
 )
+
+
+def _user_or_fail(username: str) -> User:
+    """The account called ``username``, or a Click failure that says so.
+
+    The one place the operator commands look a user up, so a missing account is
+    reported the same way by every command: ``Error: No such user: ...`` on
+    stderr and exit status 1, which is what ``click.ClickException`` does.
+    The name is normalised first, so ``Alice`` finds ``alice``.
+    """
+    name = v.normalize_username(username)
+    user = db.session.execute(
+        select(User).where(User.username == name)
+    ).scalar_one_or_none()
+    if user is None:
+        raise click.ClickException(f"No such user: {name}")
+    return user
 
 
 def register_cli(app: Flask) -> None:
@@ -38,19 +56,12 @@ def register_cli(app: Flask) -> None:
         design (T-31).  This exists for the operator who does not want to
         wait.
         """
-        name = v.normalize_username(username)
-        user = db.session.execute(
-            select(User).where(User.username == name)
-        ).scalar_one_or_none()
-
-        if user is None:
-            click.echo(f"No such user: {name}")
-            raise SystemExit(1)
+        user = _user_or_fail(username)
 
         user.failed_login_count = 0
         user.locked_until = None
         db.session.commit()
-        click.echo(f"Unlocked {name}.")
+        click.echo(f"Unlocked {user.username}.")
 
     @app.cli.command("revoke-sessions")
     @click.argument("username", required=False)
@@ -76,13 +87,7 @@ def register_cli(app: Flask) -> None:
         if all_users:
             users = db.session.execute(select(User)).scalars().all()
         else:
-            name = v.normalize_username(username)
-            user = db.session.execute(
-                select(User).where(User.username == name)
-            ).scalar_one_or_none()
-            if user is None:
-                raise click.ClickException(f"No such user: {username}")
-            users = [user]
+            users = [_user_or_fail(username)]
 
         ended = 0
         for user in users:
@@ -112,14 +117,8 @@ def register_cli(app: Flask) -> None:
     @click.password_option()
     def set_password(username: str, password: str) -> None:
         """Set a password directly. The operator's recovery path."""
-        name = v.normalize_username(username)
-        user = db.session.execute(
-            select(User).where(User.username == name)
-        ).scalar_one_or_none()
-
-        if user is None:
-            click.echo(f"No such user: {name}")
-            raise SystemExit(1)
+        user = _user_or_fail(username)
+        name = user.username
 
         try:
             check_policy(password, username=name)
@@ -177,12 +176,11 @@ def register_cli(app: Flask) -> None:
         Idempotent by construction, and run by ``make upgrade`` after
         ``flask db upgrade``.  ``make verify-db-roles`` proves the outcome.
         """
-        import os
         import re
 
         from sqlalchemy import text
 
-        app_user = os.environ.get("APP_DB_USER", "doom_app")
+        app_user = app_db_role()
 
         # There is no bind parameter for an identifier, so the role name has to
         # be spliced into the statement text.  db/init/01-roles.sh makes the
