@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from conftest import login
 from doom import validation as v
 from doom.blueprints.auth import SESSION_ID_KEY
@@ -186,10 +187,46 @@ class TestDsnsAreAssembledInProcess:
         monkeypatch.setenv("POSTGRES_DB", "doom")
         monkeypatch.setenv("APP_DB_PASSWORD_FILE", str(secret))
 
+        # SQLAlchemy percent-encodes the "/" in the query value; it parses back
+        # to the same path, which is what the next test pins.
         assert _database_url() == (
             f"postgresql+psycopg://doom_app:{'f' * 64}@db:5432/doom"
-            "?sslmode=verify-full&sslrootcert=/run/secrets/doom_internal_ca_cert"
+            "?sslmode=verify-full&sslrootcert=%2Frun%2Fsecrets%2Fdoom_internal_ca_cert"
         )
+
+    @pytest.mark.parametrize(
+        "password",
+        ["f" * 64, "p@ss/word?with#odd:chars-and-length", "with space%25+and&=;"],
+    )
+    def test_database_url_parses_back_to_the_parts_it_was_built_from(
+        self, tmp_path, monkeypatch, password
+    ):
+        """The DSN is what the engine parses, so pin the parse, not the spelling.
+
+        Built with URL.create (#103), so the password and the CA path are values
+        to SQLAlchemy and not text that could add a host or a query key.
+        """
+        from sqlalchemy.engine import make_url
+
+        from doom.config import _database_url
+
+        secret = tmp_path / "app_db_password"
+        secret.write_text(password)
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+        monkeypatch.setenv("APP_DB_USER", " doom_app ")
+        monkeypatch.setenv("POSTGRES_DB", "doom")
+        monkeypatch.setenv("APP_DB_PASSWORD_FILE", str(secret))
+
+        url = make_url(_database_url())
+
+        assert (url.drivername, url.username, url.password) == (
+            "postgresql+psycopg", "doom_app", password,
+        )
+        assert (url.host, url.port, url.database) == ("db", 5432, "doom")
+        assert dict(url.query) == {
+            "sslmode": "verify-full",
+            "sslrootcert": "/run/secrets/doom_internal_ca_cert",
+        }
 
     def test_password_is_url_quoted(self, tmp_path, monkeypatch):
         """A password is data, not URL structure - it cannot add a host or a query."""
