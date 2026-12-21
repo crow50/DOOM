@@ -1,0 +1,23 @@
+# Opt-in telemetry route (D-50, docs/TELEMETRY.md). Copy to docker-compose.override.yml to use it.
+#
+# docker compose loads docker-compose.override.yml on its own, so `make up` picks it up. The base
+# docker-compose.yml is untouched: without this file `web` has no route off the host.
+#
+# One-time, on the Docker host, before `make up`:
+#     docker network create --internal doom-telemetry
+# then attach the receivers to that network (GlitchTip's and Umami's own compose files, or
+# `docker network connect doom-telemetry <container>`). `--internal` means no route to the internet or
+# the LAN: the only things on it are the services you attach, and `web` can reach exactly those.
+#
+# Then set SENTRY_DSN and/or UMAMI_URL and UMAMI_WEBSITE_ID in .env, for example
+#     SENTRY_DSN=http://<key>@sentry-glitchtip:8000/<project id>
+#     UMAMI_URL=http://umami:3000
+services:
+  web:
+    networks:
+      - telemetry
+
+networks:
+  telemetry:
+    name: doom-telemetry
+    external: true

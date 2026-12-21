@@ -29,25 +29,26 @@ A slow or unreachable receiver costs a request nothing: counts go through a
 bounded queue to a background thread (2 s timeout, dropped on failure), and
 reporting an exception never raises.
 
-## Egress: the decision this needs
+## Egress: an internal-only network (D-50)
 
-`web` has no route off the host on purpose (`docker-compose.yml`: networks
-`proxy` and `internal`, both `internal: true`; ASVS 5.0.0-13.2.4 and 13.2.5; an
-SSRF has nowhere to go). Telemetry has to leave, so **setting the variables
-does nothing until the operator gives `web` a way to reach a receiver.** The
-sends then fail quietly. Options, least to most permissive:
+`web` has no route off the host on purpose (`docker-compose.yml`: networks `proxy` and `internal`, both
+`internal: true`; ASVS 5.0.0-13.2.4 and 13.2.5; an SSRF has nowhere to go). Telemetry is sent over a third
+network instead of giving `web` general outbound access:
 
-1. **A relay on `internal` (recommended).** A tiny container on `internal` and `edge` that forwards only `POST /api/<project>/envelope/` and `POST /api/send` to fixed upstreams. `web` stays deny-all and reaches only the relay (`SENTRY_DSN=http://<key>@telemetry-relay:8080/<project>`, `UMAMI_URL=http://telemetry-relay:8080`). The upstream can be GlitchTip and Umami on the LAN or, from anywhere else, the public envelope host.
-2. **Add `edge` to `web`.** The route `POLICIES.md` §9 already describes for the barcode lookup. It gives the application full outbound access, including the LAN, which is exactly what the current design avoids.
+- `doom-telemetry`, created by the operator with `docker network create --internal doom-telemetry`: no route to
+  the internet or the LAN. Only `web`, GlitchTip and Umami are on it.
+- `web` joins it through the operator's own `docker-compose.override.yml`, copied from
+  `docker-compose.override.example.yml`. The base `docker-compose.yml` is unchanged, so a default install has no such route.
+- The cost, and why it was accepted, are in D-50: `web` can reach the two services' full interfaces (behind their
+  logins), and the traffic is plain HTTP inside that network.
 
-Neither is done here. Both change the network posture and are a reviewable
-change of their own.
+Setting the variables without the network does nothing: the sends fail quietly and the app is unaffected.
 
 ## Turning it on
 
 1. Create a GlitchTip project for DOOM and copy its DSN; create (or pick) an Umami site and copy its website id.
-2. Set `SENTRY_DSN` (or `SENTRY_DSN_FILE`), `UMAMI_URL`, `UMAMI_WEBSITE_ID` in `.env`, and optionally `SENTRY_ENVIRONMENT`. Releases are tagged `doom@<version>`.
-3. Decide the egress route above, then `make up`.
+2. Set `SENTRY_DSN` (or `SENTRY_DSN_FILE`), `UMAMI_URL`, `UMAMI_WEBSITE_ID` in `.env`, and optionally `SENTRY_ENVIRONMENT`. Releases are tagged `doom@<version>`. On the same host as the receivers, the names on the network are `http://<key>@sentry-glitchtip:8000/<project id>` and `http://umami:3000`.
+3. Create the network, attach GlitchTip and Umami, copy the override file (see above), then `make up`.
 4. Check: trigger a test error (or watch GlitchTip) and move an item; the Umami site gets an `item_moved` event with hostname `doom`.
 
 The Umami endpoint needs a browser-like `User-Agent` or it silently drops the

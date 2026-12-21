@@ -2444,3 +2444,43 @@ backs up in the clear, with a loud message, so a person who has not saved a key 
 backups. The key is not made by `make init`, because `init` is non-interactive and a key nobody saw is worse than
 none. Splitting the key between two people, and the key inventory (#61), are not built. The private key is not
 passphrase-protected: it is meant to live on paper.
+
+---
+
+## D-57 — Optional error reports and feature counts, over an internal-only network
+
+DOOM can report errors to a Sentry-compatible receiver (GlitchTip) and count which
+features are used (Umami). Both are **off** until the operator sets
+`SENTRY_DSN`, or `UMAMI_URL` and `UMAMI_WEBSITE_ID`, and neither carries
+identity, request data or content (`app/doom/telemetry.py`, `docs/TELEMETRY.md`).
+
+**The question** was how an application with no route off the host may reach two
+services on that same host without losing the deny-all of ASVS 5.0.0-13.2.4 and
+13.2.5.
+
+**Decided: a shared, internal-only Docker network.** The operator creates
+`doom-telemetry` with `--internal` and attaches `web`, GlitchTip and Umami to it
+(`docker-compose.override.example.yml`). Nothing on it has a route to the
+internet or the LAN, so `web` still reaches no address off the host.
+
+**Why not the alternatives.**
+
+- *A forwarding container* would show `web` only the two paths it needs, which is
+  tighter. It is also one more component to write, update and scan. The
+  receivers are the operator's own and sit behind logins, so the saving was not
+  worth the part.
+- *Adding `edge` to `web`* gives the application full outbound access, including
+  the LAN, which is what this stack avoids and what an SSRF would use.
+
+**What it costs.** `web` can now reach GlitchTip's and Umami's full interfaces
+and APIs, behind their own logins, and the traffic is plain HTTP, since both are
+off-the-shelf images without the stack's internal CA. That is an exception to
+the internal-TLS rule (ASVS 5.0.0-12.3.1), accepted because the network has no
+other member, the payload carries nothing sensitive, and the ingest key is a
+public one. If either receiver ever holds something the application should not
+be able to reach, use the forwarding container instead.
+
+**The base file is unchanged.** `docker-compose.yml` still puts `web` on `proxy`
+and `internal` only. The telemetry network lives in the operator's own
+`docker-compose.override.yml`, so a reviewer sees it and a default install never
+has it.
