@@ -70,11 +70,19 @@ def new_share_token() -> str:
     return secrets.token_urlsafe(v.SHARE_TOKEN_BYTES)
 
 
+def new_code(alphabet: str, length: int) -> str:
+    """``length`` characters drawn uniformly from ``alphabet`` by the CSPRNG.
+
+    The one generator for "a code a person reads off paper": label short codes
+    and recovery codes. Each character carries log2(len(alphabet)) bits, so the
+    caller's alphabet and length are what set the entropy.
+    """
+    return "".join(secrets.choice(alphabet) for _ in range(length))
+
+
 def new_short_code() -> str:
     """Human-readable label code, from an alphabet with no ambiguous glyphs."""
-    return "".join(
-        secrets.choice(v.SHORT_CODE_ALPHABET) for _ in range(v.SHORT_CODE_LENGTH)
-    )
+    return new_code(v.SHORT_CODE_ALPHABET, v.SHORT_CODE_LENGTH)
 
 
 class UUIDMixin:

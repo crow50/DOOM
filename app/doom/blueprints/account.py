@@ -42,7 +42,7 @@ from ..security.audit import chain_head_hash, record_audit
 from ..security.authz import coerce_uuid
 from ..blueprints.labels import qr_data_uri
 from ..security import mfa, totp
-from ..security.passwords import verify_password
+from ..security.reauth import reauthenticate
 from ..security.uploads import storage_used
 
 logger = logging.getLogger(__name__)
@@ -72,16 +72,12 @@ def profile():
         # kind of friction that teaches people to keep the password in the
         # clipboard.
         if incoming_email != current_user.email:
-            if not verify_password(
-                current_user.password_hash, form.current_password.data or ""
+            if not reauthenticate(
+                form.current_password.data,
+                action="email_change_denied", detail="password not confirmed",
             ):
                 form.current_password.errors.append(
                     "Enter your current password to change the email address."
-                )
-                record_audit(
-                    action="email_change_denied", object_type="user",
-                    object_id=str(current_user.id), detail="password not confirmed",
-                    commit=True,
                 )
                 return render_template(
                     "account/profile.html", form=form, **_profile_context()
@@ -192,11 +188,7 @@ def revoke_session():
         flash("That request could not be verified.", "error")
         return redirect(url_for("account.profile"))
 
-    if not verify_password(current_user.password_hash, form.password.data):
-        record_audit(
-            action="session_revoke_failed", object_type="user",
-            object_id=str(current_user.id), commit=True,
-        )
+    if not reauthenticate(form.password.data, action="session_revoke_failed"):
         flash("That password was not correct.", "error")
         return redirect(url_for("account.profile"))
 
@@ -416,12 +408,10 @@ def two_factor_begin():
         flash("That request could not be verified.", "error")
         return redirect(url_for("account.two_factor"))
 
-    if not verify_password(current_user.password_hash, form.current_password.data):
-        record_audit(
-            action="totp_enrol_denied", object_type="user",
-            object_id=str(current_user.id), detail="password not confirmed",
-            commit=True,
-        )
+    if not reauthenticate(
+        form.current_password.data,
+        action="totp_enrol_denied", detail="password not confirmed",
+    ):
         flash("That is not your current password.", "error")
         return redirect(url_for("account.two_factor"))
 
@@ -493,7 +483,12 @@ def regenerate_recovery_codes():
         flash("That request could not be verified.", "error")
         return redirect(url_for("account.two_factor"))
 
-    if not verify_password(current_user.password_hash, form.current_password.data):
+    # The denial row is new (#104): every other re-authentication refusal in
+    # this module left one, and this was the only one that did not.
+    if not reauthenticate(
+        form.current_password.data,
+        action="recovery_codes_regenerate_denied", detail="password not confirmed",
+    ):
         flash("That is not your current password.", "error")
         return redirect(url_for("account.two_factor"))
 
@@ -515,20 +510,16 @@ def two_factor_disable():
         flash("That request could not be verified.", "error")
         return redirect(url_for("account.two_factor"))
 
-    password_ok = verify_password(
-        current_user.password_hash, form.current_password.data
-    )
     step = totp.verify(
         current_user.totp_secret, form.code.data or "",
         last_step=current_user.totp_last_step,
     )
 
-    if not password_ok or step is None:
-        record_audit(
-            action="totp_disable_denied", object_type="user",
-            object_id=str(current_user.id),
-            detail="password or code not accepted", commit=True,
-        )
+    if not reauthenticate(
+        form.current_password.data,
+        action="totp_disable_denied", detail="password or code not accepted",
+        also=step is not None,
+    ):
         flash("Both your password and a current code are required.", "error")
         return redirect(url_for("account.two_factor"))
 
