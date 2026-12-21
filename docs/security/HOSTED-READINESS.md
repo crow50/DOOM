@@ -1,9 +1,12 @@
 # Hosted-service readiness
 
-**Future scope: no public host is defined.** The user confirmed that current
-operation is local and non-local hosting is future state. This assessment covers
-future public self-hosting and hosted service requirements; it adds no hosted
-architecture or application APIs. No hosted-service readiness claim is made.
+**Scope: a public instance exists, and no hosted-service readiness claim is
+made for it.** The maintainer runs a public deployment of this stack, so the
+project is no longer only run locally. That
+deployment is a single-maintainer self-hosted instance, not an assessed hosted
+service. The rows below are the requirements that open up once other people's
+data is held on a host they do not control, and none of them is claimed as met.
+This assessment adds no hosted architecture or application APIs.
 
 | Area | Self-hosting assumption that stops holding | Evidence required before hosting |
 |---|---|---|

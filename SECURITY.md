@@ -1,7 +1,8 @@
 # Reporting a security issue
 
-This is a self-hosted personal project, not a service with users to protect,
-but reports are welcome and will be taken seriously.
+This is a self-hosted project with one maintainer. It is not run as a managed
+service, but a deployment can hold other people's inventory data, so reports are
+welcome and will be taken seriously.
 
 **Please do not open a public issue for a security problem.** Report the
 vulnerability privately through a GitHub security advisory:

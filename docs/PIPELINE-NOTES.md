@@ -303,7 +303,7 @@ same retry as the others.
 **The weekly scans exist because the repository is not the only thing that
 changes.** Trivy and the SBOM scan run on a cron as well as on push and pull
 request. Both gate on CVEs in code that a commit here need not have touched -
-a Debian advisory, or a new CVE against a pinned library - so without a schedule
+an Alpine advisory, or a new CVE against a pinned library - so without a schedule
 they are only consulted when somebody happens to edit `app/**`, which for a
 finished image can be never. A scheduled failure opens an issue
 because a red check at 06:00 Monday with no pull request attached notifies
