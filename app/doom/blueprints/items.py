@@ -12,7 +12,7 @@ from flask import (
 from flask_login import current_user, login_required
 from sqlalchemy import func, or_, select
 
-from .. import item_identity, movements, nodes, validation as v
+from .. import item_identity, movements, validation as v
 from ..capped import dropped_notice, fetch_capped
 from ..extensions import db, limiter
 from ..forms import (
@@ -715,19 +715,3 @@ def delete(item_id: uuid.UUID):
     if location_id:
         return redirect(url_for("locations.detail", location_id=location_id))
     return redirect(url_for("items.index"))
-
-
-@bp.route("/<uuid:item_id>/links", methods=["POST"])
-@login_required
-def add_link(item_id: uuid.UUID):
-    item = get_owned_or_404(Item, item_id)
-    nodes.add_link(item)
-    return redirect(url_for("items.detail", item_id=item.id))
-
-
-@bp.route("/<uuid:item_id>/links/<uuid:link_id>/delete", methods=["POST"])
-@login_required
-def delete_link(item_id: uuid.UUID, link_id: uuid.UUID):
-    item = get_owned_or_404(Item, item_id)
-    nodes.remove_link(item, link_id)
-    return redirect(url_for("items.detail", item_id=item.id))

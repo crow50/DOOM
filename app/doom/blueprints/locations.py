@@ -13,7 +13,7 @@ from flask import Blueprint, current_app, flash, redirect, render_template, requ
 from flask_login import current_user, login_required
 from sqlalchemy import func, select
 
-from .. import movements, nodes, validation as v
+from .. import movements, validation as v
 from ..extensions import db, limiter
 from ..forms import ConfirmForm, DocLinkForm, LocationForm
 from ..location_tree import LocationTree, TreeError, child_depth
@@ -324,19 +324,3 @@ def delete(location_id: uuid.UUID):
     if parent_id:
         return redirect(url_for("locations.detail", location_id=parent_id))
     return redirect(url_for("locations.index"))
-
-
-@bp.route("/<uuid:location_id>/links", methods=["POST"])
-@login_required
-def add_link(location_id: uuid.UUID):
-    location = get_owned_or_404(Location, location_id)
-    nodes.add_link(location)
-    return redirect(url_for("locations.detail", location_id=location.id))
-
-
-@bp.route("/<uuid:location_id>/links/<uuid:link_id>/delete", methods=["POST"])
-@login_required
-def delete_link(location_id: uuid.UUID, link_id: uuid.UUID):
-    location = get_owned_or_404(Location, location_id)
-    nodes.remove_link(location, link_id)
-    return redirect(url_for("locations.detail", location_id=location.id))

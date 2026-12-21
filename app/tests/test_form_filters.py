@@ -170,7 +170,7 @@ class TestStoredAsNull:
 
     def test_a_link_label_is_stored_trimmed(self, client, alice, alice_item):
         login(client, "alice")
-        client.post(f"/items/{alice_item.id}/links",
+        client.post(f"/links/item/{alice_item.id}",
                     data={"label": " Manual ", "url": " https://example.com/m "})
 
         link = db.session.query(DocLink).filter_by(item_id=alice_item.id).one()

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import field, empty_state, attachments_panel, history_panel, custody_panel %}
+{% from "_macros.html" import field, empty_state, attachments_panel, history_panel, custody_panel, links_panel %}
 {% block title %}{{ item.display_name }} - DOOM{% endblock %}
 
 {% block content %}
@@ -65,35 +65,7 @@
 
 {{ custody_panel(item, open_checkouts, checkout_form, return_form) }}
 
-<section class="panel">
-  <h2>Documentation</h2>
-  {% if links %}
-    <ul class="list">
-      {% for link in links %}
-        <li>
-          <a href="{{ link.url }}" target="_blank" rel="noopener noreferrer nofollow">{{ link.label }}</a>
-          <span class="muted small">{{ link.url }}</span>
-          <form class="inline-form" method="post"
-                action="{{ url_for('items.delete_link', item_id=item.id, link_id=link.id) }}">
-            {{ confirm_form.hidden_tag() }}
-            <button class="linkish danger" type="submit">remove</button>
-          </form>
-        </li>
-      {% endfor %}
-    </ul>
-  {% else %}
-    {{ empty_state("No linked documentation yet.") }}
-  {% endif %}
-
-  <form method="post" action="{{ url_for('items.add_link', item_id=item.id) }}" novalidate>
-    {{ link_form.hidden_tag() }}
-    <div class="row">
-      {{ field(link_form.label, placeholder="Service manual") }}
-      {{ field(link_form.url, placeholder="https://example.com/manual.pdf") }}
-    </div>
-    {{ link_form.submit(class="button button-small") }}
-  </form>
-</section>
+{{ links_panel("item", item, links, confirm_form, link_form) }}
 
 {{ history_panel(events, "Nothing recorded for this item yet.") }}
 

@@ -67,8 +67,6 @@ SCOPING: dict[str, str] = {
     "locations.create": VETTED,                 # parent id is checked
     "locations.edit": VETTED,
     "locations.delete": VETTED,
-    "locations.add_link": VETTED,
-    "locations.delete_link": VETTED,            # parent checked, link id coerced
 
     "items.index": VETTED,
     "items.detail": VETTED,
@@ -82,12 +80,13 @@ SCOPING: dict[str, str] = {
     "items.checkout": VETTED,                   # get_owned_for_update
     "items.check_in": VETTED,
     "items.delete": VETTED,
-    "items.add_link": VETTED,
-    "items.delete_link": VETTED,
 
     "labels.label": NODE,
     "labels.sheet": VETTED,
     "labels.rotate": NODE,
+
+    "links.add": NODE,
+    "links.delete": NODE,                       # node checked; the link is scoped by the node
 
     "files.upload": NODE,
     "files.download": VETTED,
@@ -228,15 +227,15 @@ class TestCrossAccountAccess:
             ("POST", f"/items/{item_id}/checkout"),
             ("POST", f"/items/{item_id}/return/{checkout_id}"),
             ("POST", f"/items/{item_id}/delete"),
-            ("POST", f"/items/{item_id}/links"),
-            ("POST", f"/items/{item_id}/links/{link_id}/delete"),
+            ("POST", f"/links/item/{item_id}"),
+            ("POST", f"/links/item/{item_id}/{link_id}/delete"),
             ("POST", f"/items/{item_id}/file"),
             ("GET", f"/locations/{location_id}"),
             ("GET", f"/locations/{location_id}/edit"),
             ("POST", f"/locations/{location_id}/edit"),
             ("POST", f"/locations/{location_id}/delete"),
-            ("POST", f"/locations/{location_id}/links"),
-            ("POST", f"/locations/{location_id}/links/{link_id}/delete"),
+            ("POST", f"/links/location/{location_id}"),
+            ("POST", f"/links/location/{location_id}/{link_id}/delete"),
             ("GET", f"/files/{attachment_id}"),
             ("GET", f"/files/{attachment_id}/thumb"),
             ("POST", f"/files/{attachment_id}/delete"),

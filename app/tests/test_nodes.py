@@ -139,19 +139,20 @@ class TestLinks:
     def test_a_link_can_be_added_and_removed(self, client, alice, alice_things, node_type):
         node = alice_things[node_type]
         login(client, "alice")
-        base = f"/{node_type}s/{node.id}"
+        base = f"/links/{node_type}/{node.id}"
 
-        response = client.post(f"{base}/links", data={
+        response = client.post(base, data={
             "label": "Manual", "url": "https://example.com/manual.pdf",
         })
 
         assert response.status_code == 302
-        assert response.headers["Location"].endswith(base)
+        # Back to the node's own page, not to the links route.
+        assert response.headers["Location"].endswith(f"/{node_type}s/{node.id}")
         link = db.session.execute(db.select(DocLink)).scalar_one()
         assert (link.label, link.url) == ("Manual", "https://example.com/manual.pdf")
         assert getattr(link, f"{node_type}_id") == node.id
 
-        client.post(f"{base}/links/{link.id}/delete")
+        client.post(f"{base}/{link.id}/delete")
 
         assert db.session.execute(db.select(DocLink)).scalar_one_or_none() is None
 
@@ -160,7 +161,7 @@ class TestLinks:
         node = alice_things[node_type]
         login(client, "alice")
 
-        client.post(f"/{node_type}s/{node.id}/links", data={
+        client.post(f"/links/{node_type}/{node.id}", data={
             "label": "Oops", "url": "javascript:alert(1)",
         })
 
@@ -171,7 +172,7 @@ class TestLinks:
         node = alice_things[node_type]
         login(client, "bob")
 
-        response = client.post(f"/{node_type}s/{node.id}/links", data={
+        response = client.post(f"/links/{node_type}/{node.id}", data={
             "label": "Mine now", "url": "https://example.com/",
         })
 
@@ -189,16 +190,61 @@ class TestLinks:
         db.session.commit()
         login(client, "alice")
 
-        client.post(f"/{node_type}s/{alice_things[node_type].id}/links/{link.id}/delete")
+        client.post(f"/links/{node_type}/{alice_things[node_type].id}/{link.id}/delete")
 
         assert db.session.get(DocLink, link.id) is not None
+
+    @pytest.mark.parametrize("node_type", ["item", "location"])
+    def test_the_panel_renders_with_its_forms_pointing_at_the_one_route_pair(
+        self, client, alice, alice_things, node_type
+    ):
+        node = alice_things[node_type]
+        link = DocLink(label="Manual", url="https://example.com/m", **nodes.target(node_type, node.id))
+        db.session.add(link)
+        db.session.commit()
+        login(client, "alice")
+
+        body = client.get(f"/{node_type}s/{node.id}").data.decode()
+
+        assert "<h2>Documentation</h2>" in body
+        assert 'rel="noopener noreferrer nofollow">Manual</a>' in body
+        assert f'action="/links/{node_type}/{node.id}"' in body
+        assert f'action="/links/{node_type}/{node.id}/{link.id}/delete"' in body
+
+    def test_an_unknown_kind_is_a_404(self, client, alice, alice_item):
+        login(client, "alice")
+
+        response = client.post(f"/links/shelf/{alice_item.id}", data={
+            "label": "x", "url": "https://example.com/",
+        })
+
+        assert response.status_code == 404
+
+    def test_there_is_one_route_pair_and_one_copy_of_the_panel(self, app):
+        import pathlib
+
+        link_rules = sorted(
+            f"{rule.endpoint} {rule.rule}" for rule in app.url_map.iter_rules()
+            if "link" in rule.rule
+        )
+        assert link_rules == [
+            "links.add /links/<node_type>/<uuid:node_id>",
+            "links.delete /links/<node_type>/<uuid:node_id>/<uuid:link_id>/delete",
+        ]
+        templates = pathlib.Path(app.root_path, "templates")
+        # The public share pages show links read-only; only the owner's panel has forms.
+        copies = [
+            str(path.relative_to(templates)) for path in templates.rglob("*.html")
+            if "url_for('links." in path.read_text()
+        ]
+        assert copies == ["_macros.html"]
 
     @pytest.mark.parametrize("node_type", ["item", "location"])
     def test_a_malformed_link_id_is_a_404(self, client, alice, alice_things, node_type):
         login(client, "alice")
 
         response = client.post(
-            f"/{node_type}s/{alice_things[node_type].id}/links/not-a-uuid/delete"
+            f"/links/{node_type}/{alice_things[node_type].id}/not-a-uuid/delete"
         )
 
         assert response.status_code == 404
