@@ -72,7 +72,6 @@ SCOPING: dict[str, str] = {
     "items.detail": VETTED,
     "items.barcode_lookup": VETTED,
     "items.quick": MOVEMENTS,                   # the destination Location is checked there
-    "items.file_item": VETTED,
     "items.create": MOVEMENTS,                  # the destination Location is checked there
     "items.edit": VETTED,
     "items.adjust": VETTED,
@@ -229,7 +228,6 @@ class TestCrossAccountAccess:
             ("POST", f"/items/{item_id}/delete"),
             ("POST", f"/links/item/{item_id}"),
             ("POST", f"/links/item/{item_id}/{link_id}/delete"),
-            ("POST", f"/items/{item_id}/file"),
             ("GET", f"/locations/{location_id}"),
             ("GET", f"/locations/{location_id}/edit"),
             ("POST", f"/locations/{location_id}/edit"),

@@ -379,31 +379,6 @@ def quick():
     return page()
 
 
-@bp.route("/<uuid:item_id>/file", methods=["POST"])
-@login_required
-def file_item(item_id: uuid.UUID):
-    """Assign a location from a list, without opening the full edit form."""
-    item = get_owned_or_404(Item, item_id)
-
-    form = MoveItemForm()
-    form.location_id.choices = _location_choices(include_unassigned=False)
-
-    if not form.validate_on_submit():
-        flash("That location was not valid.", "error")
-        return redirect(url_for("items.detail", item_id=item.id))
-
-    try:
-        outcome = movements.relocate(current_user.id, item.id, form.location_id.data)
-    except movements.MovementRefused as refused:
-        db.session.rollback()
-        flash(str(refused), "error")
-        return redirect(url_for("items.detail", item_id=item.id))
-    db.session.commit()
-
-    flash(f"Filed under {outcome.item.location.name}.", "success")
-    return redirect(url_for("items.detail", item_id=item.id))
-
-
 @bp.route("/new", methods=["GET", "POST"])
 @login_required
 @limiter.limit(v.WRITE_RATE_LIMIT, methods=["POST"])

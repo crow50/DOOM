@@ -32,7 +32,7 @@ class TestFilingRoute:
         login(client, "alice")
 
         response = client.post(
-            f"/items/{item.id}/file", data={"location_id": str(alice_bin.id)},
+            f"/items/{item.id}/move", data={"location_id": str(alice_bin.id)},
             follow_redirects=True,
         )
 
@@ -40,7 +40,35 @@ class TestFilingRoute:
         db.session.refresh(item)
         assert item.location_id == alice_bin.id
         assert only_movement(item).kind == "filed"
-        assert b"Filed under Alice" in response.data
+        assert b"Moved to Alice" in response.data
+
+
+class TestTheOrphanFilingRouteIsGone:
+    """POST /items/<id>/file had no caller; the item page files through /move (#111)."""
+
+    def test_the_endpoint_does_not_exist(self, app, client, alice, alice_bin):
+        item = an_unfiled_item(alice)
+        login(client, "alice")
+
+        response = client.post(f"/items/{item.id}/file", data={"location_id": str(alice_bin.id)})
+
+        assert response.status_code == 404
+        assert "items.file_item" not in {rule.endpoint for rule in app.url_map.iter_rules()}
+        db.session.refresh(item)
+        assert item.location_id is None
+
+    def test_no_view_redirects_to_a_raw_referrer(self):
+        """The acceptance line: only security/redirects.py touches request.referrer."""
+        import pathlib
+
+        import doom
+
+        root = pathlib.Path(doom.__file__).parent
+        users = sorted(
+            str(path.relative_to(root)) for path in root.rglob("*.py")
+            if "request.referrer" in path.read_text()
+        )
+        assert users == ["security/redirects.py"]
 
 
 class TestMoveRoute:
@@ -225,7 +253,7 @@ class TestRecentGroupInTheLocationPicker:
     def test_filing_into_a_location_makes_it_a_recent_choice(self, client, alice, alice_bin):
         item = an_unfiled_item(alice)
         login(client, "alice")
-        client.post(f"/items/{item.id}/file", data={"location_id": str(alice_bin.id)})
+        client.post(f"/items/{item.id}/move", data={"location_id": str(alice_bin.id)})
 
         assert b"- all locations -" in self.picker(client)
 
@@ -241,7 +269,7 @@ class TestFilingEndsOnTheItem:
 
     def fail_to_file(self, client, item, referer):
         return client.post(
-            f"/items/{item.id}/file",
+            f"/items/{item.id}/move",
             data={"location_id": "not-one-of-my-locations"},   # fails the form's own choices
             headers={"Referer": referer},
         )
@@ -270,7 +298,7 @@ class TestFilingEndsOnTheItem:
         login(client, "alice")
 
         response = client.post(
-            f"/items/{item.id}/file", data={"location_id": str(alice_bin.id)},
+            f"/items/{item.id}/move", data={"location_id": str(alice_bin.id)},
             headers={"Referer": "https://evil.example/phish"},
         )
 
