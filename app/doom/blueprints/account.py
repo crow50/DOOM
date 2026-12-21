@@ -39,6 +39,7 @@ from ..forms import (
 )
 from ..models import Attachment, AuditLog, Item, Location, UserSession, utcnow
 from ..security.audit import chain_head_hash, record_audit
+from ..security.authz import coerce_uuid
 from ..blueprints.labels import qr_data_uri
 from ..security import mfa, totp
 from ..security.passwords import verify_password
@@ -209,9 +210,9 @@ def revoke_session():
     if target == "others":
         # Everything except the device being used to ask.
         if this_session:
-            query = query.where(UserSession.id != _as_uuid(this_session))
+            query = query.where(UserSession.id != coerce_uuid(this_session))
     else:
-        parsed = _as_uuid(target)
+        parsed = coerce_uuid(target)
         if parsed is None:
             flash("That session was not found.", "error")
             return redirect(url_for("account.profile"))
@@ -233,15 +234,6 @@ def revoke_session():
 
     flash(f"Ended {len(rows)} session{'s' if len(rows) != 1 else ''}.", "success")
     return redirect(url_for("account.profile"))
-
-
-def _as_uuid(raw):
-    import uuid
-
-    try:
-        return uuid.UUID(str(raw))
-    except (ValueError, AttributeError, TypeError):
-        return None
 
 
 @bp.route("/activity")

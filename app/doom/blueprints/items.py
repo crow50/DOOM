@@ -34,7 +34,6 @@ from ..security.authz import (
     get_owned_for_update,
     get_owned_or_404,
     owned_query,
-    uuid_or_404,
 )
 from ..security.lookup import LookupUnavailable, lookup_barcode
 from ..security.uploads import UploadRejected, blobs_of, delete_orphaned, store_upload
@@ -166,9 +165,9 @@ def index():
     )
 
 
-@bp.route("/<item_id>")
+@bp.route("/<uuid:item_id>")
 @login_required
-def detail(item_id: str):
+def detail(item_id: uuid.UUID):
     item = get_owned_or_404(Item, item_id)
     location_trail = (
         LocationTree.load(current_user.id).path(item.location_id)
@@ -380,9 +379,9 @@ def quick():
     return page()
 
 
-@bp.route("/<item_id>/file", methods=["POST"])
+@bp.route("/<uuid:item_id>/file", methods=["POST"])
 @login_required
-def file_item(item_id: str):
+def file_item(item_id: uuid.UUID):
     """Assign a location from a list, without opening the full edit form."""
     item = get_owned_or_404(Item, item_id)
 
@@ -443,9 +442,9 @@ def create():
     return render_template("items/form.html", form=form, item=None)
 
 
-@bp.route("/<item_id>/edit", methods=["GET", "POST"])
+@bp.route("/<uuid:item_id>/edit", methods=["GET", "POST"])
 @login_required
-def edit(item_id: str):
+def edit(item_id: uuid.UUID):
     item = get_owned_or_404(Item, item_id)
 
     form = ItemForm(obj=item)
@@ -485,10 +484,10 @@ def edit(item_id: str):
     return render_template("items/form.html", form=form, item=item)
 
 
-@bp.route("/<item_id>/adjust", methods=["POST"])
+@bp.route("/<uuid:item_id>/adjust", methods=["POST"])
 @login_required
 @limiter.limit(v.WRITE_RATE_LIMIT)
-def adjust(item_id: str):
+def adjust(item_id: uuid.UUID):
     """Apply a signed quantity change.
 
     ``movements.adjust`` takes the Item's row lock and works the new count out
@@ -517,9 +516,9 @@ def adjust(item_id: str):
     return redirect(url_for("items.detail", item_id=item.id))
 
 
-@bp.route("/<item_id>/move", methods=["POST"])
+@bp.route("/<uuid:item_id>/move", methods=["POST"])
 @login_required
-def move(item_id: str):
+def move(item_id: uuid.UUID):
     """Move an item to another container.
 
     Both ends are ownership-checked. Validating only the item would let a user
@@ -551,10 +550,10 @@ def move(item_id: str):
     return redirect(url_for("items.detail", item_id=item.id))
 
 
-@bp.route("/<item_id>/checkout", methods=["POST"])
+@bp.route("/<uuid:item_id>/checkout", methods=["POST"])
 @login_required
 @limiter.limit(v.WRITE_RATE_LIMIT)
-def checkout(item_id: str):
+def checkout(item_id: uuid.UUID):
     """Sign some quantity of an item out to a holder.
 
     Custody, not relocation: ``location_id`` is left alone so the item still
@@ -621,9 +620,9 @@ def checkout(item_id: str):
     return redirect(url_for("items.detail", item_id=item_id))
 
 
-@bp.route("/<item_id>/return/<checkout_id>", methods=["POST"])
+@bp.route("/<uuid:item_id>/return/<uuid:checkout_id>", methods=["POST"])
 @login_required
-def check_in(item_id: str, checkout_id: str):
+def check_in(item_id: uuid.UUID, checkout_id: uuid.UUID):
     """Return a checked-out quantity.
 
     The checkout is looked up scoped to an item already resolved by ownership,
@@ -638,7 +637,7 @@ def check_in(item_id: str, checkout_id: str):
 
     record = db.session.execute(
         select(Checkout).where(
-            Checkout.id == uuid_or_404(checkout_id),
+            Checkout.id == checkout_id,
             Checkout.item_id == item.id,
             Checkout.returned_at.is_(None),
         )
@@ -674,9 +673,9 @@ def check_in(item_id: str, checkout_id: str):
     return redirect(url_for("items.detail", item_id=item.id))
 
 
-@bp.route("/<item_id>/delete", methods=["GET", "POST"])
+@bp.route("/<uuid:item_id>/delete", methods=["GET", "POST"])
 @login_required
-def delete(item_id: str):
+def delete(item_id: uuid.UUID):
     item = get_owned_or_404(Item, item_id)
     form = ConfirmForm()
 
@@ -718,17 +717,17 @@ def delete(item_id: str):
     return redirect(url_for("items.index"))
 
 
-@bp.route("/<item_id>/links", methods=["POST"])
+@bp.route("/<uuid:item_id>/links", methods=["POST"])
 @login_required
-def add_link(item_id: str):
+def add_link(item_id: uuid.UUID):
     item = get_owned_or_404(Item, item_id)
     nodes.add_link(item)
     return redirect(url_for("items.detail", item_id=item.id))
 
 
-@bp.route("/<item_id>/links/<link_id>/delete", methods=["POST"])
+@bp.route("/<uuid:item_id>/links/<uuid:link_id>/delete", methods=["POST"])
 @login_required
-def delete_link(item_id: str, link_id: str):
+def delete_link(item_id: uuid.UUID, link_id: uuid.UUID):
     item = get_owned_or_404(Item, item_id)
     nodes.remove_link(item, link_id)
     return redirect(url_for("items.detail", item_id=item.id))
