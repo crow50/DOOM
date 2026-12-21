@@ -26,6 +26,7 @@ quietly altering a control.
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import sys
 import urllib.request
@@ -43,22 +44,47 @@ SOURCE_URL = (
 #: decision rather than an invisible one.
 SOURCE_SHA256 = "424a3e03a17df0a2bc2b3ca749d81b04e79d59cb7aeec8876a5a3f308d0caf51"
 
-MIN_LENGTH = 12      # keep in step with validation.PASSWORD_MIN
-MAX_LENGTH = 128     # keep in step with validation.PASSWORD_MAX
 WANTED = 10_000      # the upper figure ASVS 2.1.7 names
 
 
-def policy_bounds() -> tuple[int, int]:
-    """Read the real bounds out of validation.py rather than trusting constants here."""
-    text = (ROOT / "app" / "doom" / "validation.py").read_text(encoding="utf-8")
+def policy_bounds(path: Path | None = None) -> tuple[int, int]:
+    """Read PASSWORD_MIN and PASSWORD_MAX out of validation.py, without importing it.
+
+    The module is parsed with ast and only literal, top-level assignments are
+    read, so a trailing comment (``PASSWORD_MIN = 12  # was 8``) or a type
+    annotation changes nothing, and importing the ``doom`` package, which would
+    pull in Flask, is not needed. A bound that is missing or is not an integer
+    literal stops the build: guessing a default would let the corpus drift from
+    the policy it exists to match.
+    """
+    path = path or ROOT / "app" / "doom" / "validation.py"
+    wanted = ("PASSWORD_MIN", "PASSWORD_MAX")
     found: dict[str, int] = {}
-    for line in text.splitlines():
-        for name in ("PASSWORD_MIN", "PASSWORD_MAX"):
-            if line.startswith(f"{name} ") or line.startswith(f"{name}="):
-                digits = "".join(c for c in line.split("=", 1)[1] if c.isdigit())
-                if digits:
-                    found[name] = int(digits)
-    return found.get("PASSWORD_MIN", MIN_LENGTH), found.get("PASSWORD_MAX", MAX_LENGTH)
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets, value = [node.target], node.value
+        else:
+            continue
+        for target in targets:
+            if isinstance(target, ast.Name) and target.id in wanted:
+                literal = ast.literal_eval(value) if _is_literal(value) else None
+                if not isinstance(literal, int) or isinstance(literal, bool):
+                    raise SystemExit(f"{path.name}: {target.id} is not an integer literal")
+                found[target.id] = literal
+    missing = [name for name in wanted if name not in found]
+    if missing:
+        raise SystemExit(f"{path.name}: no top-level assignment for {', '.join(missing)}")
+    return found["PASSWORD_MIN"], found["PASSWORD_MAX"]
+
+
+def _is_literal(node: ast.expr) -> bool:
+    try:
+        ast.literal_eval(node)
+    except ValueError:
+        return False
+    return True
 
 
 def main() -> int:

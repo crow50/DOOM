@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import logging
 import re
-import hashlib
 import hmac
 import secrets
 
@@ -42,6 +41,7 @@ from flask import (
     session,
     url_for,
 )
+from itsdangerous import Signer
 from sqlalchemy import select
 
 from .. import nodes
@@ -51,6 +51,7 @@ from ..forms import SharePinForm, ShareTokenForm
 from ..models import DocLink, Item, Location
 from ..security.audit import record_audit
 from ..security.passwords import verify_share_pin
+from ..security.sessions import DIGEST
 from ..security.serializers import public_item, public_location
 
 logger = logging.getLogger(__name__)
@@ -139,25 +140,42 @@ def _resolve(token: str):
     abort(404)
 
 
+#: Names this signer's derived key. A Signer with a salt derives its own key from
+#: SECRET_KEY, so a PIN approval is never a MAC under the key that signs sessions
+#: and CSRF tokens (those use their own salts), and nothing signed there can be
+#: replayed as an approval or the other way round.
+_PIN_SALT = "doom-share-pin"
+
+
+def _pin_signer() -> Signer:
+    return Signer(current_app.secret_key, salt=_PIN_SALT, digest_method=DIGEST)
+
+
+def _pin_message(node) -> bytes:
+    return f"{node.id}:{node.share_token}:{node.share_pin_hash}".encode()
+
+
 def _pin_approval(node) -> str:
     """Bind approval to current credentials without exposing the PIN hash.
 
     Flask sessions are signed, not encrypted. A plain hash of a PIN hash
     would provide a verifier for guesses; use a server-keyed MAC instead.
-    Changing either credential invalidates previously issued approvals.
+    Changing the node, its token or its PIN invalidates previously issued
+    approvals.
     """
-    key = current_app.secret_key
-    if isinstance(key, str):
-        key = key.encode()
-    message = f"share-pin:{node.id}:{node.share_token}:{node.share_pin_hash}"
-    return hmac.new(key, message.encode(), hashlib.sha256).hexdigest()
+    return _pin_signer().get_signature(_pin_message(node)).decode()
 
 
 def _pin_required(node) -> bool:
     if not node.share_pin_hash:
         return False
     approval = session.get(f"{_PIN_OK}{node.id}")
-    return not (isinstance(approval, str) and hmac.compare_digest(approval, _pin_approval(node)))
+    # verify_signature compares in constant time and treats a value that is not
+    # a valid signature (including an approval issued before the salt) as False.
+    return not (
+        isinstance(approval, str)
+        and _pin_signer().verify_signature(_pin_message(node), approval)
+    )
 
 
 def _remember(token: str) -> str:
