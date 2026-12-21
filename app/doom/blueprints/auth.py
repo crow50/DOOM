@@ -25,6 +25,7 @@ from ..security.audit import record_audit
 from ..security import mfa
 from ..security import totp
 from ..security.passwords import hash_password, needs_rehash, verify_password
+from ..security.reauth import reauthenticate
 from ..security.redirects import safe_redirect_target
 
 logger = logging.getLogger(__name__)
@@ -526,12 +527,8 @@ def change_password():
     form = ChangePasswordForm()
 
     if form.validate_on_submit():
-        if not verify_password(current_user.password_hash, form.current_password.data):
+        if not reauthenticate(form.current_password.data, action="password_change_failed"):
             form.current_password.errors.append("That is not your current password.")
-            record_audit(
-                action="password_change_failed", object_type="user",
-                object_id=str(current_user.id), commit=True,
-            )
         else:
             current_user.password_hash = hash_password(form.new_password.data)
 

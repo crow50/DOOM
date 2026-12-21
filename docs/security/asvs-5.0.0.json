@@ -2872,7 +2872,7 @@
       "level": 2,
       "requirement": "Verify that all random numbers and strings which are intended to be non-guessable must be generated using a cryptographically secure pseudo-random number generator (CSPRNG) and have at least 128 bits of entropy. Note that UUIDs do not respect this condition.",
       "status": "Met",
-      "rationale": "Every non-guessable value comes from the secrets module, which is os.urandom, and every one is at least 128 bits: share tokens 256, share handles 128, TOTP secrets 160, recovery codes 64 bits each but single-use, server-side and rate limited rather than offline-attackable. The requirement's note about UUIDs is respected rather than tripped over - row identifiers are UUID4 and are used as identifiers, never as credentials; the one place a UUID travels in a cookie it is inside a MACed session and confers nothing on its own.",
+      "rationale": "Every non-guessable value comes from the secrets module, which is os.urandom, and every one is at least 128 bits: share tokens 256, share handles 128, TOTP secrets 160, recovery codes 60 bits each but single-use, server-side and rate limited rather than offline-attackable. The requirement's note about UUIDs is respected rather than tripped over - row identifiers are UUID4 and are used as identifiers, never as credentials; the one place a UUID travels in a cookie it is inside a MACed session and confers nothing on its own.",
       "evidence": [
         "docs/security/POLICIES.md",
         "app/tests/test_totp.py",

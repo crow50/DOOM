@@ -15,7 +15,7 @@ import logging
 import pathlib
 
 from argon2 import PasswordHasher
-from argon2.exceptions import InvalidHashError, VerifyMismatchError
+from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
 from .. import validation as v
 
@@ -134,13 +134,42 @@ def check_policy(password: str, *, username: str | None = None) -> None:
             )
 
 
-def hash_password(password: str) -> str:
-    """Hash a password for storage.
+def hash_secret(secret: str) -> str:
+    """Hash any low-entropy secret we store: a password, a share PIN, a recovery code.
 
-    The returned string embeds the algorithm, its parameters and the salt, so
-    stored hashes remain verifiable after the cost settings above are raised.
+    The one door to the hasher above, so its parameters are set in one place and
+    no other module needs the hasher object. The returned string embeds the
+    algorithm, its parameters and the salt, so stored hashes remain verifiable
+    after the cost settings are raised.
     """
-    return _hasher.hash(password)
+    return _hasher.hash(secret)
+
+
+def verify_secret(stored_hash: str | None, candidate: str) -> bool:
+    """True if ``candidate`` matches ``stored_hash``; False for anything else.
+
+    A mismatch is the ordinary outcome of a wrong guess and is silent. A stored
+    value that is not a readable hash is data corruption, not a wrong guess, and
+    is logged so the two do not hide behind the same False. A missing hash
+    (``None`` or empty) is False without hashing anything: there is nothing to
+    be timing-equal with, and :func:`verify_password` has its own dummy
+    verification for the one caller where that matters.
+    """
+    if not stored_hash:
+        return False
+    try:
+        _hasher.verify(stored_hash, candidate)
+        return True
+    except VerifyMismatchError:
+        return False
+    except (InvalidHashError, VerificationError):
+        logger.error("invalid_secret_hash_in_database")
+        return False
+
+
+def hash_password(password: str) -> str:
+    """Hash a password for storage. See :func:`hash_secret`."""
+    return hash_secret(password)
 
 
 def verify_password(stored_hash: str | None, candidate: str) -> bool:
@@ -152,20 +181,10 @@ def verify_password(stored_hash: str | None, candidate: str) -> bool:
     (T-02).
     """
     if stored_hash is None:
-        try:
-            _hasher.verify(_DUMMY_HASH, candidate)
-        except Exception:
-            pass
+        verify_secret(_DUMMY_HASH, candidate)
         return False
 
-    try:
-        _hasher.verify(stored_hash, candidate)
-        return True
-    except VerifyMismatchError:
-        return False
-    except InvalidHashError:
-        logger.error("invalid_password_hash_in_database")
-        return False
+    return verify_secret(stored_hash, candidate)
 
 
 def needs_rehash(stored_hash: str) -> bool:
@@ -187,17 +206,11 @@ def needs_rehash(stored_hash: str) -> bool:
 # ---------------------------------------------------------------------------
 
 def hash_share_pin(pin: str) -> str:
-    return _hasher.hash(pin)
+    return hash_secret(pin)
 
 
 def verify_share_pin(stored_hash: str | None, candidate: str) -> bool:
-    if not stored_hash:
-        return False
-    try:
-        _hasher.verify(stored_hash, candidate)
-        return True
-    except Exception:
-        return False
+    return verify_secret(stored_hash, candidate)
 
 
 def constant_time_equals(a: str, b: str) -> bool:

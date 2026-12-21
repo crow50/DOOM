@@ -41,6 +41,7 @@ AUDIT_LABELS: dict[str, str] = {  # nosec B105 - action names that happen to con
     "totp_disabled": "Two-factor disabled",
     "totp_disable_denied": "Two-factor disable refused",
     "recovery_codes_regenerated": "Recovery codes regenerated",
+    "recovery_codes_regenerate_denied": "Recovery code regeneration refused",
     # Sessions
     "session_revoked": "Ended a session",
     "session_revoke_failed": "Failed to end a session",
