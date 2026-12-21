@@ -56,7 +56,7 @@ def profile():
     form = ProfileForm(obj=current_user)
 
     if form.validate_on_submit():
-        incoming_email = (form.email.data or "").strip() or None
+        incoming_email = form.email.data
 
         # ASVS 5.0.0-7.5.1 - full re-authentication before an account
         # attribute that can affect authentication changes.
@@ -91,9 +91,9 @@ def profile():
         # Field by field from a validated form, never **request.form - the
         # same rule as everywhere else, and the reason a posted `is_active`
         # or `session_version` has nothing to bind to (T-10).
-        current_user.display_name = (form.display_name.data or "").strip() or None
+        current_user.display_name = form.display_name.data
         current_user.email = incoming_email
-        current_user.timezone = (form.timezone.data or "").strip() or None
+        current_user.timezone = form.timezone.data
 
         record_audit(
             action="profile_updated", object_type="user",
