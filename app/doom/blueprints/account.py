@@ -40,6 +40,7 @@ from ..forms import (
 from ..models import Attachment, AuditLog, Item, Location, UserSession, utcnow
 from ..security.audit import chain_head_hash, record_audit
 from ..security.authz import coerce_uuid
+from ..security.revocation import end_sessions
 from ..blueprints.labels import qr_data_uri
 from ..security import mfa, totp
 from ..security.reauth import reauthenticate
@@ -148,10 +149,7 @@ def _profile_context() -> dict:
 
     # ASVS 3.3.4 — you cannot revoke what you cannot enumerate.
     sessions = db.session.execute(
-        select(UserSession)
-        .where(UserSession.user_id == current_user.id,
-               UserSession.revoked_at.is_(None))
-        .order_by(UserSession.last_seen_at.desc())
+        UserSession.live_for(current_user).order_by(UserSession.last_seen_at.desc())
     ).scalars().all()
 
     from ..blueprints.auth import SESSION_ID_KEY
@@ -195,36 +193,25 @@ def revoke_session():
     target = (form.session_id.data or "").strip()
     this_session = flask_session.get(SESSION_ID_KEY)
 
-    query = select(UserSession).where(
-        UserSession.user_id == current_user.id,
-        UserSession.revoked_at.is_(None),
-    )
     if target == "others":
         # Everything except the device being used to ask.
-        if this_session:
-            query = query.where(UserSession.id != coerce_uuid(this_session))
+        ended = end_sessions(
+            current_user, action="session_revoked",
+            keep=coerce_uuid(this_session) if this_session else None,
+        )
     else:
         parsed = coerce_uuid(target)
         if parsed is None:
             flash("That session was not found.", "error")
             return redirect(url_for("account.profile"))
-        query = query.where(UserSession.id == parsed)
-
-    rows = db.session.execute(query).scalars().all()
-    for row in rows:
-        row.revoked_at = utcnow()
-
-    record_audit(
-        action="session_revoked", object_type="user",
-        object_id=str(current_user.id), detail=f"{len(rows)} session(s)",
-    )
+        ended = end_sessions(current_user, action="session_revoked", only=parsed)
     db.session.commit()
 
     if target != "others" and str(this_session) == target:
         flash("That was this device — you have been signed out.", "info")
         return redirect(url_for("main.index"))
 
-    flash(f"Ended {len(rows)} session{'s' if len(rows) != 1 else ''}.", "success")
+    flash(f"Ended {ended} session{'s' if ended != 1 else ''}.", "success")
     return redirect(url_for("account.profile"))
 
 
@@ -535,22 +522,7 @@ def _sign_out_other_sessions() -> None:
     from ..blueprints.auth import SESSION_ID_KEY
 
     mine = flask_session.get(SESSION_ID_KEY)
-    rows = db.session.execute(
-        select(UserSession).where(
-            UserSession.user_id == current_user.id,
-            UserSession.revoked_at.is_(None),
-        )
-    ).scalars().all()
-
-    ended = 0
-    for row in rows:
-        if str(row.id) == str(mine):
-            continue
-        row.revoked_at = utcnow()
-        ended += 1
-
-    if ended:
-        record_audit(
-            action="other_sessions_ended", object_type="user",
-            object_id=str(current_user.id), detail=f"{ended} session(s)",
-        )
+    end_sessions(
+        current_user, action="other_sessions_ended",
+        keep=coerce_uuid(mine) if mine else None, audit_empty=False,
+    )
