@@ -64,6 +64,19 @@ A10 and A11 matter little to one person running one instance and a great deal on
 | **Griefer** | Deny the operator access | Knows a username; can hammer the login form | Medium |
 | **Passer-by with a phone** | Tamper with labels | Can rewrite unlocked NFC tags | Low impact, trivially easy |
 
+### Roles: today and proposed
+
+Today the person who runs the deployment holds all operator and administrative power, through the host: the shell, the `.env`, the database, and the commands `flask set-password`, `unlock-user` and `revoke-sessions`. The application itself has no administrator and no role above a user.
+
+| Role | Today | Proposed (future; not decided) |
+|---|---|---|
+| Operator | Exists. The only privileged actor, through the host | Stays. A hosting operator runs the service for others (see above) |
+| Platform administrator | **Does not exist** | An account that administers the deployment (accounts, sign-in methods, SSO, backups, quotas) and, in admin mode, cannot read content ([#69](https://github.com/crow50/DOOM/issues/69), **Planned**) |
+| User | Exists. Every registered account owns its own tree | Unchanged |
+| Workspace roles | **Do not exist**; names are **Open** | Roles inside an organisation ([#67](https://github.com/crow50/DOOM/issues/67), **Planned**) |
+
+**The word "admin" already means three things**, and this model keeps them apart. `doom_admin` is the PostgreSQL role that owns the schema and runs migrations; it is not an application role and the application never holds it (T-35). The *platform administrator* and *admin mode* are proposed application concepts that do not exist yet. The proposal in [#69](https://github.com/crow50/DOOM/issues/69) is to keep `doom_admin` as the database owner and call the application concept platform administration; that vocabulary is **not decided**, and the rows below use "admin" only for the proposed concepts.
+
 ### Operator-access protections
 
 Vocabulary for what a hosting operator can and cannot read, weakest to strongest. The documents claim only the strongest one that is built and verified. **Today: none.**
@@ -205,7 +218,7 @@ Each threat carries the control that answers it. `T-##` identifiers are cited by
 
 ### Planned and Open - not built
 
-Threats that arise once DOOM is run for others. No control in the repository fully answers any of them, so none is in [SECURITY.md](SECURITY.md), which maps built controls only; the *Today* column says what does exist. Search this file for Planned or Open to list the whole backlog. Threats from roles, admin mode, first-run setup, import and SSO are tracked in [#60](https://github.com/crow50/DOOM/issues/60) and will take the identifiers after T-56.
+Threats that arise once DOOM is run for others. No control in the repository fully answers any of them, so none is in [SECURITY.md](SECURITY.md), which maps built controls only; the *Today* column says what does exist. Search this file for Planned or Open to list the whole backlog. T-57 to T-68 come from [#60](https://github.com/crow50/DOOM/issues/60): roles, admin mode, first-run setup, backups, logs, SSO and import. All of them are future, and none is Present.
 
 | ID | Threat | Today | Intended control | Status |
 |---|---|---|---|---|
@@ -218,6 +231,18 @@ Threats that arise once DOOM is run for others. No control in the repository ful
 | T-54 | Compromised release artifact | Base images pinned by digest and dependencies by hash. A tagged release promotes the reviewed image and refuses to publish if its image ID differs. Images are **not signed or attested**, and no protected environment gates publishing | Sign and attest released images; a release environment | **Planned**, [#85](https://github.com/crow50/DOOM/issues/85) |
 | T-55 | Certificate lapse or downgrade on a hosted stack | `make verify-cert` is a manual check. Nothing runs it on a schedule and nothing alerts on expiry | Monitored renewal, expiry alerts, a scheduled `verify-cert` | **Planned**, [#256](https://github.com/crow50/DOOM/issues/256) |
 | T-56 | Host log loss or tampering | Structured JSON to stdout, not shipped off the host (SECURITY.md, accepted risk 6). The database audit chain (T-45) covers application events, not the host | Ship logs off the host and alert on authentication and denial events; would close CONTROL-16.4.3, which is not met today | **Planned**, [#77](https://github.com/crow50/DOOM/issues/77) |
+| T-57 | A stranger signs in first on a reachable fresh server and becomes admin | No admin concept exists: registration creates an ordinary user, so there is nothing to take. The threat exists only if the first account is made an administrator | A one-time setup token printed once in the logs; the setup routes removed once setup completes | **Planned**, [#70](https://github.com/crow50/DOOM/issues/70) |
+| T-58 | A script on a user-mode page switches into admin mode | No admin mode exists | Step-up re-authentication (password and TOTP), a separate short-lived admin session, and a CSRF token on the switch | **Planned**, [#69](https://github.com/crow50/DOOM/issues/69) |
+| T-59 | An admin reads content through the console | No admin console exists. The operator can read everything through the host and the database (section 6). The TOTP seed is **plaintext** in `users.totp_secret`, so any role that can read account tables can generate valid codes for every enrolled user | Admin routes use a database role with no content access, and row-level security returns no content rows in admin mode; tests assert both. **Scope: this defends against a human admin and bugs in the admin console. It does not defend against a compromised `web` process**, which holds the credentials for every role it connects as, and it does not defend against the operator. It also cannot mean what it says until the seed is encrypted and column access withheld, because a role that reads the seed can pass the step-up | **Planned**, [#69](https://github.com/crow50/DOOM/issues/69), after [#65](https://github.com/crow50/DOOM/issues/65) |
+| T-60 | An admin becomes a user by resetting their password | No reset flow and no admin. The operator can already set any password with `flask set-password`, which ends that account's sessions (D-12) | The admin approves; the user completes the reset with a factor the admin does not hold; sessions are revoked; the user sees it in their own audit view | **Open** (the all-factors-lost case), [#71](https://github.com/crow50/DOOM/issues/71) |
+| T-61 | A backup is downloaded in plaintext | Archives are unencrypted and exist only on the host; no route serves a backup. Backups are a proposed platform-administration function ([#69](https://github.com/crow50/DOOM/issues/69)), which is when a download path would appear | Encrypt to a public key made at setup | **Planned**, [#72](https://github.com/crow50/DOOM/issues/72) |
+| T-62 | Logs carry content or personal data | Sensitive keys are redacted and share tokens scrubbed in both logs, and the access log drops the query string. The access log still records client IP, user agent and path, and no test asserts that logs carry no content fields | Log only UUIDs, event types and outcomes; a test fails the build on content fields | **Planned**, [#77](https://github.com/crow50/DOOM/issues/77) |
+| T-63 | The last admin is lost or locked out | No admin exists. Recovering any account today is the operator running `flask set-password` on the host | Recovery codes at setup, a warning when only one admin exists, and documented host-level recovery | **Planned**, [#70](https://github.com/crow50/DOOM/issues/70) |
+| T-64 | An SSO account is linked or taken over through a changed email | No SSO exists; accounts are local, with a password and optional TOTP | Key accounts on issuer and `sub`, never email; verify issuer and audience; validate state, nonce and PKCE; keep a local break-glass admin | **Planned**, [#73](https://github.com/crow50/DOOM/issues/73), after [#67](https://github.com/crow50/DOOM/issues/67) |
+| T-65 | Metadata (UUIDs, sizes, timestamps) shows activity patterns | No admin view exists. The operator can read all metadata in the database, and A6 already notes that history reveals occupancy | Minimum exposure: no per-item counts, coarse sizes, the same in admin mode | **Open**, [#69](https://github.com/crow50/DOOM/issues/69) |
+| T-66 | The private backup key is lost, or stored beside the backups | No backup key exists | Shown once with a save confirmation or shipped to a vault; kept apart from the backups; the restore drill proves it works | **Open**, [#72](https://github.com/crow50/DOOM/issues/72) |
+| T-67 | Bulk import bypasses per-field validation or the per-account quota | No import path exists. Single-item forms enforce the limits in `validation.py`, and uploads the per-account quota (T-46) | Every row goes through the `validation.py` limits and the same quota check as a normal upload; a dry-run preview; hostile files tested | **Planned**, [#76](https://github.com/crow50/DOOM/issues/76) |
+| T-68 | An import format carries external URLs the server fetches | No import path exists, and user URLs are never fetched (T-25) | Off by default with an allowlist, timeouts, size caps, no redirects and private ranges blocked; **or** import never fetches and asks for a re-upload | **Open** (design choice), [#76](https://github.com/crow50/DOOM/issues/76) |
 
 ---
 
