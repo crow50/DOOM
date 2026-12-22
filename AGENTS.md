@@ -44,3 +44,12 @@ DOOM's second data standard is **truth discovery** (TruthFinder-style: weigh con
 - **When it would start to apply.** If DOOM ever queries several providers for one barcode, or adds a bulk import or sync that can overwrite a field a person already set, that is the first PR where truth discovery belongs. Then: keep every claim with its source, using the PROV records above (the provider is a software agent, the response an entity, `wasAttributedTo` it), score sources by how often their suggestions were accepted, edited or rejected by the user, and keep the human's confirmed value as the final word. A user's own edit must outrank any computed score.
 - **Gap.** Whether a suggestion was accepted is not recorded: `barcode_lookup` is audited, but the later `item_updated` carries no before and after values (see the known gaps above). Source reliability cannot be learned until it is. Fix that first and do not build a scorer ahead of it.
 - **Libraries.** None yet, and none chosen. Add one (or a small, tested function over PROV records) in the first PR that actually computes a reliability score, not before.
+
+## Running version
+
+Every DOOM deployment shows which build it is running, so "what is deployed?" is answered from the app and not from memory. The same standard applies to the other projects: Plant Dashboard's Settings > App is the model.
+
+- **Where:** the Account page, under *About this build*: version, build date and short commit. Signed-in users only.
+- **Source:** set at image build time, never typed. The Dockerfile takes `BUILD_COMMIT` and `BUILD_DATE` build arguments and bakes them into `DOOM_BUILD_COMMIT` and `DOOM_BUILD_DATE`. CI passes `github.sha` and the UTC build date in `ci.yml` and in `build-and-push-container.yml`; `make build` and `make up` take the commit and its date from git.
+- **Never:** a version, commit or date typed into a template, a settings file or `.env`. `app/doom/build_info.py` validates both values and shows "unknown" for anything else, so a hand-built image says so rather than guessing.
+- **A new image or workflow that builds the app** must pass both arguments. `tools/tests/test_build_version_wiring.py` fails if one stops.

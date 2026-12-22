@@ -28,6 +28,7 @@ from sqlalchemy import func, select
 
 from .. import validation as v
 from ..audit_labels import AUDIT_LABELS, audit_label
+from ..build_info import build_info
 from ..extensions import db
 from ..forms import (
     ChangePasswordForm,
@@ -166,6 +167,7 @@ def _profile_context() -> dict:
             "quota": v.STORAGE_QUOTA_BYTES,
         },
         recent=[(e, audit_label(e.action)) for e in recent],
+        build=build_info(),
     )
 
 

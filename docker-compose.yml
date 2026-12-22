@@ -101,6 +101,11 @@ services:
       # Named, because the Dockerfile's last stage is `test` and an unnamed
       # build would ship the test suite.
       target: runtime
+      # Shown on the account page. CI passes both; `make build` and `make up`
+      # take them from git (Makefile). Unset, the page says "unknown".
+      args:
+        BUILD_COMMIT: ${DOOM_BUILD_COMMIT:-unknown}
+        BUILD_DATE: ${DOOM_BUILD_DATE:-unknown}
     restart: unless-stopped
     # ASVS 6.4.1 — secrets arrive as read-only files, not environment
     # variables. An env var is inherited by every child process, shows up in

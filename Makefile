@@ -11,6 +11,14 @@ export
 
 COMPOSE := docker compose
 
+# Which build the app reports on the account page (app/doom/build_info.py).
+# Taken from git, never typed. The date is the commit's, not today's, so `make
+# up` leaves a running stack alone until the code changes; CI passes the real
+# build date. `?=` lets an outer environment (CI) win, and outside a git
+# checkout both stay empty and the page says "unknown".
+export DOOM_BUILD_COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null)
+export DOOM_BUILD_DATE   ?= $(shell git log -1 --format=%cs 2>/dev/null)
+
 # Fixed by `name:` in docker-compose.yml. A second checkout on the same host
 # shares it, which is why `make clean` names it before it asks.
 COMPOSE_PROJECT := doom

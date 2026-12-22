@@ -371,7 +371,11 @@ jobs:
               mirrors = ["mirror.gcr.io"]
 
       - name: Build app image
-        run: docker build -f app/Dockerfile --target runtime -t doom-organizer-app:${{ github.sha }} ./app
+        run: |
+          docker build -f app/Dockerfile --target runtime \
+            --build-arg BUILD_COMMIT=${{ github.sha }} \
+            --build-arg BUILD_DATE="$(date -u +%Y-%m-%d)" \
+            -t doom-organizer-app:${{ github.sha }} ./app
 
       - name: Build clamav image
         run: docker build -f clamav/Dockerfile -t doom-organizer-clamav:${{ github.sha }} ./clamav

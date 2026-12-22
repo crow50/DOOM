@@ -129,6 +129,15 @@ COPY --chown=root:root wsgi.py    /srv/doom/wsgi.py
 RUN mkdir -p /var/lib/doom/uploads \
  && chown -R 10001:10001 /var/lib/doom
 
+# Which build this is, shown on the account page (app/doom/build_info.py).
+# CI passes both; an image built by hand without them says "unknown". Declared
+# this late on purpose: a build argument that changes on every commit
+# invalidates every layer after it, so it sits after the slow ones.
+ARG BUILD_COMMIT=unknown
+ARG BUILD_DATE=unknown
+ENV DOOM_BUILD_COMMIT=${BUILD_COMMIT} \
+    DOOM_BUILD_DATE=${BUILD_DATE}
+
 USER 10001:10001
 
 EXPOSE 8000
