@@ -31,6 +31,10 @@ Ranked by what an attacker would want and what a loss would cost the operator.
 | A7 | **Service availability** | The app and its data | An operator locked out of their own inventory; unrecoverable data loss |
 | A8 | **Host and network** | The Docker host and its internal network | Full compromise; pivot to other services on the operator's LAN |
 | A9 | **The audit trail itself** | The record of who did what, and when | An insider who can edit history can hide having taken something — which is why warehouse operations treat this as a primary asset, not a log |
+| A10 | **Tenant key material and backups** | Today this is the backups alone: `make backup` writes the database and the uploads volume as unencrypted archives holding password hashes, TOTP secrets and every upload. **Planned:** keys for envelope encryption or customer-held protection ([#66](https://github.com/crow50/DOOM/issues/66)), and backups encrypted to a key made at setup ([#72](https://github.com/crow50/DOOM/issues/72)). No such keys exist yet | A stolen backup is a full disclosure of A1 to A4. Once keys exist, a lost key can mean lost data |
+| A11 | **Release artifacts and signing identity** | Today the image published to GHCR is unsigned and unattested; a tagged release promotes the exact image that was reviewed, and checks its image ID before publishing. **Planned:** signing, attestation and a protected release environment ([#85](https://github.com/crow50/DOOM/issues/85)) | A tampered image reaches every deployment that pulls it, and the operators of those deployments have no way to tell |
+
+A10 and A11 matter little to one person running one instance and a great deal once other people's data sits on a host the operator runs. A10 is only the backups today; the keys it also names are not built.
 
 **The defining insight of this threat model:** conventional web apps treat the database as the crown jewel because it holds *account* data. Here, the database is a **map to physical property**. A breach does not merely embarrass the operator - it hands a burglar a shopping list with addresses. Every design tradeoff below resolves in favour of protecting A1 and A2.
 
@@ -39,8 +43,10 @@ Ranked by what an attacker would want and what a loss would cost the operator.
 ## 3. Actors
 
 ### Trusted
-- **Operator** - runs the deployment, holds the `.env`, has shell and database access. Trusted absolutely; the system cannot defend against its own root.
+- **Self-hosting operator** - runs the deployment, holds the `.env`, has shell and database access. Trusted absolutely; the system cannot defend against its own root. This is the only operator that exists today, and it is what "operator" means in this model unless it says otherwise.
+- **Hosting operator** *(future, Planned)* - runs the service for other people. Trusted to run it; whether it is also trusted to read their data depends on the operator-access protection chosen in [#66](https://github.com/crow50/DOOM/issues/66) (Open), described under *Operator-access protections* below. How far the model can claim to defend against it is whatever that protection delivers, and today that is nothing.
 - **Authenticated user** - owns their inventory tree. Trusted only with **their own** data. Not trusted with anyone else's, and not trusted to send well-formed input.
+- **Organisation roles** *(future, Planned, names Open)* - a workspace layer above the user, with shared access, offboarding and inactivity lockout ([#67](https://github.com/crow50/DOOM/issues/67)). No organisation, workspace or role exists today: every account is personal.
 
 ### Untrusted
 - **Anonymous internet visitor** - can reach the login page, the registration page, and share URLs. Assumed hostile.
@@ -54,8 +60,20 @@ Ranked by what an attacker would want and what a loss would cost the operator.
 | **Opportunistic scanner** | Any exploitable host | Automated tooling, no interest in this specific target | High - constant background traffic |
 | **Burglar / reconnaissance** | Find valuable goods and their addresses | Browses whatever is publicly reachable; may scrape | **Highest - this is the adversary the domain uniquely attracts** |
 | **Curious acquaintance** | Snoop on another user's inventory | A valid account on the same instance; will edit URLs and IDs | High - the classic IDOR attacker |
+| **Curious tenant** *(future, Planned)* | Read another customer's or organisation's data on a shared deployment | A valid account on a shared deployment; will edit IDs and URLs. The capability is the curious acquaintance's; what changes is whose data sits behind the filter, and so what the operator owes them | High, once a shared mode exists |
 | **Griefer** | Deny the operator access | Knows a username; can hammer the login form | Medium |
 | **Passer-by with a phone** | Tamper with labels | Can rewrite unlocked NFC tags | Low impact, trivially easy |
+
+### Operator-access protections
+
+Vocabulary for what a hosting operator can and cannot read, weakest to strongest. The documents claim only the strongest one that is built and verified. **Today: none.**
+
+1. **Policy only** - no standing access, break-glass only, a customer-visible access log.
+2. **Customer-held keys** - the customer can revoke, but the server sees plaintext while it processes it. A passphrase unwrapped on the server does not stop an operator who patches the server.
+3. **Attested hardware** - the operator cannot read memory and clients can verify that. Trust moves to the chip vendor.
+4. **Client-side keys** - the server holds only ciphertext. The cost is server-side scanning, image re-encoding and search.
+
+Which of these DOOM adopts, and what key recovery looks like, is [#66](https://github.com/crow50/DOOM/issues/66) (Open).
 
 ---
 
@@ -97,6 +115,10 @@ Ranked by what an attacker would want and what a loss would cost the operator.
 | ⑦ | App → cache | TLS, verified against an internal CA, and password-protected, on an internal-only network |
 | ⑧ | App → clamav | Every upload's raw bytes scanned before anything is decoded; fails closed on a match, a timeout, or an unrecognised reply. clamd's `INSTREAM` protocol has no TLS to offer, so this hop alone stays plaintext behind the network boundary |
 | ⑨ | App → filesystem | No user-controlled string ever reaches a filesystem path |
+| ⑩ | Hosting operator → host | **Planned, not built.** No standing shell; break-glass only, logged off the host ([#66](https://github.com/crow50/DOOM/issues/66), [#77](https://github.com/crow50/DOOM/issues/77)). Today the self-hosting operator has a shell by design, and logs are not shipped off the host |
+| ⑪ | Tenant → tenant | **Planned, not built.** Ownership filter plus Postgres row-level security ([#68](https://github.com/crow50/DOOM/issues/68)). The ownership filter is ④ and exists today; no row-level security policy exists |
+
+The diagram above shows the boundaries that exist. ⑩ and ⑪ are listed so the backlog is in one place, and are not drawn.
 
 ---
 
@@ -181,6 +203,22 @@ Each threat carries the control that answers it. `T-##` identifiers are cited by
 | T-35 | Database takeover following any injection | App role is neither superuser nor schema owner; migrations use a **separate** privileged DSN the app never holds |
 | T-36 | A share token being mistaken for an authorisation grant | **The token identifies; the session authorizes.** Public routes resolve to a reduced view and expose no mutating endpoint |
 
+### Planned and Open - not built
+
+Threats that arise once DOOM is run for others. No control in the repository fully answers any of them, so none is in [SECURITY.md](SECURITY.md), which maps built controls only; the *Today* column says what does exist. Search this file for Planned or Open to list the whole backlog. Threats from roles, admin mode, first-run setup, import and SSO are tracked in [#60](https://github.com/crow50/DOOM/issues/60) and will take the identifiers after T-56.
+
+| ID | Threat | Today | Intended control | Status |
+|---|---|---|---|---|
+| T-48 | Cross-tenant read through a missing ownership filter, in a shared deployment | The ownership filter alone (T-18, T-44), with a test that classifies every route and a cross-account test (`test_authz_coverage.py`). No second layer | Postgres row-level security, so a missing filter returns no rows instead of another tenant's | **Planned**, [#68](https://github.com/crow50/DOOM/issues/68) |
+| T-49 | Hosting operator reads customer data | Nothing. No operator-access protection exists, and none is claimed | One of the protections listed under *Operator-access protections* | **Planned**, protection undecided, [#66](https://github.com/crow50/DOOM/issues/66) |
+| T-50 | Customer-held key lost, so data is unrecoverable | No customer-held keys exist | Undecided. Recovery by escrow puts the operator back in the trust path; recovery without it can mean loss | **Open**, [#66](https://github.com/crow50/DOOM/issues/66) |
+| T-51 | A backup leaks, or cannot be restored | Archives are `0600` in a `0700` directory and **not encrypted**, so a leaked backup is a full disclosure. Restore is proven on every push by the restore drill ([#83](https://github.com/crow50/DOOM/issues/83), closed), for unencrypted backups only | Encrypt to a public key made at setup, then drill the encrypted path | Leak: **Planned**, [#72](https://github.com/crow50/DOOM/issues/72). Restore: covered today for unencrypted backups |
+| T-52 | Staff escalate inside an organisation; departed staff keep access | No organisations or roles exist; accounts are personal | A workspace layer with roles, offboarding and inactivity lockout | **Planned**, [#67](https://github.com/crow50/DOOM/issues/67); role names **Open** |
+| T-53 | Integration abuse: SSRF, webhook targets, leaked tokens | No integration exists. The barcode lookup is the one outbound call (T-40 to T-42), and user URLs are never fetched (T-25) | A threat entry before each integration ships | **Planned**, [#78](https://github.com/crow50/DOOM/issues/78) |
+| T-54 | Compromised release artifact | Base images pinned by digest and dependencies by hash. A tagged release promotes the reviewed image and refuses to publish if its image ID differs. Images are **not signed or attested**, and no protected environment gates publishing | Sign and attest released images; a release environment | **Planned**, [#85](https://github.com/crow50/DOOM/issues/85) |
+| T-55 | Certificate lapse or downgrade on a hosted stack | `make verify-cert` is a manual check. Nothing runs it on a schedule and nothing alerts on expiry | Monitored renewal, expiry alerts, a scheduled `verify-cert` | **Planned**, [#256](https://github.com/crow50/DOOM/issues/256) |
+| T-56 | Host log loss or tampering | Structured JSON to stdout, not shipped off the host (SECURITY.md, accepted risk 6). The database audit chain (T-45) covers application events, not the host | Ship logs off the host and alert on authentication and denial events; would close CONTROL-16.4.3, which is not met today | **Planned**, [#77](https://github.com/crow50/DOOM/issues/77) |
+
 ---
 
 ## 6. Explicit non-goals
@@ -215,6 +253,12 @@ What remains after every control above is in place.
 5. **The app is only as current as its dependencies.** `pip-audit`, Trivy and Renovate all run, and the lockfile is hash-pinned and drift-checked. Base images are pinned by digest, so a re-pushed tag goes unused until Renovate proposes it and it is merged - which holds back a same-tag security rebuild just as long. `curlimages/curl`, run by `make verify-internal-tls`, is not pinned. `PIPELINE-NOTES.md` records what runs where.
 6. **clamd's wire protocol is plaintext.** `web` -> `clamav:3310` carries no TLS - clamd's `INSTREAM` protocol has none to offer - unlike the caddy->web, web->db and web->cache hops, which now require TLS verified against an internal CA (`CONTROL-12.3.1`/`12.3.3`, closed). `internal: true`, no route off the host, is the compensating position for this one remaining hop.
 7. **A share token is still a secret in a URL.** Both logs now scrub it — the application's and gunicorn's, in the path and the `Referer` — but a capability URL can still be shoulder-surfed, pasted into a chat, or left in browser history. Rotation is the answer, not redaction.
+
+Three more apply once DOOM is run for others. None describes today's single self-hosted deployment, where the operator is the owner.
+
+8. **"Operator-blind" is a policy, not a guarantee, until a stronger protection ships.** No operator-access protection is claimed, in the same way no ASVS level is claimed (`docs/security/SUMMARY.md`). Until one is built and verified, a hosting operator is trusted with the data ([#66](https://github.com/crow50/DOOM/issues/66)).
+9. **Key recovery trades convenience against blindness.** Escrow lets a customer who loses a key recover data, and puts the operator back in the trust path. No recovery means a lost key is lost data ([#66](https://github.com/crow50/DOOM/issues/66), Open).
+10. **In shared mode, isolation depends on the ownership filter and row-level security together.** Today it depends on the ownership filter alone, because row-level security is not built ([#68](https://github.com/crow50/DOOM/issues/68)).
 
 ---
 
