@@ -8,6 +8,7 @@ from flask import Flask
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import validation as v
+from .build_info import build_info
 from .config import Config, ConfigError
 from .extensions import csrf, db, limiter, login_manager, migrate
 from .localtime import current_zone_name, local_time
@@ -45,10 +46,13 @@ def create_app(config_object: type[Config] = Config) -> Flask:
     _register_template_globals(app)
     _register_cli(app)
 
+    build = build_info()
     logger.info(
         "doom_started",
         extra={"extra_fields": {
             "version": __version__,
+            "build_commit": build["commit"],
+            "build_date": build["date"],
             "public_base_url": app.config["PUBLIC_BASE_URL"],
         }},
     )
