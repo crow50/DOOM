@@ -286,6 +286,8 @@ why. QR codes work everywhere and carry the same URL.
 
 Personal coursework project. Use it however you like.
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) before proposing a change.
+
 Current review: [release security assessment](docs/security/RELEASE-ASSESSMENT.md),
 [ASVS status](docs/security/SUMMARY.md), and [hosted readiness](docs/security/HOSTED-READINESS.md).
 No ASVS level or release readiness is implied by scanner success.
