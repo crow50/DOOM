@@ -8,7 +8,11 @@
 
 A self-hosted inventory management system. A user registers an account and builds a tree of physical places - **sites** (a geographic location, usually with an address), **zones** (a building or open yard within a site), **shelves** (fixed storage), and **bins** (anything you can carry) - recording items at any node in that tree. Any location can hold items directly; the tiers describe scale, not permission. Items carry descriptions, quantities, photographs, uploaded documents, and links to external documentation. Physical labels - QR codes and NFC tags - point at a stable URL for a bin or an item so that scanning a tote in a garage opens a page listing its contents.
 
-The system is designed to run on hardware the operator controls: a laptop, a homelab server, a Raspberry Pi in a workshop. There is no SaaS tenant, no billing, and no email infrastructure.
+The system is designed to run on hardware the operator controls: a laptop, a homelab server, a Raspberry Pi in a workshop.
+
+**Current state.** DOOM is in development and runs as a single deployment, self-hosted by its maintainer, who is also its operator and its only trust root (see [HOSTED-READINESS.md](security/HOSTED-READINESS.md)). That deployment may be published on a public name or kept reachable only by a private one ([PRIVATE-ACCESS.md](PRIVATE-ACCESS.md)); the operator is the same person either way. There is no SaaS tenant, no billing, and no email infrastructure.
+
+**Intended future.** The project is meant to grow into deployments run for others: a dedicated stack for an organisation, and possibly a shared hosted mode. None of that is built. This model describes what is true today and marks where the future state differs: a row that is **Planned** has a settled intent and an issue, a row that is **Open** is a question nobody has decided yet, and no control is listed as present unless it exists in the repository. Billing and email infrastructure are not designed.
 
 ---
 
@@ -185,15 +189,18 @@ Stating these is part of the threat model. An undefended surface that has been r
 
 | Not defended | Why |
 |---|---|
-| A malicious operator or host root | Holds the keys and the disk. Out of any application's reach |
-| Data at rest on a stolen disk | No application-level or disk encryption. Full-disk encryption is the operator's responsibility, and is documented as such |
-| Compromised administrator workstation | Keylogged or session-stolen credentials are indistinguishable from legitimate use |
-| Self-service password reset | Requires SMTP, which a self-hosted deployment cannot assume. Recovery is `make unlock-user`. **Adding email reset would introduce the single most-attacked flow in web authentication** |
-| Multi-user organisations, roles, sharing between accounts | Access model is deliberately personal-plus-share-link. Roles would add a privilege-escalation surface with no current use case |
-| Anti-automation on registration (CAPTCHA) | Self-hosted instances are not open registration targets at meaningful scale. Rate limiting is the proportionate answer |
+| A malicious operator or host root | **Self-hosted: not defended.** The operator holds the keys and the disk and is out of any application's reach. **Hosted: partly addressed, Planned** - which protection is chosen, and so how far an operator can read data, is undecided ([#66](https://github.com/crow50/DOOM/issues/66)). No operator-access protection exists today, so none is claimed |
+| Data at rest on a stolen disk | **Self-hosted:** no application-level or disk encryption. Full-disk encryption is the operator's responsibility; this row is where that is stated. Backups are not encrypted either, and the README says to encrypt them before they leave the host. **Hosted:** envelope encryption is **Planned** ([#66](https://github.com/crow50/DOOM/issues/66)) and encrypting backups to a key made at setup is **Planned** ([#72](https://github.com/crow50/DOOM/issues/72)) |
+| Compromised administrator workstation | Keylogged or session-stolen credentials are indistinguishable from legitimate use. There is no administrator role inside the application; this means the operator's own machine |
+| Self-service password reset | **Open** ([#71](https://github.com/crow50/DOOM/issues/71)). It requires a delivery channel, which a self-hosted deployment cannot assume, and a reset flow is the single most-attacked flow in web authentication. Today recovery is the operator running `flask set-password` (D-12); `make unlock-user` only clears a lockout. The proposed shape is admin-approved and completed by the user with a second factor the admin does not hold |
+| Organisations, roles, and sharing between accounts | **Not built, and now a goal: Planned** ([#67](https://github.com/crow50/DOOM/issues/67), a workspace layer above the user with roles, offboarding and inactivity lockout; role names are Open). Today the access model is personal-plus-share-link: an account sees only its own tree, and a share link shows one node. Roles add a privilege-escalation surface that this model does not yet cover |
+| Regulated data (health, financial and similar) | **Not supported and not a design target**, self-hosted or hosted. **Planned** (tracker [#55](https://github.com/crow50/DOOM/issues/55)): state it in the README, the terms and the UI. Nothing states it in the README or the UI today, and no terms exist yet |
+| Anti-automation on registration (CAPTCHA) | Self-hosted instances are not open registration targets at meaningful scale. Rate limiting is the proportionate answer. A shared deployment would need to revisit this (registration abuse is a hosted-readiness row) |
 | Username enumeration on the registration form | Unavoidable - the form must say a name is taken. Mitigated by rate limiting, accepted openly |
 | NFC tag cloning | Physically unpreventable with cheap NDEF tags. Handled by making the URL a low-value capability rather than a credential |
 | Denial of service at network scale | Requires infrastructure the operator does not have. Application-layer limits only |
+
+Planned and Open rows above cite an issue; none of them is a control that exists. To list the backlog, search this file for the words Planned and Open.
 
 ---
 
