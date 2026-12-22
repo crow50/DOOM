@@ -2116,3 +2116,45 @@ only its admin can change.
 **The workflow is advisory.** It is not a required check. It has no
 `pull_request` trigger, so as a required check it would never report on a pull
 request.
+
+## D-50 — Private names are a setting, not a Caddyfile edit
+
+An operator who reaches DOOM by a Tailscale or LAN name, with nothing public,
+hit a wall: Caddy served only `DOOM_DOMAIN`, refused every other name at the TLS
+handshake, and the one fix was to fork the Caddyfile. Two optional settings
+replace that, both empty by default (`docs/PRIVATE-ACCESS.md`).
+
+**`DOOM_EXTRA_HOSTS`.** Names Caddy also serves, each from its internal CA. They
+sit in a site block of their own because `tls internal` is per block, and on the
+main block it would take a public `DOOM_DOMAIN` off Let's Encrypt. Everything
+else about a site (body limits, security headers, the proxy to the application)
+is one snippet both blocks import, so the two cannot drift. The default is a
+name under `.invalid`, because an empty site address does not parse and a
+Caddyfile has no conditionals.
+
+**`DOOM_TRUSTED_PROXIES`.** Names a proxy whose `X-Forwarded-For` Caddy believes.
+Empty trusts nobody, which is what Caddy did before. It replaces advice in
+`caddy/conf.d/README.md` that did not work: a `servers { trusted_proxies }` block
+in `conf.d` collides with the Caddyfile's own `servers` block, and Caddy refuses
+to start.
+
+**Why a list of names and not "serve any Host".** The list is the allowlist for
+T-14. A catch-all site would answer a Host header an attacker chose, with a
+certificate minted for it on demand.
+
+**What changed for current deployments.** Nothing they can see on HTTPS. On the
+plain HTTP port a `Host` that is not served now gets an empty answer; Caddy's
+automatic redirect, which sent any name somewhere (without the port, and with
+`Server: Caddy`), is off, because every served name has an explicit redirect.
+
+**What this does not do.**
+- It does not make the application aware of the extra names. `PUBLIC_BASE_URL` is
+  still one value, and label "back" links fall back to their default on any other
+  name.
+- A listed trusted proxy can write any client address. Too wide a range, or one
+  clients can reach directly, makes the rate limit and the audit trail say what
+  the client chose. The docs say so; nothing checks it.
+- Caddy's HTTPS port stays published as before. Tailscale Serve is the way in for
+  the tailnet, not the only one.
+- A Tailscale container in the Compose file is not provided. It would tie the
+  stack to one network product; the same two settings work with one.

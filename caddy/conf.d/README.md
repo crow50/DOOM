@@ -9,7 +9,7 @@ matches nothing is how you spell "optional":
 
 | Path | Merged into | For |
 |---|---|---|
-| `conf.d/*.caddy` | the global options block | `email`, `acme_ca`, `trusted_proxies` |
+| `conf.d/*.caddy` | the global options block | `email`, `acme_ca` (not `servers`: see the note in topology A) |
 | `conf.d/site/*.caddy` | the site block | `tls`, anything else site-scoped |
 
 Both are mounted read-only at `/etc/caddy/conf.d`. Restart Caddy after
@@ -38,17 +38,23 @@ when it is true. Your proxy will need to trust this stack's internal CA
 (`make trust-cert` exports it), or you can give this stack the real
 certificate as well, per topology B.
 
-Then declare your proxy trusted, so client addresses survive the hop —
-`conf.d/trusted-proxy.caddy`:
+Then declare your proxy trusted, so client addresses survive the hop. Put the
+address your proxy connects *from* in `.env`, as a space-separated list of
+addresses or CIDR ranges:
 
 ```
-servers {
-	# The address your proxy connects FROM, not the range your clients are on.
-	# Narrow it to the proxy itself. Anything you list here is allowed to tell
-	# this stack who the client is.
-	trusted_proxies static 172.18.0.0/16
-}
+DOOM_TRUSTED_PROXIES=172.18.0.1
 ```
+
+Narrow it to the proxy itself. Anything you list is allowed to tell this stack
+who the client is, so a range your clients can reach directly lets any of them
+forge an address and take a fresh rate-limit bucket (T-07).
+
+> **Do not put this in a `conf.d/*.caddy` file.** An earlier version of this page
+> said to, with a `servers { trusted_proxies ... }` block. The Caddyfile already
+> has a `servers` block (it is where `DOOM_TRUSTED_PROXIES` is read), and Caddy
+> refuses a second one with "cannot have 'servers' global options with
+> duplicate listener addresses", so Caddy would not start.
 
 **Do not skip this.** Without it every visitor arriving through your proxy
 collapses into one per-IP rate-limit bucket and every audit row records the
@@ -56,7 +62,10 @@ proxy's address instead of the client's. Nothing breaks visibly; the
 rate limiting simply stops meaning anything.
 
 Set `DOOM_DOMAIN` to the public name (so this stack's site block matches the
-`Host` your proxy forwards) and `PUBLIC_BASE_URL` to the public URL. The
+`Host` your proxy forwards) and `PUBLIC_BASE_URL` to the public URL. If the
+name is private - a Tailscale or LAN name that is not on the public internet -
+list it in `DOOM_EXTRA_HOSTS` instead, which uses the internal CA rather than
+ACME: [docs/PRIVATE-ACCESS.md](../../docs/PRIVATE-ACCESS.md). The
 second is what every printed QR code and NFC tag is built from, so getting it
 wrong means reprinting labels.
 
