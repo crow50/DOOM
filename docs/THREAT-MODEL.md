@@ -84,7 +84,7 @@ Ranked by what an attacker would want and what a loss would cost the operator.
 | # | Boundary | Crossing rule |
 |---|---|---|
 | ① | Internet → Caddy | TLS only. The sole published port. Request bodies capped before reaching the app |
-| ② | Caddy → web | TLS, verified against an internal CA. `X-Forwarded-For` is **overwritten**, never appended - a client-supplied value must never be believed |
+| ② | Caddy → web | TLS, verified against an internal CA. `X-Forwarded-For` is **overwritten**, never appended - a client-supplied value must never be believed, except from a proxy the operator has listed in `DOOM_TRUSTED_PROXIES` |
 | ② | Caddy → web | Everything is proxied, including `/healthz`. It is the only unauthenticated application route besides login, registration and share pages: it touches no database, returns two bytes, and is exempt from the rate limiter because the container healthcheck polls it every ten seconds. Reachable on purpose; a probe learns only that something answers, and cannot make it cost anything |
 | ③ | Anonymous → authenticated | Argon2id verification, rate limited, timing-equalised |
 | ④ | Authenticated → **this** object | Ownership is a `WHERE` clause on every query. **The single most important boundary in the system** |
@@ -110,7 +110,7 @@ Each threat carries the control that answers it. `T-##` identifiers are cited by
 | T-04 | Session fixation | Session ID rotated on every login |
 | T-05 | Forged session cookie | `SECRET_KEY` required from the environment; startup **fails closed** if missing or default |
 | T-06 | Stolen session outliving a password change | `session_version` compared in the user loader; a bump invalidates every existing session |
-| T-07 | Rate-limit evasion by spoofing `X-Forwarded-For` | Caddy overwrites the header; `ProxyFix` trusts exactly one hop |
+| T-07 | Rate-limit evasion by spoofing `X-Forwarded-For` | Caddy overwrites the header; `ProxyFix` trusts exactly one hop. Caddy trusts no upstream proxy unless `DOOM_TRUSTED_PROXIES` names one (D-50) |
 
 ### Tampering
 
@@ -122,7 +122,7 @@ Each threat carries the control that answers it. `T-##` identifiers are cited by
 | T-11 | Path traversal via filename | Stored names are generated UUIDs. No user string reaches a path - **prevented by construction, not by filtering** |
 | T-12 | Malicious upload (polyglot, embedded script, web shell) | Magic-byte sniff, allowlist, full decode-and-re-encode. SVG and archives rejected outright |
 | T-13 | NFC tag rewritten by a passer-by | `makeReadOnly()` offered after writing; tags are treated as untrusted input regardless |
-| T-14 | Host header poisoning of generated label URLs | URLs built from a configured `PUBLIC_BASE_URL`, never `request.host_url` |
+| T-14 | Host header poisoning of generated label URLs | URLs built from a configured `PUBLIC_BASE_URL`, never `request.host_url`. Caddy serves only `DOOM_DOMAIN` and the names in `DOOM_EXTRA_HOSTS`, and refuses any other name at the TLS handshake (D-50) |
 | T-15 | Lost quantity update under concurrent scans | Row lock, then atomic `UPDATE … SET quantity = quantity + :delta`; never read-modify-write (D-18, D-45) |
 | T-39 | Oversubscribed checkout - two people signing out the last unit at once | The invariant spans two tables, so arithmetic in SQL cannot carry it: the item row is taken with `SELECT … FOR UPDATE` before availability is computed |
 | T-40 | SSRF via the barcode lookup | Provider from a dict in code, never a request; no user-supplied URL; redirects refused; private, loopback, link-local and every other non-global range (including 100.64.0.0/10) blocked (CWE-918) |

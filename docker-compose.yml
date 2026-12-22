@@ -20,6 +20,19 @@ services:
       # unprivileged default ports sent visitors to :443 where nothing
       # listens.
       HTTPS_PORT: ${HTTPS_PORT:-443}
+      # Optional: more names to answer to besides DOOM_DOMAIN (a Tailscale
+      # name, a LAN name), served from Caddy's internal CA, and the proxies
+      # allowed to say who the client is. Explained in docs/PRIVATE-ACCESS.md.
+      #
+      # The first default is a name under the reserved .invalid TLD, not an
+      # empty string, and the difference matters: Caddy applies the default in
+      # {$VAR:default} only to a variable that is unset, so an empty value from
+      # here would reach the Caddyfile as an empty site address and stop it
+      # parsing. Compose's `:-` treats empty and unset alike, which is why the
+      # default lives here as well as in the Caddyfile. The second can be empty:
+      # a trusted_proxies with no addresses trusts nobody.
+      DOOM_EXTRA_HOSTS: ${DOOM_EXTRA_HOSTS:-doom-extra-hosts.invalid}
+      DOOM_TRUSTED_PROXIES: ${DOOM_TRUSTED_PROXIES:-}
     # Verifies gunicorn's certificate for the caddy->web hop (ASVS
     # 5.0.0-12.3.3, 12.3.4) - see the Caddyfile's reverse_proxy block, which
     # is where this is actually used.

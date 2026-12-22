@@ -71,6 +71,10 @@ note on testing from the same LAN under topology C in that README): it tells
 you from this host alone whether DNS, a CGNAT address or the local ports will
 stop the certificate being issued, and it never contacts anything else.
 
+Want it reachable only by a private name - Tailscale, say - with nothing public?
+`DOOM_EXTRA_HOSTS` and `DOOM_TRUSTED_PROXIES` in `.env` do that without editing the
+Caddyfile: [docs/PRIVATE-ACCESS.md](docs/PRIVATE-ACCESS.md).
+
 > **Set `PUBLIC_BASE_URL` in `.env` before printing labels.** It is encoded
 > into every QR code and NFC tag, and a label printed against the wrong
 > address is permanently useless.
@@ -117,6 +121,7 @@ documented as carefully as the code.
 | [SECURITY.md](docs/SECURITY.md) | Which control answers which threat, and where it lives |
 | [DECISIONS.md](docs/DECISIONS.md) | Why each limit, algorithm and tradeoff is what it is |
 | [PIPELINE-NOTES.md](docs/PIPELINE-NOTES.md) | DevSecOps tooling roadmap |
+| [PRIVATE-ACCESS.md](docs/PRIVATE-ACCESS.md) | Reaching DOOM by a Tailscale or LAN name without making anything public |
 | [RESTORE.md](docs/RESTORE.md) | Restoring from a backup, verifying it, and what CI proves |
 | [DEMO.md](docs/DEMO.md) | Run-of-show for presenting it |
 | [security/](docs/security/) | The ASVS 5.0 ledger, the documented policies it requires, the open findings, and how to verify any of it yourself |
