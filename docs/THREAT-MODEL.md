@@ -1,5 +1,7 @@
 # D.O.O.M. - Threat Model
 
+*For: assessors, operators deciding whether to host DOOM for others, and anyone changing a control. Read first: the README. Covers: what is defended, from whom, and what is not.*
+
 *Written before the implementation. Every control in [SECURITY.md](SECURITY.md) traces back to a threat named here, and every deliberate gap is recorded in [DECISIONS.md](DECISIONS.md) rather than left silent.*
 
 ---

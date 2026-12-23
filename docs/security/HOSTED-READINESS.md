@@ -1,5 +1,7 @@
 # Hosted-service readiness
 
+*For: assessors, and anyone planning to run DOOM for other people. Read first: THREAT-MODEL. Covers: what stops being true once other people's data is on a host they do not control, and the evidence needed first.*
+
 **Scope: a public instance exists, and no hosted-service readiness claim is
 made for it.** The maintainer runs a public deployment of this stack, so the
 project is no longer only run locally. That

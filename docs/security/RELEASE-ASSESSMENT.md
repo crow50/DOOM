@@ -1,5 +1,7 @@
 # Release security assessment
 
+*For: assessors and release maintainers. Read first: SUMMARY. Covers: the release recommendation, what is still open, and why.*
+
 **Last reviewed 2026-09-27. Release recommendation: publish v0.2.1. No ASVS
 level is claimed.**
 

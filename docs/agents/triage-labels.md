@@ -1,5 +1,7 @@
 # Triage Labels
 
+*For: coding agents, and the maintainers who configure them. Read first: AGENTS.md. Covers: how the five triage roles map to this repo's labels.*
+
 The skills speak in terms of five canonical triage roles. This file maps those roles to the actual label strings used in this repo's issue tracker.
 
 | Label in mattpocock/skills | Label in our tracker | Meaning                                  |

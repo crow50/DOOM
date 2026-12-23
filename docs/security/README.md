@@ -1,5 +1,7 @@
 # Checking this yourself
 
+*For: assessors who want to check the claims themselves. Read first: SUMMARY. Covers: what each file here is, and the commands that reproduce it.*
+
 Nothing in this directory asks to be believed. Every claim below is one you can
 re-run, and the reason there is no archive of past runs is that an archive is
 exactly the thing a sceptical reader cannot use — see D-40.
