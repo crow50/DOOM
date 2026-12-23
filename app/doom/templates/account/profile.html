@@ -154,17 +154,6 @@
 </section>
 
 <section class="panel">
-  <h2>About this build</h2>
-  {# Set at image build time from CI (app/doom/build_info.py), never typed by
-     hand. Shown to signed-in users only; the page is behind login_required. #}
-  <p class="small">
-    DOOM {{ build.version }} -
-    built <strong>{{ build.date or 'unknown' }}</strong>,
-    commit <code>{{ build.commit or 'unknown' }}</code>.
-  </p>
-</section>
-
-<section class="panel">
   <div class="panel-head">
     <h2>Recent activity</h2>
     <a class="button button-small button-quiet" href="{{ url_for('account.activity') }}">See all</a>
@@ -183,5 +172,16 @@
   {% else %}
     <p class="empty">Nothing recorded yet.</p>
   {% endif %}
+</section>
+
+<section class="panel">
+  <h2>About this build</h2>
+  {# Set at image build time from CI (app/doom/build_info.py), never typed by
+     hand. Shown to signed-in users only; the page is behind login_required. #}
+  <p class="small">
+    DOOM {{ build.version }} -
+    built <strong>{{ build.date or 'unknown' }}</strong>,
+    commit <code>{{ build.commit or 'unknown' }}</code>.
+  </p>
 </section>
 {% endblock %}

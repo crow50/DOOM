@@ -49,6 +49,12 @@ class TestAccountPageShowsIt:
         assert SHA[:7] in body
         assert SHA[:8] not in body, "only the short commit is shown"
 
+    def test_it_sits_below_the_activity_section(self, client):
+        make_user("alice")
+        login(client, "alice")
+        body = client.get("/account/").get_data(as_text=True)
+        assert body.index("Recent activity") < body.index("About this build")
+
     def test_an_image_without_build_values_says_unknown(self, client, monkeypatch):
         make_user("alice")
         monkeypatch.delenv("DOOM_BUILD_COMMIT", raising=False)
