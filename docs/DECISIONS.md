@@ -2184,12 +2184,16 @@ time zone to get wrong.
 **NFC.** A tag holds the same URL as the label, so it expires with it. No separate
 setting.
 
-**What this does not do, on purpose.** The issue proposed rotating the token whenever
-sharing is revoked, so that an old URL could never come back. That is not done. The
-label page promises that a printed label is permanent, and rotating on every switch-off
-would silently kill every label already stuck on a bin the first time someone paused
-sharing. So a link switched off and on again, or renewed after it expired, is the same
-URL. The explicit rotate action, behind a confirmation, remains the way to retire one.
-If a "switch off and retire the link" choice is wanted, it is a small addition to the
-same form; it needs a decision first.
-
+**Revoking: keep the link, or retire it.** The issue proposed rotating the token
+whenever sharing is revoked, so an old URL could never come back. Doing that to every
+switch-off would silently kill every printed label the first time someone paused
+sharing, and the label page promises a printed label is permanent. So it is a choice on
+the same form, off by default: switch sharing off and, if wanted, tick *Also retire this
+link*. Ticked, the token and short code are replaced, so the old URL, and every label or
+NFC tag carrying it, opens nothing even if sharing is switched on again; the audit row is
+a token rotation with the detail "retired when sharing was switched off". It is refused
+if sharing is left on in the same save, so a retire is never inferred. Unticked, a link
+switched off and on again, or renewed after it expired, is the same URL, as before. The
+separate rotate action, behind a confirmation, still retires a link while leaving sharing
+on. Retire has no confirmation page of its own: ticking it is the confirmation, and the
+form says what it does.

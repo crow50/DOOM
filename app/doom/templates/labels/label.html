@@ -62,6 +62,15 @@
     <div class="field checkbox">
       {{ form.enabled }} {{ form.enabled.label }}
     </div>
+    <div class="field checkbox">
+      {{ form.retire }} {{ form.retire.label }}
+    </div>
+    <p class="muted small">
+      Untick sharing above and tick this to retire the link for good: every
+      label already printed and every NFC tag written for it stops working,
+      even if you share again later. Leave it unticked to pause sharing and
+      keep the same link.
+    </p>
     {{ field(form.expires) }}
     <p class="muted small">
       Counted from this save. Once the time passes, the link opens for nobody,

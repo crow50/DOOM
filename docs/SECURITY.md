@@ -255,7 +255,7 @@ Boundary ⑫ in the threat model. Each control is pinned by the test named.
 | T-73 Browser features abused | `Permissions-Policy`: `camera=(self)`, the rest denied. No NFC directive (Open) | `security/headers.py`; `tests/test_headers.py` |
 | T-74 TOTP replay | `totp_last_step` refuses a consumed step | `blueprints/auth.py`, `security/totp.py`; `tests/test_totp.py`, `tests/test_mfa.py` |
 | T-75 Warning fatigue | HSTS sent unconditionally, `max-age=31536000; includeSubDomains`, no preload. Gating it on a publicly trusted certificate is Open | `security/headers.py`, `caddy/Caddyfile`; `tests/test_headers.py` |
-| T-76 Replayed share URL | Replayable by design; rate limits, optional PIN, rotation, and an optional expiry (default none) that the token lookup enforces, so an expired link is a 404 like an unknown one. Turning sharing off keeps the token; rotate retires it (D-51) | `nodes.py`, `models.py`, `blueprints/labels.py`; `tests/test_share_expiry.py` |
+| T-76 Replayed share URL | Replayable by design; rate limits, optional PIN, rotation, and an optional expiry (default none) that the token lookup enforces, so an expired link is a 404 like an unknown one. Turning sharing off keeps the token unless the owner also ticks retire; rotate retires it too (D-51) | `nodes.py`, `models.py`, `blueprints/labels.py`; `tests/test_share_expiry.py` |
 
 ### Infrastructure
 

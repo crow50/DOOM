@@ -237,3 +237,80 @@ class TestNothingLeaksPublicly:
         token = _share(alice_item, expires_at=datetime.now(timezone.utc) + timedelta(days=2))
         body = open_share(client, token).get_data(as_text=True).lower()
         assert "expire" not in body
+
+
+class TestRetiringTheLink:
+    """Switching sharing off can also retire the token for good (D-51)."""
+
+    def _save(self, client, node, **data):
+        return client.post(f"/labels/item/{node.id}", data=data)
+
+    def test_without_the_option_the_same_link_comes_back(self, client, alice, alice_item):
+        login(client, "alice")
+        self._save(client, alice_item, enabled="y")
+        db.session.refresh(alice_item)
+        token = alice_item.share_token
+        self._save(client, alice_item)                    # off, nothing else
+        self._save(client, alice_item, enabled="y")       # on again
+        db.session.refresh(alice_item)
+        assert alice_item.share_token == token
+        assert open_share(client, token).status_code == 200
+
+    def test_with_the_option_the_old_link_never_comes_back(self, client, alice, alice_item):
+        login(client, "alice")
+        self._save(client, alice_item, enabled="y")
+        db.session.refresh(alice_item)
+        old = alice_item.share_token
+        old_code = alice_item.short_code
+
+        self._save(client, alice_item, retire="y")        # off, and retire
+        db.session.refresh(alice_item)
+        assert alice_item.visibility == "private"
+        assert alice_item.share_token != old
+        assert alice_item.short_code != old_code
+        assert alice_item.share_expires_at is None
+
+        self._save(client, alice_item, enabled="y")       # share again
+        db.session.refresh(alice_item)
+        assert open_share(client, old).status_code == 404
+        assert open_share(client, alice_item.share_token).status_code == 200
+
+    def test_a_retired_link_stops_a_page_already_open(self, client, alice, alice_item):
+        login(client, "alice")
+        self._save(client, alice_item, enabled="y")
+        db.session.refresh(alice_item)
+        visitor = client.application.test_client()
+        page = open_share(visitor, alice_item.share_token, follow_redirects=False).headers["Location"]
+        assert visitor.get(page).status_code == 200
+        self._save(client, alice_item, retire="y")
+        assert visitor.get(page).status_code == 404
+
+    def test_it_refuses_to_retire_while_still_sharing(self, client, alice, alice_item):
+        login(client, "alice")
+        self._save(client, alice_item, enabled="y")
+        db.session.refresh(alice_item)
+        token = alice_item.share_token
+        self._save(client, alice_item, enabled="y", retire="y", expires="7")
+        db.session.refresh(alice_item)
+        assert alice_item.share_token == token
+        assert alice_item.visibility == "shared"
+        assert alice_item.share_expires_at is None, "nothing at all was saved"
+
+    def test_it_is_audited_as_a_rotation(self, client, alice, alice_item):
+        login(client, "alice")
+        self._save(client, alice_item, enabled="y")
+        self._save(client, alice_item, retire="y")
+        details = db.session.execute(
+            db.select(AuditLog.detail).where(AuditLog.action == "share_token_rotated")
+        ).scalars().all()
+        assert details == ["retired when sharing was switched off"]
+
+    def test_the_plain_rotate_action_is_unchanged(self, client, alice, alice_item):
+        login(client, "alice")
+        self._save(client, alice_item, enabled="y")
+        db.session.refresh(alice_item)
+        old = alice_item.share_token
+        client.post(f"/labels/item/{alice_item.id}/rotate", data={})
+        db.session.refresh(alice_item)
+        assert alice_item.share_token != old
+        assert alice_item.visibility == "shared"

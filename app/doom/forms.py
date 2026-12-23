@@ -472,6 +472,10 @@ class ShareForm(FlaskForm):
         validators=[Optional(), Length(min=v.SHARE_PIN_MIN, max=v.SHARE_PIN_MAX)],
     )
     clear_pin = BooleanField("Remove the existing PIN")
+    # Only meaningful when sharing is being switched off: it also retires the
+    # link's token, so the old URL cannot be brought back by switching sharing
+    # on again. Off by default, because a printed label carries that token.
+    retire = BooleanField("Also retire this link when sharing is switched off")
     # How long the link works, counted from this save. "keep" is the default so
     # saving a PIN change does not quietly reset or drop an expiry; the other
     # values are the only ones accepted, so a posted number of days that is not
