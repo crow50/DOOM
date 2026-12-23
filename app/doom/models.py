@@ -338,9 +338,26 @@ class ShareableMixin:
     # it invites reuse of something the user already types elsewhere.
     share_pin_hash: Mapped[str | None] = mapped_column(String(255))
 
+    # Optional end of the link's life. NULL, the default and the state of every
+    # link made before this column existed, means it does not expire. A link
+    # past this moment is dead to the public exactly like an unshared one: the
+    # lookup in ``nodes.find_shared`` filters on it, so no route can forget to
+    # (T-76).
+    share_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     @property
     def is_shared(self) -> bool:
+        """The owner's setting: sharing is on. It may have run out; see is_live."""
         return self.visibility == "shared" and bool(self.share_token)
+
+    @property
+    def is_expired(self) -> bool:
+        return self.share_expires_at is not None and utcnow() >= self.share_expires_at
+
+    @property
+    def is_live(self) -> bool:
+        """Sharing is on and the link has not run out: it opens for a stranger."""
+        return self.is_shared and not self.is_expired
 
 
 # ---------------------------------------------------------------------------

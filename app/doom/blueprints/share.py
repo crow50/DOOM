@@ -134,7 +134,7 @@ def _resolve(token: str):
         action="access_denied",
         object_type="share",
         object_id=f"{token[:12]}…",
-        detail="unknown or revoked share token",
+        detail="unknown, revoked or expired share token",
         commit=True,
     )
     abort(404)
