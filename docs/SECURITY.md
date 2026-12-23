@@ -242,6 +242,21 @@ client and an SSRF hole.
 | Secret leakage into logs | Redaction filter on sensitive-looking keys | `security/logging.py` |
 | T-16 Repudiation | `audit_log` + `movements`; denied access recorded too | `security/audit.py` |
 
+### Browser and user device
+
+Boundary ⑫ in the threat model. Each control is pinned by the test named.
+
+| Threat | Control | Where |
+|---|---|---|
+| T-69 Session cookie stolen or replayed | `__Host-doom_session`, `Secure`, `HttpOnly`, `SameSite=Lax`; 12-hour absolute and 60-minute idle limits; a list of signed-in devices with revoke; password re-entry for sensitive actions | `config.py`, `validation.py`, `blueprints/auth.py`, `blueprints/account.py`, `security/reauth.py`; `tests/test_session_timeouts.py` |
+| T-70 Pages cached after sign-out | `Cache-Control: no-store`, `Pragma`, `Vary: Cookie` on signed-in responses; `Clear-Site-Data` on sign-out | `security/headers.py`, `blueprints/auth.py`; `tests/test_asvs_l2.py`, `tests/test_asvs_l1_closure.py` |
+| T-71 Secrets in URLs leak via Referer | `Referrer-Policy: same-origin` - **not** `no-referrer`, which breaks Flask-WTF's HTTPS check; tokens scrubbed from both logs | `security/headers.py`, `caddy/Caddyfile`, `security/logging.py`; `tests/test_headers.py` |
+| T-72 Clickjacking, sniffing | CSP `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `nosniff`, COOP and CORP `same-origin` (the last two are not pinned by a test) | `security/headers.py`, `caddy/Caddyfile`; `tests/test_headers.py` |
+| T-73 Browser features abused | `Permissions-Policy`: `camera=(self)`, the rest denied. No NFC directive (Open) | `security/headers.py`; `tests/test_headers.py` |
+| T-74 TOTP replay | `totp_last_step` refuses a consumed step | `blueprints/auth.py`, `security/totp.py`; `tests/test_totp.py`, `tests/test_mfa.py` |
+| T-75 Warning fatigue | HSTS sent unconditionally, `max-age=31536000; includeSubDomains`, no preload. Gating it on a publicly trusted certificate is Open | `security/headers.py`, `caddy/Caddyfile`; `tests/test_headers.py` |
+| T-76 Replayed share URL | Replayable by design; rate limits, optional PIN, rotation. Expiry is Planned | `blueprints/share.py`, `blueprints/labels.py` |
+
 ### Infrastructure
 
 | Threat | Control | Where |
