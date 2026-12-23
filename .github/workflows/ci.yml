@@ -60,6 +60,7 @@ jobs:
     outputs:
       images: ${{ steps.diff.outputs.images }}
       smoke: ${{ steps.diff.outputs.smoke }}
+      code: ${{ steps.diff.outputs.code }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -75,16 +76,28 @@ jobs:
           if [ "$EVENT" = "schedule" ] || [ "$EVENT" = "workflow_dispatch" ]; then
             echo "images=true" >> "$GITHUB_OUTPUT"
             echo "smoke=true" >> "$GITHUB_OUTPUT"
+            echo "code=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$EVENT" = "pull_request" ]; then base="$PR_BASE"; else base="$PUSH_BEFORE"; fi
           if [ -z "$base" ] || ! git cat-file -e "$base" 2>/dev/null; then
             echo "images=true" >> "$GITHUB_OUTPUT"
             echo "smoke=true" >> "$GITHUB_OUTPUT"
+            echo "code=true" >> "$GITHUB_OUTPUT"
             echo "base commit unavailable to diff against; treating as relevant"
             exit 0
           fi
           changed=$(git diff --name-only "$base" "$HEAD_SHA")
+          # "code" is anything that is not documentation: the app tests and the
+          # restore drill exercise running code, so a diff of only docs/, top-level
+          # Markdown and the issue and pull request templates cannot change what they
+          # prove. lint-and-compile always runs, and it holds the checks that read
+          # the docs (the ledger, the docs index, the private-access test).
+          if echo "$changed" | grep -qvE '^(docs/|[^/]+\.md$|\.github/ISSUE_TEMPLATE/|\.github/PULL_REQUEST_TEMPLATE\.md$)'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
           if echo "$changed" | grep -qE '^(app/|caddy/|clamav/|db/|\.github/workflows/ci\.yml)'; then
             echo "images=true" >> "$GITHUB_OUTPUT"
           else
@@ -133,6 +146,9 @@ jobs:
       - run: make lint
 
   test:
+    # Skipped, and so reported as passed, when the diff is only documentation.
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     # Without this a hung step burns the default six hours of runner time before
     # anyone finds out. Nothing here legitimately takes more than a few minutes.
@@ -279,6 +295,9 @@ jobs:
   # database or the uploads could not have been green. Encrypted backups (#72)
   # slot in as a second pass through the same four steps.
   restore-drill:
+    # As for test: nothing to restore-drill when only documentation changed.
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
