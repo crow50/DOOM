@@ -19,11 +19,11 @@ from __future__ import annotations
 import uuid
 
 from flask import abort, flash, url_for
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from .extensions import db
 from .forms import ConfirmForm, DocLinkForm
-from .models import DocLink, Item, Location
+from .models import DocLink, Item, Location, utcnow
 from .security.audit import record_audit
 from .security.authz import get_owned_or_404
 
@@ -74,14 +74,21 @@ def detail_url(node_type: str, node_id: uuid.UUID | str) -> str:
 
 
 def find_shared(token: str) -> Node | None:
-    """The node whose share token this is, if it is currently shared.
+    """The node whose share token this is, if it is shared and has not expired.
 
     Both tables are searched because a token addresses a node without saying
     which kind it is. Not owner-scoped: see the module docstring.
     """
+    now = utcnow()
     for model in _MODELS.values():
         node = db.session.execute(
-            select(model).where(model.share_token == token, model.visibility == "shared")
+            select(model).where(
+                model.share_token == token,
+                model.visibility == "shared",
+                # An expired link is a miss, the same as an unknown one: the
+                # caller 404s and cannot tell them apart (T-76, D-06).
+                or_(model.share_expires_at.is_(None), model.share_expires_at > now),
+            )
         ).scalar_one_or_none()
         if node is not None:
             return node

@@ -2158,3 +2158,38 @@ automatic redirect, which sent any name somewhere (without the port, and with
   the tailnet, not the only one.
 - A Tailscale container in the Compose file is not provided. It would tie the
   stack to one network product; the same two settings work with one.
+
+---
+
+## D-51 — Share links can expire; switching sharing off still keeps the link
+
+A leaked share link worked until someone remembered to revoke it. Sharing now takes
+an optional expiry (#74).
+
+**What it is.** A choice on the label page, counted from the save: never, or 1, 7, 30,
+90 or 365 days. The default is never, and saving the form without touching the choice
+leaves whatever is set. It is stored as `share_expires_at` on locations and items;
+`NULL` means no expiry, which is what every existing link keeps. Switching sharing off
+clears it.
+
+**Where it is enforced.** In `nodes.find_shared`, the one lookup that turns a token
+into a page. A link at or past its time is a miss, so it answers the same 404 as an
+unknown token, and a page a visitor already has open stops at its next request, because
+the node is looked up again every time. The audit row says "unknown, revoked or expired",
+and the response does not say which. The signed-in owner's own pages are unaffected.
+
+**Why a list, not a date picker.** Nobody types a date on a phone, and a list has no
+time zone to get wrong.
+
+**NFC.** A tag holds the same URL as the label, so it expires with it. No separate
+setting.
+
+**What this does not do, on purpose.** The issue proposed rotating the token whenever
+sharing is revoked, so that an old URL could never come back. That is not done. The
+label page promises that a printed label is permanent, and rotating on every switch-off
+would silently kill every label already stuck on a bin the first time someone paused
+sharing. So a link switched off and on again, or renewed after it expired, is the same
+URL. The explicit rotate action, behind a confirmation, remains the way to retire one.
+If a "switch off and retire the link" choice is wanted, it is a small addition to the
+same form; it needs a decision first.
+

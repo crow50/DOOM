@@ -55,7 +55,7 @@
           {% else %}
             <span class="badge badge-unfiled">unfiled</span>
           {% endif %}
-          {% if item.is_shared %}<span class="badge badge-shared">shared</span>{% endif %}
+          {% if item.is_live %}<span class="badge badge-shared">shared</span>{% elif item.is_shared %}<span class="badge">expired</span>{% endif %}
         </li>
       {% endfor %}
     </ul>

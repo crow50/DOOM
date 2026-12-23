@@ -17,6 +17,7 @@ import base64
 import io
 import logging
 import uuid
+from datetime import timedelta
 
 import qrcode
 from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
@@ -28,7 +29,7 @@ from .. import nodes
 from .. import validation as v
 from ..extensions import db
 from ..forms import ConfirmForm, ShareForm
-from ..models import Item, Location, new_share_token, new_short_code
+from ..models import Item, Location, new_share_token, new_short_code, utcnow
 from ..security.audit import record_audit
 from ..security.authz import get_owned_or_404
 from ..security.passwords import hash_share_pin
@@ -119,8 +120,19 @@ def label(node_type: str, node_id: uuid.UUID):
         if form.enabled.data:
             ensure_label(node)
             node.visibility = "shared"
+            choice = form.expires.data
+            if choice == v.SHARE_EXPIRY_NEVER:
+                node.share_expires_at = None
+            elif choice in v.SHARE_EXPIRY_DAYS:
+                node.share_expires_at = utcnow() + timedelta(
+                    days=v.SHARE_EXPIRY_DAYS[choice]
+                )
+            # "keep": leave whatever is set, so editing a PIN does not touch it.
         else:
             node.visibility = "private"
+            # Switching sharing off forgets the expiry. Left in place, turning
+            # it on again later would resurrect an old end date.
+            node.share_expires_at = None
 
         if form.clear_pin.data:
             node.share_pin_hash = None
@@ -129,7 +141,10 @@ def label(node_type: str, node_id: uuid.UUID):
 
         record_audit(
             action="share_updated", object_type=node_type, object_id=str(node.id),
-            detail=node.visibility,
+            detail=node.visibility + (
+                f", expires {node.share_expires_at:%Y-%m-%d %H:%M} UTC"
+                if node.share_expires_at else ""
+            ),
         )
         db.session.commit()
         flash("Sharing settings saved.", "success")

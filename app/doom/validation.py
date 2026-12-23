@@ -80,6 +80,24 @@ CONTEXT_WORDS = (
 SHARE_PIN_MIN = 4
 SHARE_PIN_MAX = 32
 
+#: How long a share link may be made to last, counted from the save. The value
+#: is the number of days; "never" clears any expiry and "keep" leaves whatever
+#: is set. Offered as a list rather than a date picker so a phone user is not
+#: typing a date, and so there is no time zone to get wrong. The default for a
+#: link nobody has set an expiry on is no expiry (T-76).
+SHARE_EXPIRY_KEEP = "keep"
+SHARE_EXPIRY_NEVER = "never"
+SHARE_EXPIRY_DAYS = {"1": 1, "7": 7, "30": 30, "90": 90, "365": 365}
+SHARE_EXPIRY_CHOICES = (
+    (SHARE_EXPIRY_KEEP, "Leave as it is"),
+    (SHARE_EXPIRY_NEVER, "Never"),
+    ("1", "In 1 day"),
+    ("7", "In 7 days"),
+    ("30", "In 30 days"),
+    ("90", "In 90 days"),
+    ("365", "In 1 year"),
+)
+
 # ---------------------------------------------------------------------------
 # Inventory content
 # ---------------------------------------------------------------------------

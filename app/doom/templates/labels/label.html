@@ -41,9 +41,15 @@
 <section class="panel">
   <h2>Sharing</h2>
 
-  {% if node.is_shared %}
+  {% if node.is_expired and node.is_shared %}
     <p class="flash flash-warning">
-      Anyone with this link can see this page without signing in.
+      This link expired on {{ node.share_expires_at|local_time }} {{ local_zone() }}.
+      It opens for nobody. Choose a new time below to make it work again.
+    </p>
+  {% elif node.is_shared %}
+    <p class="flash flash-warning">
+      Anyone with this link can see this page without signing in{% if node.share_expires_at %},
+      until {{ node.share_expires_at|local_time }} {{ local_zone() }}{% else %}, and it does not expire{% endif %}.
     </p>
   {% else %}
     <p class="muted small">
@@ -56,6 +62,12 @@
     <div class="field checkbox">
       {{ form.enabled }} {{ form.enabled.label }}
     </div>
+    {{ field(form.expires) }}
+    <p class="muted small">
+      Counted from this save. Once the time passes, the link opens for nobody,
+      exactly as if sharing were off; the printed label itself is not changed.
+      Your own signed-in pages are unaffected.
+    </p>
     {{ field(form.pin, placeholder="optional") }}
     <div class="field checkbox">
       {{ form.clear_pin }} {{ form.clear_pin.label }}

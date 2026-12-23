@@ -15,7 +15,7 @@
           {% if preview.count %}
             <span class="muted small">{{ preview.count }} item{{ 's' if preview.count != 1 }}</span>
           {% endif %}
-          {% if node.is_shared %}<span class="badge badge-shared">shared</span>{% endif %}
+          {% if node.is_live %}<span class="badge badge-shared">shared</span>{% elif node.is_shared %}<span class="badge">expired</span>{% endif %}
 
           {# A closed container is a black hole. Showing what is inside without
              opening it is the entire point. #}
