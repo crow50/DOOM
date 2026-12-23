@@ -3,9 +3,14 @@ name: Semgrep
 # Every push, not just main: this branch carried a Blocking finding for weeks
 # that CI never saw, because the job only fired on main and on pull requests
 # and there was no pull request.
+#
+# Push only, not also pull_request: for a branch with a pull request the two
+# triggers ran this twice per commit on the same code. The check run from the
+# push is attached to the pull request's head commit, so the pull request, and a
+# required check named "Semgrep Scan", see it there. What this gives up: a pull
+# request from a fork is not scanned, which does not arise on this repository.
 on:
   push:
-  pull_request:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
