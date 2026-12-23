@@ -39,3 +39,6 @@ htmlcov/
 # make preview (#218)
 preview/.run/
 smoke/artifacts/
+
+# Review screenshots (python tools/screenshots.py)
+/screenshots/
