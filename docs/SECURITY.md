@@ -1,5 +1,7 @@
 # D.O.O.M. - Security Controls
 
+*For: assessors, and anyone changing a control. Read first: THREAT-MODEL. Covers: which control answers each threat, where it lives, and which test pins it.*
+
 Every control below answers a threat named in [THREAT-MODEL.md](THREAT-MODEL.md)
 and names the file that implements it. Reasoning behind the specific numbers
 and algorithms is in [DECISIONS.md](DECISIONS.md).

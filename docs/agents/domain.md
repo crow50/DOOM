@@ -1,5 +1,7 @@
 # Domain Docs
 
+*For: coding agents, and the maintainers who configure them. Read first: AGENTS.md. Covers: where an agent looks for domain context before exploring this repo.*
+
 How the engineering skills should consume this repo's domain documentation when exploring the codebase.
 
 ## Before exploring, read these

@@ -117,6 +117,7 @@ documented as carefully as the code.
 
 | Document | What it answers |
 |---|---|
+| [docs/README.md](docs/README.md) | Which document to read for what you are doing: operator, contributor or assessor |
 | [THREAT-MODEL.md](docs/THREAT-MODEL.md) | What is being defended, from whom, and what is explicitly *not* defended |
 | [SECURITY.md](docs/SECURITY.md) | Which control answers which threat, and where it lives |
 | [DECISIONS.md](docs/DECISIONS.md) | Why each limit, algorithm and tradeoff is what it is |

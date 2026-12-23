@@ -1,5 +1,7 @@
 # Documented security policies
 
+*For: assessors. Read first: SECURITY. Covers: the documented policies that ASVS asks for by name, and the constant and test that enforce each.*
+
 Several ASVS requirements ask not for a control but for a *documented* one:
 that the application define its validation rules, its anti-automation
 response, its authorization model, its session limits, its key lifecycle and

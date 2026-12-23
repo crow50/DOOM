@@ -1,5 +1,7 @@
 # D.O.O.M. - Security Decisions
 
+*For: assessors, and anyone changing a limit, an algorithm or a control. Read first: THREAT-MODEL, then SECURITY. Covers: why each limit and tradeoff is what it is, including the risks that were accepted.*
+
 Why each limit, algorithm and tradeoff is what it is. [SECURITY.md](SECURITY.md)
 says *what* is enforced and where; this says *why*, including the places where
 the answer was to accept a risk rather than remove it.

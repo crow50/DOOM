@@ -1,5 +1,7 @@
 # Demo run-of-show
 
+*For: whoever presents DOOM. Read first: the README. Covers: a twelve-minute run-of-show, reproducible from a cold start.*
+
 Roughly 12 minutes with questions. Everything here is reproducible from a cold
 start; commands are copy-pasteable.
 

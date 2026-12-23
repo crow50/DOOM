@@ -1,5 +1,7 @@
 # Private access
 
+*For: operators who reach DOOM by a private name such as a Tailscale or LAN name. Read first: the README quick start. Covers: the two settings that allow it and the steps, with nothing made public.*
+
 Reach DOOM by a name that never touches the public internet - a Tailscale name,
 a LAN name - alongside `DOOM_DOMAIN`, with nothing exposed and nothing to
 rebuild. Two optional settings in `.env`, both empty by default. A deployment

@@ -1,5 +1,7 @@
 # DevSecOps pipeline
 
+*For: contributors and release maintainers. Read first: CONTRIBUTING. Covers: what CI runs today, what it does not, and why.*
+
 Current release decisions are governed by the
 [security assessment](security/RELEASE-ASSESSMENT.md), not a green scanner count.
 Unfixed findings are now included in both image gates. No blanket OS risk
