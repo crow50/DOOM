@@ -2199,3 +2199,40 @@ switched off and on again, or renewed after it expired, is the same URL, as befo
 separate rotate action, behind a confirmation, still retires a link while leaving sharing
 on. Retire has no confirmation page of its own: ticking it is the confirmation, and the
 form says what it does.
+
+---
+
+## D-52 — What is claimed about operator access, and how a lost key is recovered
+
+**Status: Accepted, 2026-12-23** (#66). Nothing described here is built.
+
+A deployment run for other people raises two questions the project had not answered: what
+the documents may claim about who can read stored data, and what happens when a key is
+lost. Until now the answer was "nothing is claimed", and that stands.
+
+**What is claimed: no operator-access protection.** The documents claim none until a
+protection above policy-only (no standing access, break-glass only, a customer-visible
+access log) is built and verified, in the same way no ASVS level is claimed. "Operator-blind"
+is a policy, not a guarantee. Until then a hosting operator is trusted with the data. The
+four protections, weakest to strongest, are listed in the threat model.
+
+**Key loss: keyslots plus a printed recovery kit, no escrow.** Once keys exist, a customer
+can add several keyslots and print a recovery kit. The operator holds no recovery copy,
+because a copy puts the operator back in the trust path, which defeats the point of having
+keys. The cost is stated when a key is made: a customer who loses both the key and the kit
+loses the data.
+
+**Left open on purpose, each with what makes it work:**
+- **Envelope encryption** (a per-tenant data key wrapped by a vault or KMS key) is accepted
+  as a later option. It becomes work when the first deployment for another customer is
+  committed. It would address the open ledger controls CONTROL-13.2.1 and 13.3.1; that
+  mapping is not confirmed.
+- **Customer-held keys** are a possible feature, not a promise, until a customer needs them.
+- **The two backup-key statements that contradict each other** (#61) are reconciled when the
+  key inventory is written. The recommended wording is that restoring needs the backup key.
+
+**What this changes in the documents.** The threat model's asset A10, the hosting-operator
+actor, boundary 10, threats T-49 and T-50, two rows of section 6 and residual risks 8 and 9
+now say this. T-50 moves from Open to Planned. #72 (encrypted backups) no longer waits on
+this decision; where the private backup key lives and who holds it is its own open question.
+
