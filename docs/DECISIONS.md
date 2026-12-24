@@ -2273,6 +2273,14 @@ changes `web`'s image or configuration, Compose has already stopped the old cont
 `web` is down; a refusal does not leave a half-migrated app serving. `make upgrade` stays as the explicit
 re-run.
 
+**Developer targets (#51).** `make migrate` and `make baseline` write a new migration file, which needs a
+writable filesystem, so they run a developer-only `migrate-dev` service (profile `dev`, root, writable layer,
+every capability still dropped) with the same mounted secret files. They no longer pass the admin DSN,
+`SECRET_KEY` or the Redis password with `docker run -e`, and the known-leak list in
+`tools/secret-env-allowlist.txt` is empty. Autogenerate reports the two full-text search indexes as changed
+even on a database that was just migrated (Postgres prints the expression differently from the model), so
+"`make migrate` finds no changes" is not yet a usable CI check.
+
 **Consequence for restore.** `make up` now creates the (empty) schema, so a restore into a fresh install
 needs `FORCE=1`, and the restore drill's "prove the database is empty" check reads the `users` and
 `audit_log` tables instead of counting tables.

@@ -17,16 +17,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def render():
+def render(*profiles):
     """The compose file as Compose resolves it. No secrets/ or .env needed."""
     with tempfile.TemporaryDirectory() as tmp:
         shutil.copy(ROOT / "docker-compose.yml", tmp)
         env = {**os.environ, "PUBLIC_BASE_URL": "https://example.invalid"}
+        flags = [arg for p in profiles for arg in ("--profile", p)]
         out = subprocess.run(
-            ["docker", "compose", "config", "--format", "json"],
+            ["docker", "compose", *flags, "config", "--format", "json"],
             cwd=tmp, env=env, capture_output=True, text=True, check=True,
         )
     return json.loads(out.stdout)["services"]
+
+
+def render_with_profile(profile):
+    return render(profile)
 
 
 def secret_names(service):
@@ -79,6 +84,44 @@ class MigrateServiceTests(unittest.TestCase):
         self.assertIn("no-new-privileges:true", migrate["security_opt"])
         self.assertNotIn("ports", migrate)
         self.assertEqual(list(migrate["networks"]), ["internal"])
+
+
+@unittest.skipUnless(shutil.which("docker"), "docker compose is not installed")
+class MigrateDevServiceTests(unittest.TestCase):
+    """`make migrate` and `make baseline` run through migrate-dev (#51)."""
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            cls.services = render_with_profile("dev")
+        except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+            raise unittest.SkipTest("docker compose config is unavailable: %s" % exc)
+
+    def test_migrate_dev_is_developer_only(self):
+        # Behind a profile, so make up never starts it.
+        self.assertNotIn("migrate-dev", render())
+        self.assertIn("migrate-dev", self.services)
+
+    def test_migrate_dev_has_the_admin_password_as_a_file_and_web_does_not(self):
+        dev = self.services["migrate-dev"]
+        self.assertIn("doom_postgres_password", secret_names(dev))
+        self.assertNotIn("doom_postgres_password", secret_names(self.services["web"]))
+        self.assertEqual(dev["environment"]["DB_CONNECT_PASSWORD_FILE"], "/run/secrets/doom_postgres_password")
+
+    def test_migrate_dev_can_write_the_migration_it_generates(self):
+        dev = self.services["migrate-dev"]
+        self.assertFalse(dev.get("read_only"))
+        self.assertEqual(dev["user"], "root")
+
+    def test_the_recipes_use_the_service_and_pass_no_secret(self):
+        makefile = (ROOT / "Makefile").read_text()
+        for target in ("migrate", "baseline"):
+            start = makefile.index("\n%s:" % target)
+            recipe = makefile[start:makefile.index("\n.PHONY", start + 1)]
+            self.assertIn("migrate-dev", recipe, target)
+            self.assertNotIn("docker run", recipe, target)
+            self.assertNotRegex(recipe, r"(?<![\w-])-e\s+\w+=", target)
+        self.assertNotIn("ADMIN_DSN", makefile)
 
 
 if __name__ == "__main__":
