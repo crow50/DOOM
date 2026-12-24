@@ -447,6 +447,11 @@ services:
     build:
       context: ./clamav
     restart: unless-stopped
+    # An init as PID 1 reaps orphaned children (#191). clamd used to be PID 1 and
+    # does not wait() on processes it did not start, so an exited freshclam stayed
+    # defunct for the life of the container. Docker mounts its own init, so the
+    # image is unchanged, and the hardening below applies to it as before.
+    init: true
     volumes:
       # Signature updates persist across restarts. Without this, every
       # restart re-downloads the full database instead of an incremental one.
