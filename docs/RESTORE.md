@@ -9,6 +9,30 @@ archive (`doom-uploads-<stamp>.tar.gz`). Every photo and document lives in the
 uploads volume, not in Postgres, so a restore needs both. Always keep the two files
 with the same stamp together.
 
+## Encrypted backups
+
+`make backup-key` makes the backup key once. It keeps only the **public** half, in
+`secrets/backup_public.asc`, and shows the **private** half once, asking you to type
+`SAVED` before it keeps anything. Print it with your recovery codes and store the paper
+apart from this host and from the backups. From then on `make backup` writes
+`doom-db-<stamp>.sql.gz.gpg` and `doom-uploads-<stamp>.tar.gz.gpg`. This host, a
+scheduled job and anyone who steals the files can make or hold them but not read them.
+
+**If you lose the private key, every encrypted backup is unrecoverable. Nobody can
+get it back**, including the operator, and no copy is escrowed (D-52, D-56). Replacing the
+key (`make backup-key FORCE=1`) does not make old backups readable with the new one.
+
+To restore, pass the key file:
+
+```sh
+make restore DB=backups/doom-db-<stamp>.sql.gz.gpg UPLOADS=backups/doom-uploads-<stamp>.tar.gz.gpg KEY=backup-private-key.asc FORCE=1
+```
+
+Both archives are decrypted and checked in full before the database is touched, so a
+wrong key is refused with nothing changed. Type the key in from the paper into a file, or
+store it in a vault; `make backup-key KEY_OUT=path` writes it to a file (0600) instead of
+showing it, for a vault or for CI. It needs `gpg` on the host (`apt install gnupg`).
+
 Neither archive contains `secrets/` or `.env`. Keep a separate copy of those two,
 stored apart from the archives. A host rebuilt without them gets new generated
 passwords (the database roles are re-created from the new ones, so that works) and a
@@ -76,7 +100,11 @@ every push and pull request:
 5. Twice more, leaving out the database leg and then the uploads leg, and requiring
    the comparison to **fail**. A drill that skipped a leg cannot go green.
 
-It does not cover encrypted backups (#72), a restore onto a host with a different
+6. The same four steps again through an encrypted backup (a key is made, the backup is
+   sealed to it, the restore uses the private key), then a restore with a **different**
+   key, which must be refused and leave the database empty.
+
+It does not cover a restore onto a host with a different
 `secrets/`, or restoring across application versions. Run the same steps by hand
 before relying on any of those.
 

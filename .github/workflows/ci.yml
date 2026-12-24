@@ -369,6 +369,24 @@ jobs:
           echo "$out"
           echo "$out" | grep -q "FAIL: the uploads volume does not match" || { echo "it failed, but not for the expected reason"; exit 1; }
 
+      # The same drill through an encrypted backup (#72): make a key, seal the
+      # backup to it, wipe, restore with the private key, compare. Then a
+      # different key must be refused and leave the database empty.
+      - name: Encrypted backup - back up with a new key
+        run: DRILL_ENCRYPT=1 tools/restore-drill.sh before
+      - name: Encrypted backup - wipe, then restore with the private key
+        run: |
+          tools/restore-drill.sh wipe
+          tools/restore-drill.sh restore
+      - name: Encrypted backup - head hash and uploads checksums are unchanged
+        run: tools/restore-drill.sh after
+      - name: Encrypted backup - the restored database still enforces the role split
+        run: make verify-db-roles
+      - name: Encrypted backup - a wrong key is refused and changes nothing
+        run: |
+          tools/restore-drill.sh wipe
+          tools/restore-drill.sh wrong-key
+
       - name: Show container state and logs on failure
         if: failure()
         run: make logs-dump

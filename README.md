@@ -229,10 +229,16 @@ either step fails (database down, volume unreadable) exits non-zero and keeps
 neither file. The archives hold password hashes, TOTP secrets and every upload,
 so they are created `0600` in a `0700` directory (an existing `backups/` is
 tightened to `0700`; archives from earlier versions are not changed - `chmod`
-them yourself). They are not encrypted; encrypt them before they leave the host.
+them yourself). Run `make backup-key` once and every later backup is **encrypted**
+to a key made there: this host keeps only the public half, so it can make backups
+but not read them. The private half is shown once; print it with your recovery codes
+and keep the paper somewhere that is not this host. Lose it and every encrypted
+backup is unrecoverable. Until you run it, `make backup` says `NOT ENCRYPTED`, and
+backups from before that stay as they were.
 
 **Restoring.** `make restore DB=backups/doom-db-<stamp>.sql.gz
-UPLOADS=backups/doom-uploads-<stamp>.tar.gz` takes both. It checks both
+UPLOADS=backups/doom-uploads-<stamp>.tar.gz` takes both (add
+`KEY=path/to/backup-private-key.asc` for encrypted ones, which end in `.gpg`). It checks both
 archives first, then restores the database in a single transaction, so a
 failure changes nothing, and prints `restore complete` only when everything
 succeeded. It **refuses to run if the database already holds tables**: restore
