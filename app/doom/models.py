@@ -994,6 +994,12 @@ class AuditLog(UUIDMixin, db.Model):
     detail: Mapped[str | None] = mapped_column(String(500))
     ip: Mapped[str | None] = mapped_column(String(64))
 
+    #: The workspace the actor was acting in (#67, D-55). No ForeignKey either, for the
+    #: same reason as ``actor_user_id``: the trail outlives what it describes. Rows
+    #: written before this column existed, and events with no workspace (a failed
+    #: sign-in), have None.
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -1008,6 +1014,7 @@ class AuditLog(UUIDMixin, db.Model):
     __table_args__ = (
         Index("ix_audit_actor_created", "actor_user_id", "created_at"),
         Index("ix_audit_action_created", "action", "created_at"),
+        Index("ix_audit_workspace_created", "workspace_id", "created_at"),
         Index("ix_audit_seq", "seq"),
     )
 
@@ -1030,6 +1037,11 @@ class AuditLog(UUIDMixin, db.Model):
             self.detail or "",
             self.ip or "",
         ]
+        # Added after rows already existed. A row with no workspace serialises
+        # exactly as before, so every earlier hash still verifies; a row with one
+        # protects it too. The prefix and the separator keep the two shapes apart.
+        if self.workspace_id is not None:
+            parts.append(f"ws:{self.workspace_id}")
         return "\x1f".join(parts)
 
     def compute_hash(self) -> str:

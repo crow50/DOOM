@@ -2399,6 +2399,20 @@ not caught by it; removing owners stays a manual step (demote, then remove).
 
 Still to build: audit events that carry the workspace.
 
+**Audit events carry the workspace (2026-12-24, part 6, the last).** `audit_log` has a nullable `workspace_id`, set to
+the workspace the signed-in person is acting in (or named explicitly when the event is about a different one:
+switching, joining, leaving, a lockout). An event with nobody signed in, such as a failed sign-in, has none. Like
+`actor_user_id` it has no foreign key, so the trail outlives the workspace. **It is inside the hash chain**, so
+rewriting which workspace an event belongs to is detected. **Rows written before it existed still verify**: a row without
+a workspace serialises exactly as it always did, and one with a workspace appends a `ws:<id>` part, so no earlier hash
+changed and `make audit-verify` passes across both shapes. Working out the workspace cannot stop an event being
+recorded: a failed lookup records the event without one. There is no page that reads a workspace's trail yet; the
+column and its index are there for it.
+
+With this, #67 is built as D-55 decided it: roles, the workspace owning the data, invitations, offboarding and
+switching, the inactivity lockout, and audit events with the workspace. What it does not do, so it is not claimed:
+row-level security across tenants (#68), the admin and user mode split (#69) and SSO (#73), which build on this.
+
 ---
 
 ## D-56 - Backups are encrypted to a public key; the private key is printed, not kept

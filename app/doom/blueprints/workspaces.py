@@ -148,7 +148,8 @@ def switch():
     session[SESSION_KEY] = str(member.workspace_id)
     record_audit(
         action="workspace_switched", object_type="workspace",
-        object_id=str(member.workspace_id), detail=f"as {member.role}",
+        object_id=str(member.workspace_id), workspace_id=member.workspace_id,
+        detail=f"as {member.role}",
     )
     db.session.commit()
     return redirect(url_for("workspaces.index"))
@@ -248,7 +249,8 @@ def join():
     invite.used_by_id = current_user.id
     record_audit(
         action="workspace_joined", object_type="workspace",
-        object_id=str(invite.workspace_id), detail=f"as {invite.role}",
+        object_id=str(invite.workspace_id), workspace_id=invite.workspace_id,
+        detail=f"as {invite.role}",
     )
     db.session.commit()
 
@@ -337,7 +339,8 @@ def leave():
 
     record_audit(
         action="workspace_left", object_type="workspace",
-        object_id=str(member.workspace_id), detail=f"{member.role}",
+        object_id=str(member.workspace_id), workspace_id=member.workspace_id,
+        detail=f"{member.role}",
     )
     db.session.delete(member)
     db.session.commit()
