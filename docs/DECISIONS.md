@@ -2334,3 +2334,35 @@ The threat model's controls for roles stay **Planned** until the route-by-role m
 **Still to build, in order:** the role checks and route-by-role matrix; moving `owner_id` to the workspace on
 locations, items, attachments and NFC tags; inviting and offboarding members; the inactivity lockout itself;
 audit events carrying the workspace.
+
+---
+
+## D-56 - Backups are encrypted to a public key; the private key is printed, not kept
+
+**Status: Accepted, 2026-12-23, built 2026-12-24** (#72). EJ's answer on where the private key lives: "Print
+with codes".
+
+`make backup` wrote password hashes, TOTP secrets and every upload as plain archives. `make backup-key` now
+makes an OpenPGP keypair (ed25519 for certifying, cv25519 for encryption). **This host keeps only the public
+key**, in `secrets/backup_public.asc`, so `make backup`, a scheduled job and the operator can make a backup but
+not read one. The **private key is shown once** and the public half is only kept after the person types
+`SAVED`, so cancelling leaves nothing behind. The private key is meant to be **printed with the recovery
+codes** and held apart from the host and the backups, the same pattern as the recovery kit in D-52: never held
+by the operator, no escrow. `KEY_OUT=path` writes it to a 0600 file instead, for a vault or CI.
+
+**Losing the private key makes every encrypted backup unrecoverable.** That is stated when the key is made and
+in the restore guide. Replacing the key needs `FORCE=1` and does not make old backups readable with the new one.
+
+**Restore needs the key.** `make restore ... KEY=<private key file>` decrypts into memory and a throwaway keyring
+deleted on exit. Both archives are decrypted and checked in full before the database is touched, so a wrong or
+missing key is refused with nothing changed. This is the wording #61 resolves: restoring needs the backup key.
+
+**Why GnuPG.** It is on every host and CI runner, streams, and a restore needs nothing but the private key. An
+age or rage binary would be tidier but is not installed anywhere here, and a Python library would add a locked
+dependency to the application image for a host-side job. Revisit if age becomes ubiquitous.
+
+**Not done, on purpose.** Backups made before a key exists are not re-encrypted, and a host without a key still
+backs up in the clear, with a loud message, so a person who has not saved a key is never locked out of their own
+backups. The key is not made by `make init`, because `init` is non-interactive and a key nobody saw is worse than
+none. Splitting the key between two people, and the key inventory (#61), are not built. The private key is not
+passphrase-protected: it is meant to live on paper.

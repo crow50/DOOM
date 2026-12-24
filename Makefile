@@ -631,22 +631,90 @@ trust-cert: ## Export Caddy's root CA for installing on a demo phone
 # The uploads archive is streamed over stdout rather than written through a bind
 # mount: the container runs as uid 10001 and cannot necessarily write to a host
 # directory, which fails silently and leaves an empty archive.
+# Encrypted backups (#72, D-56). The public key is the only half that lives on
+# this host, so `make backup` (and any scheduled job) can make backups but not
+# read them; the private key is shown once by `make backup-key` and kept by a
+# person, printed with the recovery codes. Losing it makes every encrypted backup
+# unrecoverable, and nothing here can get it back. GnuPG, because it is on every
+# host and in CI, streams, and a restore needs nothing but the private key.
+BACKUP_PUBKEY ?= secrets/backup_public.asc
+
 .PHONY: backup
-backup: ## Back up BOTH the database and the uploaded files
+backup: ## Back up BOTH the database and the uploaded files (encrypted once make backup-key has run)
 	@set -euo pipefail; umask 077; \
 	mkdir -p $(BACKUP_DIR); chmod 700 $(BACKUP_DIR); \
-	db=$(BACKUP_DIR)/doom-db-$(STAMP).sql.gz; \
-	up=$(BACKUP_DIR)/doom-uploads-$(STAMP).tar.gz; \
-	ok=; trap '[ -n "$$ok" ] || { rm -f "$$db" "$$up"; echo "backup FAILED - no archives kept" >&2; }' EXIT; \
-	$(COMPOSE) exec -T db pg_dump -U $(POSTGRES_ADMIN_USER) -d $(POSTGRES_DB) | gzip > "$$db"; \
-	gzip -dc "$$db" | tail -n 5 | grep -q 'PostgreSQL database dump complete' \
+	ext=; home=; fpr=; \
+	if [ -s "$(BACKUP_PUBKEY)" ]; then \
+		command -v gpg >/dev/null || { echo "gpg is needed to encrypt backups (apt install gnupg)" >&2; exit 1; }; \
+		ext=.gpg; home=$$(mktemp -d); \
+		gpg --homedir "$$home" --batch --quiet --import "$(BACKUP_PUBKEY)" 2>/dev/null \
+			|| { echo "$(BACKUP_PUBKEY) is not a usable public key" >&2; exit 1; }; \
+		fpr=$$(gpg --homedir "$$home" --list-keys --with-colons 2>/dev/null | awk -F: '/^fpr/ {print $$10; exit}'); \
+	fi; \
+	work=$$(mktemp -d "$(BACKUP_DIR)/.work.XXXXXX"); \
+	db=$(BACKUP_DIR)/doom-db-$(STAMP).sql.gz$$ext; \
+	up=$(BACKUP_DIR)/doom-uploads-$(STAMP).tar.gz$$ext; \
+	ok=; trap '[ -z "$$home" ] || { gpgconf --homedir "$$home" --kill all >/dev/null 2>&1 || true; rm -rf "$$home"; }; rm -rf "$$work"; [ -n "$$ok" ] || { rm -f "$$db" "$$up"; echo "backup FAILED - no archives kept" >&2; }' EXIT; \
+	seal() { gpg --homedir "$$home" --batch --yes --quiet --trust-model always --compress-algo none -r "$$fpr" -o "$$2" -e "$$1"; \
+		{ gpg --homedir "$$home" --batch --list-packets "$$2" 2>/dev/null || true; } | grep -qE 'pubkey enc packet|tag=1 ' \
+			|| { echo "$$2 was not encrypted" >&2; exit 1; }; }; \
+	$(COMPOSE) exec -T db pg_dump -U $(POSTGRES_ADMIN_USER) -d $(POSTGRES_DB) | gzip > "$$work/db.gz"; \
+	gzip -dc "$$work/db.gz" | tail -n 5 | grep -q 'PostgreSQL database dump complete' \
 		|| { echo "the database dump is incomplete" >&2; exit 1; }; \
-	$(COMPOSE) exec -T web tar czf - -C /var/lib/doom uploads > "$$up"; \
-	tar tzf "$$up" > /dev/null || { echo "the uploads archive is unreadable" >&2; exit 1; }; \
+	$(COMPOSE) exec -T web tar czf - -C /var/lib/doom uploads > "$$work/uploads.tgz"; \
+	tar tzf "$$work/uploads.tgz" > /dev/null || { echo "the uploads archive is unreadable" >&2; exit 1; }; \
+	if [ -n "$$ext" ]; then seal "$$work/db.gz" "$$db"; seal "$$work/uploads.tgz" "$$up"; \
+	else mv "$$work/db.gz" "$$db"; mv "$$work/uploads.tgz" "$$up"; fi; \
 	ok=1; \
 	echo; echo "  $$db"; echo "  $$up"; echo; \
 	echo "A database dump alone is NOT a backup here - every photo and"; \
-	echo "document lives in the uploads volume, not in Postgres."
+	echo "document lives in the uploads volume, not in Postgres."; \
+	if [ -n "$$ext" ]; then \
+		echo; echo "Encrypted to the key in $(BACKUP_PUBKEY). Restoring needs the private key:"; \
+		echo "  make restore DB=... UPLOADS=... KEY=path/to/backup-private-key.asc"; \
+	else \
+		echo; echo "NOT ENCRYPTED: these files hold password hashes, TOTP secrets and every upload."; \
+		echo "Run 'make backup-key' once to make a key; later backups are encrypted."; \
+	fi
+
+# Makes the backup keypair. The private half is shown ONCE (or written to
+# KEY_OUT for a vault or CI) and is never kept here; only the public half is
+# written, and only after the person confirms they have saved the private one, so
+# declining leaves nothing behind. An existing key is not replaced without
+# FORCE=1, because backups made with the old key can then only be read with it.
+.PHONY: backup-key
+backup-key: ## Make the backup key: keeps the public half here, shows the private half once
+	@set -euo pipefail; umask 077; \
+	command -v gpg >/dev/null || { echo "gpg is needed (apt install gnupg)" >&2; exit 1; }; \
+	if [ -s "$(BACKUP_PUBKEY)" ] && [ -z "$(FORCE)" ]; then \
+		echo "a backup key already exists ($(BACKUP_PUBKEY))." >&2; \
+		echo "A new key cannot read backups made with the old one. Run again with FORCE=1 to replace it." >&2; \
+		exit 1; \
+	fi; \
+	home=$$(mktemp -d); \
+	trap 'gpgconf --homedir "$$home" --kill all >/dev/null 2>&1 || true; rm -rf "$$home"' EXIT; \
+	g=(gpg --homedir "$$home" --batch --quiet --pinentry-mode loopback --passphrase ''); \
+	"$${g[@]}" --quick-generate-key "DOOM backup key" ed25519 cert never 2>/dev/null; \
+	fpr=$$(gpg --homedir "$$home" --list-keys --with-colons 2>/dev/null | awk -F: '/^fpr/ {print $$10; exit}'); \
+	"$${g[@]}" --quick-add-key "$$fpr" cv25519 encr never 2>/dev/null; \
+	"$${g[@]}" --armor --export "$$fpr" > "$$home/public.asc"; \
+	"$${g[@]}" --armor --export-secret-keys "$$fpr" > "$$home/private.asc"; \
+	if [ -n "$(KEY_OUT)" ]; then \
+		install -m 600 "$$home/private.asc" "$(KEY_OUT)"; \
+		echo "private key written to $(KEY_OUT) (0600). Move it somewhere that is not this host."; \
+	else \
+		echo; \
+		echo "  BACKUP KEY - shown once. Print it with your recovery codes and keep the"; \
+		echo "  paper somewhere that is not this host. Anyone with it can read every backup;"; \
+		echo "  if you lose it, every encrypted backup is unrecoverable and nobody can help."; \
+		echo; echo "  Fingerprint: $$fpr"; echo; \
+		cat "$$home/private.asc"; echo; \
+		read -p "Type SAVED once you have printed or stored it (anything else cancels): " ans; \
+		[ "$$ans" = "SAVED" ] || { echo "cancelled: no key was set up" >&2; exit 1; }; \
+	fi; \
+	mkdir -p "$$(dirname "$(BACKUP_PUBKEY)")"; \
+	install -m 644 "$$home/public.asc" "$(BACKUP_PUBKEY)"; \
+	echo "public key kept in $(BACKUP_PUBKEY); make backup now encrypts."
 
 # Relations in the public schema that do not belong to an extension: what makes
 # a database "not empty" for `make restore`.
@@ -668,16 +736,34 @@ RESTORE_GRANTS ?= $(COMPOSE) run --rm migrate flask db-grants
 # or not at all. "restore complete" is the last thing printed, and only if
 # everything before it succeeded. The uploads are extracted by the web
 # container's own user, so they come back owned by it.
+#
+# An archive ending in .gpg is encrypted (#72) and needs KEY=<the private key
+# file>. The key is imported into a throwaway keyring that is deleted on exit.
+# Both archives are decrypted and checked in full BEFORE the database is touched,
+# so a wrong key is refused with nothing changed.
 .PHONY: restore
-restore: ## Restore a backup pair into an EMPTY database: make restore DB=... UPLOADS=... [FORCE=1]
-	@test -n "$(DB)" || { echo "usage: make restore DB=backups/doom-db-*.sql.gz UPLOADS=backups/doom-uploads-*.tar.gz [FORCE=1]"; exit 1; }
-	@set -euo pipefail; \
+restore: ## Restore a backup pair into an EMPTY database: make restore DB=... UPLOADS=... [KEY=...] [FORCE=1]
+	@test -n "$(DB)" || { echo "usage: make restore DB=backups/doom-db-*.sql.gz[.gpg] UPLOADS=backups/doom-uploads-*.tar.gz[.gpg] [KEY=private-key.asc] [FORCE=1]"; exit 1; }
+	@set -euo pipefail; umask 077; \
+	home=; trap '[ -z "$$home" ] || { gpgconf --homedir "$$home" --kill all >/dev/null 2>&1 || true; rm -rf "$$home"; }' EXIT; \
+	open() { case "$$1" in *.gpg) gpg --homedir "$$home" --batch --quiet --decrypt "$$1";; *) cat "$$1";; esac; }; \
 	test -f "$(DB)" || { echo "no such file: $(DB)" >&2; exit 1; }; \
-	gzip -t "$(DB)" && gzip -dc "$(DB)" | tail -n 5 | grep -q 'PostgreSQL database dump complete' \
+	if [ -n "$(UPLOADS)" ]; then test -f "$(UPLOADS)" || { echo "no such file: $(UPLOADS)" >&2; exit 1; }; fi; \
+	case "$(DB) $(UPLOADS)" in *.gpg*) \
+		test -n "$(KEY)" || { echo "this backup is encrypted: pass the private key, KEY=path/to/backup-private-key.asc" >&2; exit 1; }; \
+		test -f "$(KEY)" || { echo "no such file: $(KEY)" >&2; exit 1; }; \
+		command -v gpg >/dev/null || { echo "gpg is needed to read an encrypted backup (apt install gnupg)" >&2; exit 1; }; \
+		home=$$(mktemp -d); \
+		gpg --homedir "$$home" --batch --quiet --import "$(KEY)" 2>/dev/null \
+			|| { echo "$(KEY) is not a usable private key" >&2; exit 1; };; \
+	esac; \
+	open "$(DB)" 2>/dev/null | gzip -t 2>/dev/null \
+		|| { echo "cannot read $(DB): it is damaged, or the key is not the one it was encrypted to" >&2; exit 1; }; \
+	open "$(DB)" | gzip -dc | tail -n 5 | grep -q 'PostgreSQL database dump complete' \
 		|| { echo "$(DB) is not a complete database dump" >&2; exit 1; }; \
 	if [ -n "$(UPLOADS)" ]; then \
-		test -f "$(UPLOADS)" || { echo "no such file: $(UPLOADS)" >&2; exit 1; }; \
-		tar tzf "$(UPLOADS)" > /dev/null || { echo "$(UPLOADS) is not a valid uploads archive" >&2; exit 1; }; \
+		open "$(UPLOADS)" 2>/dev/null | gzip -dc 2>/dev/null | tar t > /dev/null 2>&1 \
+			|| { echo "cannot read $(UPLOADS): it is damaged, or the key is not the one it was encrypted to" >&2; exit 1; }; \
 	fi; \
 	rows=$$($(COMPOSE) exec -T db psql -U $(POSTGRES_ADMIN_USER) -d $(POSTGRES_DB) -X -tA -c "$(RESTORE_COUNT_SQL)"); \
 	if [ "$$rows" != 0 ] && [ -z "$(FORCE)" ]; then \
@@ -685,11 +771,11 @@ restore: ## Restore a backup pair into an EMPTY database: make restore DB=... UP
 		echo "Restore into an empty database, or run again with FORCE=1 to replace what is there." >&2; \
 		exit 1; \
 	fi; \
-	{ test -z "$(FORCE)" || cat db/restore-clear.sql; gzip -dc "$(DB)"; } \
+	{ test -z "$(FORCE)" || cat db/restore-clear.sql; open "$(DB)" | gzip -dc; } \
 		| $(COMPOSE) exec -T db psql -U $(POSTGRES_ADMIN_USER) -d $(POSTGRES_DB) \
 			-X -q --single-transaction -v ON_ERROR_STOP=1 -f -; \
 	if [ -n "$(UPLOADS)" ]; then \
-		gzip -dc "$(UPLOADS)" | $(COMPOSE) exec -T web tar xf - -C /var/lib/doom; \
+		open "$(UPLOADS)" | gzip -dc | $(COMPOSE) exec -T web tar xf - -C /var/lib/doom; \
 	fi; \
 	$(RESTORE_GRANTS); \
 	echo "restore complete"
