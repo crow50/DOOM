@@ -94,7 +94,7 @@ def lock_inactive_memberships(user, previous_activity) -> int:
             member.locked_at = now
             record_audit(
                 action="workspace_member_locked", object_type="workspace",
-                object_id=str(workspace.id), actor_id=user.id,
+                object_id=str(workspace.id), workspace_id=workspace.id, actor_id=user.id,
                 detail=f"no sign-in for over {workspace.inactivity_lockout_days} days",
             )
             locked += 1
