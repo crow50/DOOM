@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from . import validation as v
 from .extensions import db
 from .models import Checkout, Item, Location, Movement
+from .workspaces import workspace_id_for_user
 from .security.audit import record_audit
 
 
@@ -66,7 +67,7 @@ def _owned(model, row_id, actor_id: uuid.UUID, what: str, *, lock: bool = False)
     except ValueError:
         raise MovementRefused(f"That {what} was not found.") from None
 
-    statement = select(model).where(model.id == parsed, model.owner_id == actor_id)
+    statement = select(model).where(model.id == parsed, model.workspace_id == workspace_id_for_user(actor_id))
     if lock:
         # populate_existing: values read under the lock must be the locked
         # ones, not whatever this session cached before it got the lock.
@@ -259,6 +260,7 @@ def capture(
 
     item = Item(
         owner_id=actor_id,
+        workspace_id=workspace_id_for_user(actor_id),
         location_id=destination.id if destination else None,
         name=name,
         barcode=barcode,
@@ -303,7 +305,7 @@ def unfile_all(actor_id: uuid.UUID, location_ids, *, note: str) -> list[Movement
 
     items = db.session.execute(
         select(Item)
-        .where(Item.owner_id == actor_id, Item.location_id.in_(ids))
+        .where(Item.workspace_id == workspace_id_for_user(actor_id), Item.location_id.in_(ids))
         .order_by(Item.id)  # a fixed order, so concurrent batches cannot deadlock
         .with_for_update()
         .execution_options(populate_existing=True)
@@ -322,7 +324,7 @@ def recent_destinations(actor_id: uuid.UUID, limit: int) -> list[uuid.UUID]:
         select(Movement.to_location_id)
         .join(Item, Item.id == Movement.item_id)
         .where(
-            Item.owner_id == actor_id,
+            Item.workspace_id == workspace_id_for_user(actor_id),
             Movement.to_location_id.is_not(None),
             Movement.kind.in_([k.value for k in PUTS_INTO_A_LOCATION]),
         )

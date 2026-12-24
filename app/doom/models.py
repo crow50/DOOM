@@ -410,6 +410,12 @@ class Location(UUIDMixin, TimestampMixin, ShareableMixin, db.Model):
     owner_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
+    #: Who owns the data (D-55): the workspace, not the person who made the row.
+    #: ``owner_id`` above is the creator and stays, but every read is scoped by
+    #: this column. Filled from the creator's workspace when not given.
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("locations.id", ondelete="CASCADE")
     )
@@ -460,7 +466,7 @@ class Location(UUIDMixin, TimestampMixin, ShareableMixin, db.Model):
         CheckConstraint("id <> parent_id", name="ck_locations_not_self_parent"),
         # Every ownership-filtered lookup hits this pair, so it is the index
         # that matters most for the authorisation path.
-        Index("ix_locations_owner_parent", "owner_id", "parent_id"),
+        Index("ix_locations_workspace_parent", "workspace_id", "parent_id"),
         # Search (#128): see doom/searchindex.py and blueprints/search.py.
         fts_index("ix_locations_fts", LOCATION_VECTOR),
         trgm_index("ix_locations_name_trgm", "name"),
@@ -502,6 +508,12 @@ class Item(UUIDMixin, TimestampMixin, ShareableMixin, db.Model):
 
     owner_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    #: Who owns the data (D-55): the workspace, not the person who made the row.
+    #: ``owner_id`` above is the creator and stays, but every read is scoped by
+    #: this column. Filled from the creator's workspace when not given.
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
     )
     location_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("locations.id", ondelete="SET NULL")
@@ -558,7 +570,7 @@ class Item(UUIDMixin, TimestampMixin, ShareableMixin, db.Model):
             f"quantity BETWEEN {v.QUANTITY_MIN} AND {v.QUANTITY_MAX}",
             name="ck_items_quantity_range",
         ),
-        Index("ix_items_owner_location", "owner_id", "location_id"),
+        Index("ix_items_workspace_location", "workspace_id", "location_id"),
         # Search (#128): see doom/searchindex.py and blueprints/search.py.
         fts_index("ix_items_fts", ITEM_VECTOR),
         trgm_index("ix_items_name_trgm", "name"),
@@ -797,6 +809,12 @@ class Attachment(UUIDMixin, db.Model):
     owner_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
+    #: Who owns the data (D-55): the workspace, not the person who made the row.
+    #: ``owner_id`` above is the creator and stays, but every read is scoped by
+    #: this column. Filled from the creator's workspace when not given.
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
     item_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("items.id", ondelete="CASCADE")
     )
@@ -837,7 +855,7 @@ class Attachment(UUIDMixin, db.Model):
         Index("ix_attachments_item", "item_id"),
         Index("ix_attachments_location", "location_id"),
         # Dedup lookup: "has this owner already stored these exact bytes?"
-        Index("ix_attachments_owner_sha", "owner_id", "sha256"),
+        Index("ix_attachments_workspace_sha", "workspace_id", "sha256"),
         # Filename search (#128).
         trgm_index("ix_attachments_original_name_trgm", "original_name"),
     )
@@ -896,6 +914,12 @@ class NfcTag(UUIDMixin, db.Model):
     owner_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
+    #: Who owns the data (D-55): the workspace, not the person who made the row.
+    #: ``owner_id`` above is the creator and stays, but every read is scoped by
+    #: this column. Filled from the creator's workspace when not given.
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
     item_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("items.id", ondelete="CASCADE")
     )
@@ -912,9 +936,9 @@ class NfcTag(UUIDMixin, db.Model):
         CheckConstraint(
             "num_nonnulls(item_id, location_id) = 1", name="ck_nfc_tags_one_target"
         ),
-        # Scoped per owner: two users may legitimately record the same cloned
-        # UID, and a global unique constraint would leak that fact between them.
-        UniqueConstraint("owner_id", "tag_uid", name="uq_nfc_tags_owner_uid"),
+        # Scoped per workspace: two workspaces may legitimately record the same
+        # cloned UID, and a global unique constraint would leak that fact between them.
+        UniqueConstraint("workspace_id", "tag_uid", name="uq_nfc_tags_workspace_uid"),
     )
 
 
@@ -1078,3 +1102,47 @@ class WorkspaceMember(UUIDMixin, db.Model):
     __table_args__ = (
         UniqueConstraint("workspace_id", "user_id", name="uq_workspace_members_user"),
     )
+
+
+# ---------------------------------------------------------------------------
+# Invariants kept by the model layer, so no creation path can forget them
+# ---------------------------------------------------------------------------
+
+from sqlalchemy import event, insert  # noqa: E402
+
+
+@event.listens_for(User, "after_insert")
+def _give_the_user_a_personal_workspace(mapper, connection, user):
+    """Every user owns a workspace of their own from the moment they exist (#67, D-55).
+
+    Core inserts, because a session cannot be used inside a flush. Registering,
+    seeding, the tests and any future creation path all get it without calling
+    anything.
+    """
+    workspace_id = uuid.uuid4()
+    name = f"{user.display_name or user.username}'s workspace"[: v.WORKSPACE_NAME_MAX]
+    connection.execute(insert(Workspace.__table__).values(
+        id=workspace_id, name=name, personal=True,
+        inactivity_lockout_enabled=False,
+        inactivity_lockout_days=v.INACTIVITY_LOCKOUT_DAYS_DEFAULT,
+    ))
+    connection.execute(insert(WorkspaceMember.__table__).values(
+        id=uuid.uuid4(), workspace_id=workspace_id, user_id=user.id, role="owner",
+    ))
+
+
+def _fill_workspace_from_creator(mapper, connection, row):
+    """A row made without a workspace belongs to its creator's personal workspace."""
+    if row.workspace_id is not None:
+        return
+    row.workspace_id = connection.execute(
+        select(WorkspaceMember.workspace_id)
+        .join(Workspace, Workspace.id == WorkspaceMember.workspace_id)
+        .where(WorkspaceMember.user_id == row.owner_id, Workspace.personal.is_(True))
+        .order_by(WorkspaceMember.created_at)
+        .limit(1)
+    ).scalar_one()
+
+
+for _model in (Location, Item, Attachment, NfcTag):
+    event.listen(_model, "before_insert", _fill_workspace_from_creator)

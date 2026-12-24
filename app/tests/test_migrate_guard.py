@@ -126,6 +126,9 @@ class TestFindDestructive:
             "DELETE FROM items WHERE qty = 0;",
             "UPDATE items SET name = lower(name);",
             "ALTER TABLE items ALTER COLUMN qty TYPE bigint;",
+            "UPDATE items SET workspace_id = (SELECT 1) WHERE name IS NULL;",
+            "UPDATE items SET a = 1, b = 2 WHERE a IS NULL;",
+            "UPDATE items SET a = 1 WHERE b IN (SELECT id FROM x WHERE a IS NULL) AND qty > 0;",
             "alter table items\n  alter column qty set data type bigint;",
         ],
     )
@@ -141,6 +144,8 @@ class TestFindDestructive:
             "ALTER TABLE items ALTER COLUMN note SET NOT NULL;",
             "ALTER TABLE items RENAME COLUMN note TO memo;",
             "CREATE TABLE extras (id INTEGER PRIMARY KEY);",
+            "UPDATE items SET workspace_id = (SELECT m.id FROM m WHERE m.u = items.owner_id LIMIT 1) WHERE workspace_id IS NULL;",
+            "UPDATE items SET a = 1, b = 2 WHERE a IS NULL AND b IS NULL;",
             "UPDATE alembic_version SET version_num='abc' WHERE alembic_version.version_num = 'def';",
         ],
     )

@@ -27,6 +27,7 @@ from sqlalchemy import select
 from . import validation as v
 from .extensions import db
 from .models import Location
+from .workspaces import workspace_id_for_user
 
 logger = logging.getLogger(__name__)
 
@@ -60,9 +61,10 @@ class LocationTree:
 
     @classmethod
     def load(cls, owner_id: uuid.UUID) -> LocationTree:
+        """The whole tree of the workspace ``owner_id`` (a user id) acts in."""
         rows = db.session.execute(
             select(Location)
-            .where(Location.owner_id == owner_id)
+            .where(Location.workspace_id == workspace_id_for_user(owner_id))
             .order_by(Location.depth, Location.name)
         ).scalars().all()
         return cls(rows)

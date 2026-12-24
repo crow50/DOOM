@@ -31,6 +31,7 @@ from ..capped import dropped_notice
 from ..extensions import db, limiter
 from ..forms import ConfirmForm
 from ..models import Attachment, Item
+from ..workspaces import current_workspace_id
 from ..security.audit import record_audit
 from ..security.authz import get_owned_for_update, get_owned_or_404
 from ..security.uploads import (
@@ -88,6 +89,7 @@ def upload(node_type: str, node_id: uuid.UUID):
 
         attachment = Attachment(
             owner_id=current_user.id,
+            workspace_id=current_workspace_id(),
             **nodes.target(node_type, node.id),
             kind=result.kind,
             stored_name=result.stored_name,

@@ -97,6 +97,44 @@ class DeployResult:
         )
 
 
+_ASSIGNMENT = re.compile(r"(?:\bSET|,)\s*(\w+)\s*=")
+
+
+def _top_level_where(upper: str) -> int:
+    """Index of the UPDATE's own WHERE, ignoring any inside parentheses; -1 if none."""
+    depth, found = 0, -1
+    for i, char in enumerate(upper):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+        elif depth == 0 and upper.startswith("WHERE", i) and (i == 0 or not upper[i - 1].isalnum()):
+            found = i
+    return found
+
+
+def _only_fills_empty_cells(upper: str) -> bool:
+    """True for ``UPDATE t SET c = ... WHERE ... c IS NULL``: a backfill.
+
+    An UPDATE that can only write to cells that are still empty cannot overwrite
+    anything a person put there, so it is additive, the same as adding the column.
+    Every assigned column must be guarded by its own ``IS NULL``; anything else
+    (no WHERE, a different condition, a second column) is still a rewrite.
+    """
+    update = re.search(r"\bUPDATE\s+\S+\s+SET\b", upper)
+    where = _top_level_where(upper)
+    if not update or where < update.end():
+        return False
+    assigned = _ASSIGNMENT.findall("SET" + upper[update.end():where])
+    condition = upper[where + len("WHERE"):]
+    # Only a top-level IS NULL guards the write; one inside a subquery does not.
+    while re.search(r"\([^()]*\)", condition):
+        condition = re.sub(r"\([^()]*\)", " ", condition)
+    return bool(assigned) and all(
+        re.search(rf"\b{name}\s+IS\s+NULL\b", condition) for name in assigned
+    )
+
+
 def find_destructive(sql: str) -> list[str]:
     """The statements in ``sql`` that remove or rewrite data, as short lines."""
     found: list[str] = []
@@ -108,6 +146,8 @@ def find_destructive(sql: str) -> list[str]:
         upper = re.sub(r"\s+", " ", body.upper())
         # Alembic's own bookkeeping (UPDATE alembic_version ...) is not data.
         if "ALEMBIC_VERSION" in upper:
+            continue
+        if _only_fills_empty_cells(upper):
             continue
         for pattern, label in DESTRUCTIVE_PATTERNS:
             if pattern.search(upper):

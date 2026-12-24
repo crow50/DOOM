@@ -5,7 +5,7 @@ statement.**
 
     # wrong - fetch, then check
     obj = db.session.get(Item, item_id)
-    if obj.owner_id != current_user.id:
+    if obj.workspace_id != current_workspace_id():
         abort(403)
 
     # right - the query cannot return someone else's row
@@ -33,6 +33,7 @@ from flask_login import current_user
 from sqlalchemy import select
 
 from ..extensions import db
+from ..workspaces import current_workspace_id
 from .audit import record_audit
 
 logger = logging.getLogger(__name__)
@@ -92,7 +93,7 @@ def _owned_row(model: type[T], obj_id, *, for_update: bool):
 
     statement = select(model).where(
         model.id == parsed,
-        model.owner_id == current_user.id,
+        model.workspace_id == current_workspace_id(),
     )
     if for_update:
         statement = statement.with_for_update()
@@ -136,4 +137,4 @@ def owned_query(model: type[T]):
     Use as the starting point for every listing, so scoping is the default
     rather than something each view has to remember to add.
     """
-    return select(model).where(model.owner_id == current_user.id)
+    return select(model).where(model.workspace_id == current_workspace_id())
