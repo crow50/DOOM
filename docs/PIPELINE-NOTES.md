@@ -1,5 +1,7 @@
 # DevSecOps pipeline
 
+*For: contributors and release maintainers. Read first: CONTRIBUTING. Covers: what CI runs today, what it does not, and why.*
+
 Current release decisions are governed by the
 [security assessment](security/RELEASE-ASSESSMENT.md), not a green scanner count.
 Unfixed findings are now included in both image gates. No blanket OS risk
@@ -13,7 +15,7 @@ Seven workflows, Renovate and hash-pinned installs landed in commits that did no
 touch the documentation. An audit read the roadmap and reasonably concluded the
 scanning did not exist.
 
-So this is now a record of what runs, and a much shorter list of what does not.
+So this is now a record of what runs and, under Not yet, what does not.
 
 ---
 
@@ -21,28 +23,30 @@ So this is now a record of what runs, and a much shorter list of what does not.
 
 | Tool | What it catches | Where | Runs on |
 |---|---|---|---|
-| **gitleaks** | Secrets entering history | [`gitleaks-secret-scanning.yml`](../.github/workflows/gitleaks-secret-scanning.yml) + [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) | push, PR, and pre-commit; uploads SARIF |
+| **gitleaks** | Secrets entering history | [`gitleaks-secret-scanning.yml`](../.github/workflows/gitleaks-secret-scanning.yml) + [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) | every push (a pull request sees the check on its head commit), and pre-commit; uploads SARIF |
 | **bandit** | Weak hashing, `shell=True`, `eval`, hardcoded credentials | [`bandit-python-scanning.yml`](../.github/workflows/bandit-python-scanning.yml) | push and PR touching `app/`; **gates** on medium+ severity/confidence over `app/doom`, uploads full SARIF |
 | **pip-audit** | Known CVEs in pinned dependencies | [`pip-audit.yml`](../.github/workflows/pip-audit.yml) | push and PR touching the lockfile, and **weekly**; **gates** |
-| **semgrep** | `p/flask` + `p/owasp-top-ten` over our own code | [`semgrep.yml`](../.github/workflows/semgrep.yml) | every push and PR; **gates** (`--error`) |
-| **hadolint** | Dockerfile smells — root users, unpinned tags | [`hadolint-docker-linting.yml`](../.github/workflows/hadolint-docker-linting.yml) | push and PR touching `app/Dockerfile` |
-| **trivy** | Image and OS-package CVEs; fails on HIGH/CRITICAL, uploads SARIF | [`ci.yml`](../.github/workflows/ci.yml) (`trivy-scan`) | every push and PR (a "Check for relevant changes" step skips the build when the diff touches no image input), and **weekly**; **gates** on HIGH+, unfixed included |
-| **syft** + **grype** | Third-party library inventory (CycloneDX SBOM), then known CVEs against it | [`ci.yml`](../.github/workflows/ci.yml) (`sbom-scan`) | every push and PR (same relevance step as trivy), and **weekly**; **gates** on HIGH+, including unfixed, uploads the SBOM as a build artifact and SARIF to the Security tab |
+| **semgrep** | `p/flask` + `p/owasp-top-ten` over our own code | [`semgrep.yml`](../.github/workflows/semgrep.yml) | every push (a pull request sees the check on its head commit); **gates** (`--error`) |
+| **hadolint** | Dockerfile smells — root users, unpinned tags | [`hadolint-docker-linting.yml`](../.github/workflows/hadolint-docker-linting.yml) | push and PR touching `app/Dockerfile`; lints that one file, not the `clamav` or `db` Dockerfiles |
+| **trivy** | Image and OS-package CVEs; fails on HIGH/CRITICAL, uploads SARIF | [`ci.yml`](../.github/workflows/ci.yml) (`trivy-scan`) | every PR, push to `main` and **weekly**; the `changes` job skips the image build when the diff touches no `app/`, `caddy/`, `clamav/` or `db/` path or `ci.yml`. Scans the `app` and `clamav` images only: `db` is built by compose but never scanned, and `caddy` and `redis` are stock images nothing scans (#79). **Gates** on HIGH+, unfixed included, but is not a required check |
+| **syft** + **grype** | Third-party library inventory (CycloneDX SBOM), then known CVEs against it | [`ci.yml`](../.github/workflows/ci.yml) (`sbom-scan`) | every PR, push to `main` and **weekly** (same `changes` job as trivy); SBOM and scan cover the `app` and `clamav` images only, so a change under `db/` runs the job but builds and scans neither `db` nor `caddy` (#79). **Gates** on HIGH+, including unfixed, and is a required check. Uploads the SBOMs as a build artifact and SARIF to the Security tab |
 | **Renovate** | Dependency currency — pinning as a maintained position, not a snapshot. One weekly non-major PR, one majors PR, a lock-file-maintenance PR, and a separate auto-merged PR for the exact `apk` pins (D-46) | [`renovate.json`](../.github/renovate.json) | weekly; `apk` pins at any time |
-| **Lockfile drift** | A hand-edited `requirements.txt` | [`ci.yml`](../.github/workflows/ci.yml) (`lint-and-compile`) | every push and PR |
+| **Lockfile drift** | A hand-edited `requirements.txt` | [`ci.yml`](../.github/workflows/ci.yml) (`lint-and-compile`) | every PR and push to `main` |
 | **Hash-pinned installs** | A substituted artifact, not merely a wrong version | `app/requirements*.txt` and, for CI's own tools, `.github/requirements/*.txt`; every `pip install` in the image and the workflows passes `--require-hashes`. Not covered: the pip upgrade done by `venv --upgrade-deps`, and what the pip-audit action installs for itself | every build |
-| **`make lint`** | `\|safe` / `Markup(` in templates, and the ASVS ledger against the code it cites | [`Makefile`](../Makefile), [`tools/security_assessment.py`](../tools/security_assessment.py) | every push and PR |
-| **`make test`** | Executable application regressions; operator and unassessed controls require separate evidence | `ci.yml` (`test`) | every push and PR |
-| **`make verify-internal-tls`** | A plaintext or foreign-CA hop between caddy, web, db and cache; the evidence cited for ASVS 12.3.1, 12.3.3 and 12.3.4 | [`Makefile`](../Makefile), [`tools/verify_internal_tls.py`](../tools/verify_internal_tls.py) | every push and PR, in the `test` job after `make upgrade` and `make seed`; **gates** |
-| **`make audit-verify`** | A removed, edited or forged audit row (exit 2, names the first break) | [`ci.yml`](../.github/workflows/ci.yml) (`test`), then again in `restore-drill` | every push and PR; **gates**. Runs after `make seed` so the chain has rows |
-| **Restore drill** | A backup that cannot be restored: up, upgrade, seed, record the audit head and an uploaded file's checksum, backup, wipe every data volume, up, restore, then compare both and run `make verify-db-roles` (a restored database once left the application role able to rewrite `audit_log`). Two negative runs (database leg skipped, uploads leg skipped) must fail | [`ci.yml`](../.github/workflows/ci.yml) (`restore-drill`), [`tools/restore-drill.sh`](../tools/restore-drill.sh), [operator page](RESTORE.md) | every push and PR; **gates** |
+| **`make lint`** | `\|safe` / `Markup(` in templates, and the ASVS ledger against the code it cites | [`Makefile`](../Makefile), [`tools/security_assessment.py`](../tools/security_assessment.py) | every PR and push to `main` (`lint-and-compile`) |
+| **`make test`** | Executable application regressions; operator and unassessed controls require separate evidence | `ci.yml` (`test`) | every PR and push to `main` whose diff is not only documentation (docs/, top-level Markdown, issue and pull request templates); skipped, and so reported as passed, otherwise |
+| **`make verify-db-roles`** and **`make verify-secrets`** | The two-role database split: the application role exists, reads and writes rows, and can run no DDL and nothing against `audit_log`. And secret values (not just variable names) absent from every container's process environment and from `docker inspect`; the evidence cited for 6.4.1. `make check-secret-env` runs before the stack exists and fails on a secret value in a rendered Compose service or a `docker` argument in the Makefile | [`Makefile`](../Makefile), [`tools/check_secret_env.py`](../tools/check_secret_env.py), [`ci.yml`](../.github/workflows/ci.yml) (`test`) | every PR and push to `main`, against the running stack; **gates**. `verify-db-roles` runs again after the restore in `restore-drill` |
+| **`make verify-internal-tls`** | A plaintext or foreign-CA hop between caddy, web, db and cache; the evidence cited for ASVS 12.3.1, 12.3.3 and 12.3.4 | [`Makefile`](../Makefile), [`tools/verify_internal_tls.py`](../tools/verify_internal_tls.py) | every PR and push to `main`, in the `test` job after `make upgrade` and `make seed`; **gates** |
+| **`make audit-verify`** | A removed, edited or forged audit row (exit 2, names the first break) | [`ci.yml`](../.github/workflows/ci.yml) (`test`), then again in `restore-drill` | every PR and push to `main`; **gates**. Runs after `make seed` so the chain has rows |
+| **Restore drill** | A backup that cannot be restored: up, upgrade, seed, record the audit head and an uploaded file's checksum, backup, wipe every data volume, up, restore, then compare both and run `make verify-db-roles` (a restored database once left the application role able to rewrite `audit_log`). Two negative runs (database leg skipped, uploads leg skipped) must fail | [`ci.yml`](../.github/workflows/ci.yml) (`restore-drill`), [`tools/restore-drill.sh`](../tools/restore-drill.sh), [operator page](RESTORE.md) | every PR and push to `main` whose diff is not only documentation; **gates** |
 | **OpenSSF Scorecard** | How the repository is run: token scopes, pinning, branch rules | [`scorecard.yml`](../.github/workflows/scorecard.yml); `make scorecard`, `make scorecard-local` | push to `main` and weekly (a ruleset edit waits for the weekly run); **advisory**, publishes a public score, uploads SARIF. Some rows stay low on purpose (D-49) |
-| **Backup and restore recipes** | Fault handling in `make backup` and `make restore` against throwaway containers | [`tools/test_backup_restore.sh`](../tools/test_backup_restore.sh) | every push and PR (`lint-and-compile`) |
+| **Backup and restore recipes** | Fault handling in `make backup` and `make restore` against throwaway containers | [`tools/test_backup_restore.sh`](../tools/test_backup_restore.sh) | every PR and push to `main` (`lint-and-compile`) |
+| **Browser smoke test** | The path every owner takes, in a real browser at phone and desktop size: register, sign in, file a location, capture a photo, share an item and open the link signed out, with and without a PIN. Catches what the Flask test client cannot: JavaScript, CSP, colour and layout (#206, #207, #208). The Chromium download is cached by the hash of the smoke lockfile | [`ci.yml`](../.github/workflows/ci.yml) (`smoke`), [`smoke/`](../smoke), `make preview` | every PR and push to `main` whose diff touches `app/`, `preview/`, `smoke/`, the `Makefile` or `ci.yml`, and on the weekly run; **gates** |
 
 ### How the workflows are laid out (D-46)
 
-`ci.yml` holds lint-and-compile, test, `restore-drill`, `build-images`, `sbom-scan` and
-`trivy-scan`, on pull requests, `main`, the weekly cron and manual runs.
+`ci.yml` holds `changes`, lint-and-compile, test, `smoke`, `restore-drill`, `build-images`,
+`sbom-scan` and `trivy-scan`, on pull requests, `main`, the weekly cron and manual runs.
 `build-images` builds the app and clamav images once; both scan jobs load that
 exact build (checked against its recorded image IDs) rather than building their
 own. The cheap scans (semgrep, gitleaks, bandit, hadolint, pip-audit) stay in
@@ -178,6 +182,25 @@ it nearly free.
 
 ---
 
+## Not yet
+
+What CI and the release path do not do, each row tied to an open issue. Ordered so
+each item builds on the one above it. When an issue closes, its row leaves this
+table in the same pull request; nothing here is a promise, only a record of the gap.
+What was considered and declined is further down, under Deliberately not added.
+
+| # | Item | Issue |
+|---|---|---|
+| 1 | Scan the `db` image (and decide on `caddy` and `redis`); the app and clamav images are already built once per run and the duplicate triggers are gone | [#79](https://github.com/crow50/DOOM/issues/79) |
+| 2 | Publish every image the stack needs and ship a release bundle | [#80](https://github.com/crow50/DOOM/issues/80) |
+| 3 | Platform matrix and multi-arch publish | [#84](https://github.com/crow50/DOOM/issues/84) |
+| 4 | Sign and attest released images; a `release` environment | [#85](https://github.com/crow50/DOOM/issues/85) |
+| 5 | Manual real-device check (12.2.2) | [#88](https://github.com/crow50/DOOM/issues/88) |
+| 6 | Log shipping and alerting | [#77](https://github.com/crow50/DOOM/issues/77) |
+| 7 | Dependency licence check | [#86](https://github.com/crow50/DOOM/issues/86) |
+
+---
+
 ## Deliberately not added
 
 - **Coverage gates.** A percentage target rewards testing what is easy to reach.
@@ -303,7 +326,7 @@ same retry as the others.
 **The weekly scans exist because the repository is not the only thing that
 changes.** Trivy and the SBOM scan run on a cron as well as on push and pull
 request. Both gate on CVEs in code that a commit here need not have touched -
-a Debian advisory, or a new CVE against a pinned library - so without a schedule
+an Alpine advisory, or a new CVE against a pinned library - so without a schedule
 they are only consulted when somebody happens to edit `app/**`, which for a
 finished image can be never. A scheduled failure opens an issue
 because a red check at 06:00 Monday with no pull request attached notifies

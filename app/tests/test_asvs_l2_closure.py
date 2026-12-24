@@ -369,7 +369,7 @@ class TestRequestHandling:
 # ---------------------------------------------------------------------------
 
 class TestFailureBehaviour:
-    def test_an_unexpected_error_returns_a_correlation_id_and_nothing_else(self):
+    def test_an_unexpected_error_returns_a_correlation_id_and_nothing_else(self, monkeypatch):
         """V16.5.1 - no stack trace, no query, no key.
 
         Built on its own application rather than the session one: a route has
@@ -386,6 +386,9 @@ class TestFailureBehaviour:
             PROPAGATE_EXCEPTIONS = False
 
         failing = create_app(ErrorConfig)
+        # Routes are refused until they are classified (D-55); this one is test-only.
+        from doom.security import roles
+        monkeypatch.setitem(roles.ROUTE_ACCESS, "boom", roles.PUBLIC)
 
         @failing.route("/__boom")
         def boom():

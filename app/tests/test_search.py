@@ -7,17 +7,23 @@ how wildcard characters are read, who can see what, and the order.
 
 from __future__ import annotations
 
+import ast
+import pathlib
+
 import pytest
 from flask_login import login_user
-from sqlalchemy import insert, text
+from sqlalchemy import event, insert, text
 from sqlalchemy.dialects import postgresql
 
-from conftest import make_user
+from conftest import login, make_user
 from doom.blueprints.search import (
     items_query, locations_query, search_items, search_locations,
 )
 from doom.extensions import db
 from doom.models import Attachment, DocLink, Item, Location
+from doom.workspaces import workspace_id_for_user
+
+BLUEPRINTS = pathlib.Path(__file__).parents[1] / "doom" / "blueprints"
 
 
 @pytest.fixture
@@ -167,6 +173,156 @@ class TestWildcardsAreLiteral:
         assert _names(search_locations("a_b")[0]) == ["a_b shelf"]
 
 
+class TestItemsListWildcardsAreLiteral:
+    """The items list (``/items/?q=``) reads ``%``, ``_`` and ``\\`` literally (#101).
+
+    It has its own query, apart from ``items_query``, so it needs its own pins.
+    Each case has a decoy the character would match if it were a wildcard (or,
+    for the backslash, an escape).
+    """
+
+    @staticmethod
+    def _listed(client, term) -> str:
+        login(client, "alice")
+        return client.get("/items/", query_string={"q": term}).get_data(as_text=True)
+
+    def test_percent_is_literal(self, client, alice):
+        _item(alice, name="50% off bin")
+        _item(alice, name="500 screws")
+
+        body = self._listed(client, "50%")
+
+        assert "50% off bin" in body
+        assert "500 screws" not in body
+
+    def test_underscore_is_literal(self, client, alice):
+        _item(alice, name="snake_case tool")
+        _item(alice, name="snakeXcase tool")
+
+        body = self._listed(client, "snake_case")
+
+        assert "snake_case tool" in body
+        assert "snakeXcase tool" not in body
+
+    def test_backslash_is_literal(self, client, alice):
+        _item(alice, name="tool\\box")
+        _item(alice, name="toolbox")
+
+        body = self._listed(client, "tool\\box")
+
+        assert "tool\\box" in body
+        assert "toolbox" not in body.replace("tool\\box", "")
+
+    def test_a_lone_wildcard_matches_only_itself(self, client, alice):
+        _item(alice, name="Everything")
+
+        for term in ("%", "_", "\\"):
+            assert "Everything" not in self._listed(client, term), term
+
+    def test_wildcards_are_literal_in_the_description_too(self, client, alice):
+        _item(alice, name="Crate", description="rated 100% safe_ish")
+        _item(alice, name="Box", description="rated 1000 safeXish")
+
+        body = self._listed(client, "100% safe_ish")
+
+        assert "Crate" in body
+        assert "Box" not in body
+
+
+def _values(params):
+    return params.values() if isinstance(params, dict) else params
+
+
+class TestSearchSqlOnThePostgresDialect:
+    """What the database is actually sent (#101).
+
+    The term must travel as a bound parameter and the match must stay an
+    ``ILIKE`` (so the ``pg_trgm`` indexes from #128 still apply), with the
+    wildcard escaping done by SQLAlchemy and not by hand.
+    """
+
+    @staticmethod
+    def _sent_while(call) -> list[tuple[str, object]]:
+        sent = []
+
+        def record(conn, cursor, statement, parameters, context, executemany):
+            sent.append((statement, parameters))
+
+        event.listen(db.engine, "before_cursor_execute", record)
+        try:
+            call()
+        finally:
+            event.remove(db.engine, "before_cursor_execute", record)
+        return sent
+
+    @pytest.mark.parametrize("path", ["/items/", "/search"])
+    def test_the_term_is_bound_and_the_match_is_an_ilike(self, client, alice, path):
+        _item(alice, name="100% cotton")
+        login(client, "alice")
+        term = "cotton_zq%x"
+
+        sent = self._sent_while(lambda: client.get(path, query_string={"q": term}))
+
+        likes = [(stmt, params) for stmt, params in sent if "ILIKE" in stmt]
+        assert likes, "expected an ILIKE statement"
+        for stmt, params in likes:
+            assert term not in stmt and "cotton" not in stmt, "the term was inlined"
+            assert "ESCAPE" in stmt
+            # The metacharacters travel escaped, in a parameter, not in the SQL.
+            assert any("cotton" in str(value) for value in _values(params))
+
+    def test_the_search_statements_compile_to_ilike_with_an_escape(self, signed_in):
+        for statement in (items_query("a%b_c"), locations_query("a%b_c")):
+            sql = str(statement.compile(dialect=postgresql.dialect()))
+            assert "ILIKE" in sql
+            assert "ESCAPE" in sql
+
+    def test_the_term_is_escaped_by_sqlalchemy_into_the_parameter(self, signed_in):
+        # ``icontains(..., autoescape=True)`` sends ``a%b`` as ``a/%b`` and wraps
+        # it in ``'%' || :p || '%'`` itself; nothing here builds a pattern.
+        for statement in (items_query("a%b_c"), locations_query("a%b_c")):
+            compiled = statement.compile(dialect=postgresql.dialect())
+            values = [str(v) for v in compiled.params.values()]
+
+            # One escaped parameter per ILIKE. (The raw term also appears once,
+            # for ``websearch_to_tsquery``, which is not a LIKE and takes it as is.)
+            assert values.count("a/%b/_c") == str(compiled).count("ILIKE") > 0
+
+
+class TestNoRawSqlOnTheRequestPath:
+    """``text()`` is gone from the search and the items list (#101).
+
+    Not a style rule: a raw statement is a place where string-building can be
+    reintroduced (CWE-89), so docs/SECURITY.md promises that none remain on the
+    request path.
+    """
+
+    @pytest.mark.parametrize("module", ["items.py", "search.py"])
+    def test_the_module_never_builds_a_text_clause(self, module):
+        tree = ast.parse((BLUEPRINTS / module).read_text())
+
+        imported = [
+            alias.name
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom) and node.module == "sqlalchemy"
+            for alias in node.names
+        ]
+        called = [
+            node.func.id
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        ]
+
+        assert "text" not in imported
+        assert "text" not in called
+
+    def test_search_no_longer_escapes_by_hand(self):
+        source = (BLUEPRINTS / "search.py").read_text()
+
+        assert "_escape_like" not in source
+        assert 'escape="\\\\"' not in source
+
+
 class TestLocationsMatch:
     def test_by_name_notes_and_address(self, signed_in):
         db.session.add_all([
@@ -280,23 +436,26 @@ class TestPlannerUsesTheIndexes:
     @pytest.fixture
     def many(self, signed_in):
         n = self.ROWS
+        # Bulk inserts skip the model hook that files a row under its creator's
+        # workspace, so these name it.
+        ws = workspace_id_for_user(signed_in.id)
         db.session.execute(insert(Item), [
-            dict(owner_id=signed_in.id, quantity=1, name=f"Item {i} {w}",
+            dict(owner_id=signed_in.id, workspace_id=ws, quantity=1, name=f"Item {i} {w}",
                  description=f"about {w} number {i}",
                  barcode=str(10**11 + i))
             for i, w in zip(range(n), ("bolt", "nut", "screw", "washer") * n)
-        ] + [dict(owner_id=signed_in.id, quantity=1, name=f"Item {self.TERM}",
+        ] + [dict(owner_id=signed_in.id, workspace_id=ws, quantity=1, name=f"Item {self.TERM}",
                   description=None, barcode=None)])
         db.session.execute(insert(Location), [
-            dict(owner_id=signed_in.id, kind="bin", depth=0, name=f"Tote {i}",
+            dict(owner_id=signed_in.id, workspace_id=ws, kind="bin", depth=0, name=f"Tote {i}",
                  notes=f"spare {i}", address=f"{i} Main Street")
             for i in range(n)
-        ] + [dict(owner_id=signed_in.id, kind="bin", depth=0,
+        ] + [dict(owner_id=signed_in.id, workspace_id=ws, kind="bin", depth=0,
                   name=f"Tote {self.TERM}", notes=None, address=None)])
         db.session.commit()
         ids = db.session.scalars(db.select(Item.id).limit(n)).all()
         db.session.execute(insert(Attachment), [
-            dict(owner_id=signed_in.id, item_id=i, kind="photo",
+            dict(owner_id=signed_in.id, workspace_id=ws, item_id=i, kind="photo",
                  stored_name=f"s{k}", original_name=f"IMG_{k:05d}.jpg",
                  content_type="image/jpeg", byte_size=10, sha256="0" * 64)
             for k, i in enumerate(ids)

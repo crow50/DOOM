@@ -1,5 +1,7 @@
 # Demo run-of-show
 
+*For: whoever presents DOOM. Read first: the README. Covers: a twelve-minute run-of-show, reproducible from a cold start.*
+
 Roughly 12 minutes with questions. Everything here is reproducible from a cold
 start; commands are copy-pasteable.
 
@@ -8,7 +10,7 @@ start; commands are copy-pasteable.
 ## Before the room
 
 ```bash
-make init && make up && make upgrade && make seed
+make init && make up && make seed
 ```
 
 Demo account: `demo`. `make seed` prints its generated password once - copy it
@@ -162,7 +164,7 @@ select(model).where(model.id == parsed, model.owner_id == current_user.id)
 
 Search for `' OR 1=1 --` → no results, no error.
 
-Show the one raw query in `blueprints/items.py`, then the second layer:
+Show the search in `blueprints/items.py` (ORM-built, term bound, wildcards escaped by SQLAlchemy), then the second layer:
 
 ```bash
 make db-shell-app     # connects as the RESTRICTED role the app uses
@@ -334,14 +336,17 @@ compromised account exposes that user's whole inventory; backend services
 authenticate each other with a password over TLS rather than a certificate;
 logs aren't shipped off-host. The accepted risks are written up in
 SECURITY.md §4, and the complete picture is
-[docs/security/SUMMARY.md](security/SUMMARY.md) — twelve requirements that are
-not a clean pass out of 258, each with a finding in
+[docs/security/SUMMARY.md](security/SUMMARY.md) — eleven requirements that are
+not a clean pass out of 258 (two not met, six compensating, three partial), plus
+one release finding, all recorded in
 [findings.json](security/findings.json).
 
 **"You claim ASVS Level 2. Do you meet it?"** - No, and the ledger says so. Every
 Level 1 and Level 2 requirement of ASVS 5.0 is assessed: L1 is 58 met, 11 not
 applicable and one compensating; L2 is 112 met, 64 not applicable, five
-compensating and two not met. Two not met is two too many for a claim.
+compensating and two not met - seven open Level 2 controls, not two. Two not
+met is two too many for a claim, and the five compensating ones would still need
+closing.
 
 An earlier revision claimed L1 "met in full" and L2 "met with two compensating
 controls"; both were overstated, an audit said so, and the ledger was rebuilt to

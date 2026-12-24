@@ -19,13 +19,10 @@ because both are easy to lose:
 from __future__ import annotations
 
 import logging
-import secrets
-
-from argon2.exceptions import InvalidHashError, VerifyMismatchError
 
 from ..extensions import db
-from ..models import RecoveryCode, utcnow
-from .passwords import _hasher
+from ..models import RecoveryCode, new_code, utcnow
+from .passwords import hash_secret, verify_secret
 
 logger = logging.getLogger(__name__)
 
@@ -36,25 +33,26 @@ logger = logging.getLogger(__name__)
 #: several are already gone.
 CODE_COUNT = 10
 
-#: Bytes of entropy per code. 8 bytes is 64 bits, rendered as 13 base32-ish
-#: characters. These are rate-limited, server-side, single-use secrets rather
-#: than offline-crackable ones, and a code a person has to read off paper and
-#: type on a phone has a usability ceiling that 64 bits sits comfortably under.
-CODE_BYTES = 8
-
-#: Characters that survive being read off paper. No 0/O, no 1/l/I.
+#: Characters that survive being read off paper. No 0/O, no 1/I; 32 of them,
+#: so each carries exactly 5 bits.
 _ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
+#: Characters per code, and how many sit in each dash-separated group.
+#:
+#: Twelve characters from a 32-character alphabet is 60 bits (12 x 5), not the
+#: 64 bits an earlier comment here claimed: the code used to be cut from eight
+#: random bytes but only ever read twelve base-32 digits out of them. These are
+#: rate-limited, server-side, single-use secrets rather than offline-crackable
+#: ones, and a code a person has to read off paper and type on a phone has a
+#: usability ceiling that 60 bits sits comfortably under.
+CODE_LENGTH = 12
+_GROUP = 4
 
-def _format(raw: bytes) -> str:
-    """Render bytes as a grouped, unambiguous string: XXXX-XXXX-XXXX."""
-    value = int.from_bytes(raw, "big")
-    characters = []
-    for _ in range(12):
-        value, index = divmod(value, len(_ALPHABET))
-        characters.append(_ALPHABET[index])
-    body = "".join(characters)
-    return "-".join(body[i:i + 4] for i in range(0, 12, 4))
+
+def _new_code() -> str:
+    """A fresh code, grouped and unambiguous: XXXX-XXXX-XXXX."""
+    body = new_code(_ALPHABET, CODE_LENGTH)
+    return "-".join(body[i:i + _GROUP] for i in range(0, CODE_LENGTH, _GROUP))
 
 
 def normalize(candidate: str) -> str:
@@ -80,10 +78,10 @@ def issue(user) -> list[str]:
     for existing in list(user.recovery_codes):
         db.session.delete(existing)
 
-    plaintext = [_format(secrets.token_bytes(CODE_BYTES)) for _ in range(CODE_COUNT)]
+    plaintext = [_new_code() for _ in range(CODE_COUNT)]
     for code in plaintext:
         db.session.add(
-            RecoveryCode(user_id=user.id, code_hash=_hasher.hash(normalize(code)))
+            RecoveryCode(user_id=user.id, code_hash=hash_secret(normalize(code)))
         )
 
     logger.info(
@@ -114,23 +112,10 @@ def consume(user, candidate: str) -> bool:
     for row in user.recovery_codes:
         if row.is_spent:
             continue
-        try:
-            if _hasher.verify(row.code_hash, cleaned) and matched is None:
-                matched = row
-        except VerifyMismatchError:
-            continue
-        except InvalidHashError:
-            # Same distinction verify_password() draws: a mismatch is this
-            # row not being the one, expected on every failed guess. A
-            # malformed hash is data corruption, not a wrong guess, and
-            # silently treating the two alike would hide the difference
-            # between "no recovery code matched" and "a stored one is
-            # unreadable" behind an identical False.
-            logger.error(
-                "invalid_recovery_code_hash",
-                extra={"extra_fields": {"user_id": str(user.id)}},
-            )
-            continue
+        # verify_secret tells a wrong guess (silent) from an unreadable stored
+        # hash (logged) - the distinction this loop used to draw by hand.
+        if verify_secret(row.code_hash, cleaned) and matched is None:
+            matched = row
 
     if matched is None:
         return False

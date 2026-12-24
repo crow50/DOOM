@@ -19,13 +19,13 @@ from __future__ import annotations
 import uuid
 
 from flask import abort, flash, url_for
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from .extensions import db
 from .forms import ConfirmForm, DocLinkForm
-from .models import DocLink, Item, Location
+from .models import DocLink, Item, Location, utcnow
 from .security.audit import record_audit
-from .security.authz import get_owned_or_404, uuid_or_404
+from .security.authz import get_owned_or_404
 
 Node = Item | Location
 
@@ -74,14 +74,21 @@ def detail_url(node_type: str, node_id: uuid.UUID | str) -> str:
 
 
 def find_shared(token: str) -> Node | None:
-    """The node whose share token this is, if it is currently shared.
+    """The node whose share token this is, if it is shared and has not expired.
 
     Both tables are searched because a token addresses a node without saying
     which kind it is. Not owner-scoped: see the module docstring.
     """
+    now = utcnow()
     for model in _MODELS.values():
         node = db.session.execute(
-            select(model).where(model.share_token == token, model.visibility == "shared")
+            select(model).where(
+                model.share_token == token,
+                model.visibility == "shared",
+                # An expired link is a miss, the same as an unknown one: the
+                # caller 404s and cannot tell them apart (T-76, D-06).
+                or_(model.share_expires_at.is_(None), model.share_expires_at > now),
+            )
         ).scalar_one_or_none()
         if node is not None:
             return node
@@ -103,8 +110,8 @@ def add_link(node: Node) -> None:
     if form.validate_on_submit():
         db.session.add(
             DocLink(
-                label=form.label.data.strip(),
-                url=form.url.data.strip(),
+                label=form.label.data,
+                url=form.url.data,
                 **target(node_type, node.id),
             )
         )
@@ -117,19 +124,19 @@ def add_link(node: Node) -> None:
                 flash(error, "error")
 
 
-def remove_link(node: Node, link_id: str) -> None:
+def remove_link(node: Node, link_id: uuid.UUID) -> None:
     """Handle the remove-a-link form for a node the view has already vetted."""
     node_type = node_type_of(node)
     form = ConfirmForm()
 
     if form.validate_on_submit():
         # Scoped by the node, which was itself ownership-checked: a link id that
-        # belongs to another node (or another user's) matches nothing. Coerced,
-        # not passed through, so an unparseable id is a 404 and not a DataError
-        # surfacing as a 500 (D-06).
+        # belongs to another node (or another user's) matches nothing. An
+        # unparseable id never gets here: the route's <uuid:link_id> converter
+        # 404s it first, so it cannot surface as a DataError and a 500 (D-06).
         column = DocLink.item_id if node_type == "item" else DocLink.location_id
         link = db.session.execute(
-            select(DocLink).where(DocLink.id == uuid_or_404(link_id), column == node.id)
+            select(DocLink).where(DocLink.id == link_id, column == node.id)
         ).scalar_one_or_none()
 
         if link is not None:

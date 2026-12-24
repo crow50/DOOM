@@ -45,7 +45,7 @@ chmod +x "$TMP/compose"
 B="$TMP/backups"
 mk() {  # mk <target> [VAR=value ...]  - quiet make against the throwaway stack
   local target=$1; shift
-  make -s -C "$ROOT" "$target" COMPOSE="$TMP/compose" BACKUP_DIR="$B" \
+  make -s -C "$ROOT" "$target" COMPOSE="$TMP/compose" BACKUP_DIR="$B" BACKUP_PUBKEY="$TMP/no-key.asc" \
     POSTGRES_ADMIN_USER=postgres POSTGRES_DB=postgres RESTORE_GRANTS=true "$@"
 }
 sql() { docker exec -i "$PG" psql -U postgres -d "${DBNAME:-postgres}" -X -qtA -c "$1"; }
@@ -150,5 +150,62 @@ if out=$(mk restore DB="$TMP/broken.sql.gz" POSTGRES_DB=broken 2>&1); then fail 
 case "$out" in *"restore complete"*) fail "failed restore still said 'restore complete'";; esac
 [ "$(DBNAME=broken sql "select count(*) from pg_tables where tablename='half'")" = 0 ] || fail "a failed restore left partial data"
 pass "a restore that errors rolls back and is reported as failed"
+
+# --- Encrypted backups (#72, D-56) ---------------------------------------------
+command -v gpg >/dev/null || fail "gpg is needed for the encrypted-backup checks"
+PUB="$TMP/backup_public.asc"; PRIV="$TMP/backup-private.asc"
+
+# 9. Without a key the backup is made and says plainly that it is not encrypted.
+out=$(mk backup STAMP=plain 2>&1) || fail "a backup without a key should still succeed: $out"
+case "$out" in *"NOT ENCRYPTED"*) ;; *) fail "an unencrypted backup did not say so: $out";; esac
+pass "a backup with no key says NOT ENCRYPTED"
+
+# 10. make backup-key keeps only the public half and writes the private half where asked.
+mk backup-key KEY_OUT="$PRIV" BACKUP_PUBKEY="$PUB" >/dev/null 2>&1 || fail "backup-key failed"
+grep -q 'BEGIN PGP PUBLIC KEY BLOCK' "$PUB" && ! grep -q 'PRIVATE KEY' "$PUB" || fail "the kept key file is not public-only"
+grep -q 'BEGIN PGP PRIVATE KEY BLOCK' "$PRIV" || fail "the private key was not written to KEY_OUT"
+[ "$(mode "$PRIV")" = 600 ] || fail "the private key file is not 0600"
+if mk backup-key KEY_OUT="$TMP/other.asc" BACKUP_PUBKEY="$PUB" >/dev/null 2>&1; then fail "backup-key replaced an existing key without FORCE=1"; fi
+[ ! -e "$TMP/other.asc" ] || fail "a refused backup-key still wrote a private key"
+pass "backup-key keeps the public half, writes the private half to KEY_OUT, and will not replace a key"
+
+# 11. With a key, both archives are ciphertext, still private, and nothing plain is left behind.
+mk backup STAMP=enc BACKUP_PUBKEY="$PUB" >/dev/null || fail "an encrypted backup should succeed"
+E_DB="$B/doom-db-enc.sql.gz.gpg"; E_UP="$B/doom-uploads-enc.tar.gz.gpg"
+[ -s "$E_DB" ] && [ -s "$E_UP" ] || fail "the encrypted backup did not write both archives"
+[ "$(mode "$E_DB")" = 600 ] && [ "$(mode "$E_UP")" = 600 ] || fail "encrypted archives are not 0600"
+if gzip -t "$E_DB" 2>/dev/null; then fail "the database archive is still gzip: it is not encrypted"; fi
+if gzip -t "$E_UP" 2>/dev/null; then fail "the uploads archive is still gzip: it is not encrypted"; fi
+[ -z "$(find "$B" -name '.work.*')" ] || fail "a working directory with plaintext was left behind"
+[ -z "$(find "$B" -name '*enc*' ! -name '*.gpg')" ] || fail "an unencrypted copy of the encrypted backup was left behind"
+pass "an encrypted backup is ciphertext, 0600, and leaves no plaintext"
+
+# 12. The public key alone cannot read it: this host can make backups, not read them.
+PUBONLY=$(mktemp -d "$TMP/pubonly.XXXXXX"); chmod 700 "$PUBONLY"
+gpg --homedir "$PUBONLY" --batch --quiet --import "$PUB" 2>/dev/null
+if gpg --homedir "$PUBONLY" --batch --quiet --decrypt "$E_DB" >/dev/null 2>&1; then fail "the public key decrypted the backup"; fi
+gpgconf --homedir "$PUBONLY" --kill all >/dev/null 2>&1 || true
+pass "the public key on the server cannot decrypt a backup"
+
+# 13. An encrypted round trip, into an empty database.
+docker exec "$PG" createdb -U postgres enc1
+docker exec "$WEB" sh -c 'rm -rf /var/lib/doom/uploads/*'
+out=$(mk restore DB="$E_DB" UPLOADS="$E_UP" KEY="$PRIV" POSTGRES_DB=enc1 2>&1) || fail "encrypted restore failed: $out"
+case "$out" in *"restore complete"*) ;; *) fail "encrypted restore did not say so: $out";; esac
+[ "$(DBNAME=enc1 items)" = "1:drill,2:saw" ] || fail "encrypted restore did not bring the rows back"
+[ "$(docker exec "$WEB" cat /var/lib/doom/uploads/a.txt)" = hello ] || fail "encrypted restore did not bring the uploads back"
+pass "an encrypted backup restores with the private key"
+
+# 14. A wrong key, or no key, is refused before anything is touched.
+mk backup-key KEY_OUT="$TMP/wrong.asc" BACKUP_PUBKEY="$TMP/wrong_pub.asc" >/dev/null 2>&1 || fail "second backup-key failed"
+docker exec "$PG" createdb -U postgres enc2
+if out=$(mk restore DB="$E_DB" UPLOADS="$E_UP" KEY="$TMP/wrong.asc" POSTGRES_DB=enc2 2>&1); then fail "a wrong key restored the backup"; fi
+case "$out" in *"cannot read"*) ;; *) fail "a wrong key was not explained: $out";; esac
+case "$out" in *"restore complete"*) fail "a wrong key still said 'restore complete'";; esac
+[ "$(DBNAME=enc2 sql "select count(*) from pg_tables where schemaname='public'")" = 0 ] || fail "a wrong key left tables behind"
+if out=$(mk restore DB="$E_DB" UPLOADS="$E_UP" POSTGRES_DB=enc2 2>&1); then fail "an encrypted backup restored with no key"; fi
+case "$out" in *"KEY="*) ;; *) fail "a missing key was not explained: $out";; esac
+if mk restore DB="$E_DB" UPLOADS="$E_UP" KEY="$TMP/not-a-key.asc" POSTGRES_DB=enc2 >/dev/null 2>&1; then fail "a missing key file was accepted"; fi
+pass "a wrong or missing key is refused and changes nothing"
 
 echo "all backup/restore checks passed"

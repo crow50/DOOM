@@ -20,6 +20,19 @@ services:
       # unprivileged default ports sent visitors to :443 where nothing
       # listens.
       HTTPS_PORT: ${HTTPS_PORT:-443}
+      # Optional: more names to answer to besides DOOM_DOMAIN (a Tailscale
+      # name, a LAN name), served from Caddy's internal CA, and the proxies
+      # allowed to say who the client is. Explained in docs/PRIVATE-ACCESS.md.
+      #
+      # The first default is a name under the reserved .invalid TLD, not an
+      # empty string, and the difference matters: Caddy applies the default in
+      # {$VAR:default} only to a variable that is unset, so an empty value from
+      # here would reach the Caddyfile as an empty site address and stop it
+      # parsing. Compose's `:-` treats empty and unset alike, which is why the
+      # default lives here as well as in the Caddyfile. The second can be empty:
+      # a trusted_proxies with no addresses trusts nobody.
+      DOOM_EXTRA_HOSTS: ${DOOM_EXTRA_HOSTS:-doom-extra-hosts.invalid}
+      DOOM_TRUSTED_PROXIES: ${DOOM_TRUSTED_PROXIES:-}
     # Verifies gunicorn's certificate for the caddy->web hop (ASVS
     # 5.0.0-12.3.3, 12.3.4) - see the Caddyfile's reverse_proxy block, which
     # is where this is actually used.
@@ -83,11 +96,19 @@ services:
   # web - the application.  Reachable only through caddy.
   # ---------------------------------------------------------------------------
   web:
+    # Named so `migrate` below runs the very same image without building it a
+    # second time. This is the name Compose would have chosen anyway.
+    image: doom-web
     build:
       context: ./app
       # Named, because the Dockerfile's last stage is `test` and an unnamed
       # build would ship the test suite.
       target: runtime
+      # Shown on the account page. CI passes both; `make build` and `make up`
+      # take them from git (Makefile). Unset, the page says "unknown".
+      args:
+        BUILD_COMMIT: ${DOOM_BUILD_COMMIT:-unknown}
+        BUILD_DATE: ${DOOM_BUILD_DATE:-unknown}
     restart: unless-stopped
     # ASVS 6.4.1 — secrets arrive as read-only files, not environment
     # variables. An env var is inherited by every child process, shows up in
@@ -140,6 +161,11 @@ services:
       - proxy
       - internal
     depends_on:
+      # The schema is brought up to date, or the start is refused, before web
+      # exists (#41). If migrate exits non-zero Compose does not start web, so
+      # the stack never serves on a schema its code does not match.
+      migrate:
+        condition: service_completed_successfully
       db:
         condition: service_healthy
       cache:
@@ -173,6 +199,86 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+
+  # ---------------------------------------------------------------------------
+  # migrate - one-shot: bring the schema up to date, then exit (#41, #50).
+  #
+  # Runs `flask db-deploy` on every `make up` and `make upgrade`, as the schema
+  # owner. It is the ONLY long-lived-image service that holds the admin
+  # password, and it holds it as a mounted file, never in its environment or in
+  # a docker argv. `web` must not get that secret (T-35, "the application never
+  # holds admin credentials"); tools/tests/test_migrate_service.py pins it.
+  #
+  # The image is web's. DB_CONNECT_* tell config.py to sign in as the admin role
+  # while APP_DB_USER still names the application role, because the privilege
+  # rules (`flask db-grants`) revoke from that one.
+  #
+  # Exits non-zero, with a message naming which of three cases it hit, when the
+  # migration fails part-way, the database is ahead of this build, or a
+  # migration would drop or rewrite data. `web` depends on it completing
+  # successfully, so it stays down. `make upgrade` is the explicit re-run.
+  # ---------------------------------------------------------------------------
+  migrate:
+    image: doom-web
+    # No `build:` - web builds the image; Compose builds it first on `up`.
+    pull_policy: never
+    restart: "no"
+    command: ["flask", "db-deploy"]
+    secrets:
+      - doom_secret_key
+      - doom_postgres_password
+      - doom_redis_password
+      - doom_internal_ca_cert
+    environment:
+      SECRET_KEY_FILE: /run/secrets/doom_secret_key
+      # Who the application role is (REVOKE target) versus who this process
+      # signs in as (the schema owner, from a file).
+      APP_DB_USER: ${APP_DB_USER:-doom_app}
+      DB_CONNECT_USER: ${POSTGRES_ADMIN_USER:-doom_admin}
+      DB_CONNECT_PASSWORD_FILE: /run/secrets/doom_postgres_password
+      POSTGRES_DB: ${POSTGRES_DB:-doom}
+      # Not used to connect, but config.py requires it to build the app.
+      REDIS_PASSWORD_FILE: /run/secrets/doom_redis_password
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?PUBLIC_BASE_URL is required - labels bake it in permanently}
+      UPLOAD_DIR: /var/lib/doom/uploads
+      # Not a secret: lets an operator accept a migration that drops or
+      # rewrites data, after a backup (`make upgrade DOOM_ALLOW_DESTRUCTIVE_MIGRATION=1`).
+      DOOM_ALLOW_DESTRUCTIVE_MIGRATION: ${DOOM_ALLOW_DESTRUCTIVE_MIGRATION:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    networks:
+      - internal
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+
+  # ---------------------------------------------------------------------------
+  # migrate-dev - `make migrate` and `make baseline` (#51), developer only.
+  #
+  # Generating a migration WRITES a file under /srv/doom/migrations/versions, and
+  # `migrate` has a read-only root filesystem, which `docker compose run` cannot
+  # turn off. So this variant of it has a writable layer and runs as root, and the
+  # Makefile copies the file out with `docker cp` before removing the container.
+  # It gets the same secrets as `migrate`, as mounted files, so no password is
+  # passed with -e. Root here is root in a container with every capability
+  # dropped, writing a root-owned directory. Never started by `make up`.
+  # ---------------------------------------------------------------------------
+  migrate-dev:
+    extends:
+      service: migrate
+    profiles: ["dev"]
+    read_only: false
+    user: root
+    depends_on:
+      db:
+        condition: service_healthy
 
   # ---------------------------------------------------------------------------
   # test - the `test` build stage: runtime image plus the suite and pytest.
@@ -362,6 +468,11 @@ services:
     build:
       context: ./clamav
     restart: unless-stopped
+    # An init as PID 1 reaps orphaned children (#191). clamd used to be PID 1 and
+    # does not wait() on processes it did not start, so an exited freshclam stayed
+    # defunct for the life of the container. Docker mounts its own init, so the
+    # image is unchanged, and the hardening below applies to it as before.
+    init: true
     volumes:
       # Signature updates persist across restarts. Without this, every
       # restart re-downloads the full database instead of an incremental one.

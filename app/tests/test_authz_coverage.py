@@ -57,6 +57,20 @@ SCOPING: dict[str, str] = {
     # The account pages are scoped by user_id / actor_user_id rather than
     # owner_id, because UserSession and AuditLog have no owner_id column - the
     # helper is inapplicable to them by construction.
+    # Workspaces: everything acts on the workspace named by the session, which is
+    # checked against the memberships in the database. A member or invitation id from
+    # the URL is looked up inside that workspace, so an id from another one is a 404.
+    "workspaces.index": NO_OBJECT,
+    "workspaces.switch": HAND_ROLLED,           # only a workspace the user belongs to
+    "workspaces.join": HAND_ROLLED,             # a code, hashed and compared; generic refusal
+    "workspaces.leave": HAND_ROLLED,
+    "workspaces.invite_create": NO_OBJECT,
+    "workspaces.invite_revoke": HAND_ROLLED,    # the invitation is looked up in this workspace
+    "workspaces.member_role": HAND_ROLLED,      # the member is looked up in this workspace
+    "workspaces.member_remove": HAND_ROLLED,
+    "workspaces.member_reactivate": HAND_ROLLED,
+    "workspaces.settings": NO_OBJECT,           # the workspace is the session's, never the request's
+
     "account.profile": HAND_ROLLED,
     "account.revoke_session": HAND_ROLLED,
     "account.activity": HAND_ROLLED,
@@ -67,14 +81,11 @@ SCOPING: dict[str, str] = {
     "locations.create": VETTED,                 # parent id is checked
     "locations.edit": VETTED,
     "locations.delete": VETTED,
-    "locations.add_link": VETTED,
-    "locations.delete_link": VETTED,            # parent checked, link id coerced
 
     "items.index": VETTED,
     "items.detail": VETTED,
     "items.barcode_lookup": VETTED,
     "items.quick": MOVEMENTS,                   # the destination Location is checked there
-    "items.file_item": VETTED,
     "items.create": MOVEMENTS,                  # the destination Location is checked there
     "items.edit": VETTED,
     "items.adjust": VETTED,
@@ -82,12 +93,13 @@ SCOPING: dict[str, str] = {
     "items.checkout": VETTED,                   # get_owned_for_update
     "items.check_in": VETTED,
     "items.delete": VETTED,
-    "items.add_link": VETTED,
-    "items.delete_link": VETTED,
 
     "labels.label": NODE,
     "labels.sheet": VETTED,
     "labels.rotate": NODE,
+
+    "links.add": NODE,
+    "links.delete": NODE,                       # node checked; the link is scoped by the node
 
     "files.upload": NODE,
     "files.download": VETTED,
@@ -228,15 +240,14 @@ class TestCrossAccountAccess:
             ("POST", f"/items/{item_id}/checkout"),
             ("POST", f"/items/{item_id}/return/{checkout_id}"),
             ("POST", f"/items/{item_id}/delete"),
-            ("POST", f"/items/{item_id}/links"),
-            ("POST", f"/items/{item_id}/links/{link_id}/delete"),
-            ("POST", f"/items/{item_id}/file"),
+            ("POST", f"/links/item/{item_id}"),
+            ("POST", f"/links/item/{item_id}/{link_id}/delete"),
             ("GET", f"/locations/{location_id}"),
             ("GET", f"/locations/{location_id}/edit"),
             ("POST", f"/locations/{location_id}/edit"),
             ("POST", f"/locations/{location_id}/delete"),
-            ("POST", f"/locations/{location_id}/links"),
-            ("POST", f"/locations/{location_id}/links/{link_id}/delete"),
+            ("POST", f"/links/location/{location_id}"),
+            ("POST", f"/links/location/{location_id}/{link_id}/delete"),
             ("GET", f"/files/{attachment_id}"),
             ("GET", f"/files/{attachment_id}/thumb"),
             ("POST", f"/files/{attachment_id}/delete"),

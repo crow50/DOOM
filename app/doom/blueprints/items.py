@@ -10,9 +10,9 @@ from flask import (
     request, url_for,
 )
 from flask_login import current_user, login_required
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select
 
-from .. import item_identity, movements, nodes, validation as v
+from .. import item_identity, movements, validation as v
 from ..capped import dropped_notice, fetch_capped
 from ..extensions import db, limiter
 from ..forms import (
@@ -29,12 +29,12 @@ from ..forms import (
 from ..localtime import end_of_local_day
 from ..location_tree import LocationTree
 from ..models import Attachment, Checkout, DocLink, Item, Location, utcnow
+from ..workspaces import current_workspace_id
 from ..security.audit import record_audit
 from ..security.authz import (
     get_owned_for_update,
     get_owned_or_404,
     owned_query,
-    uuid_or_404,
 )
 from ..security.lookup import LookupUnavailable, lookup_barcode
 from ..security.uploads import UploadRejected, blobs_of, delete_orphaned, store_upload
@@ -131,24 +131,16 @@ def index():
     query = owned_query(Item)
 
     if form.q.data:
-        # The one raw-SQL construct in the application, and the worked example
-        # for docs/SECURITY.md.
-        #
-        # The term is a BOUND PARAMETER (:term). SQLAlchemy sends the statement
-        # and the value separately, so the database never parses user input as
-        # SQL. Building this with an f-string is the whole of CWE-89:
-        #
-        #     text(f"... ILIKE '%{term}%'")   # <-- never
-        #
-        # Wildcards in the term are escaped so a search for "100%" is a
-        # literal search rather than a match-everything scan.
+        # The term goes to the database as a BOUND PARAMETER, never spliced
+        # into the SQL, so it is never parsed as SQL (CWE-89). SQLAlchemy also
+        # escapes ``%``, ``_`` and ``\`` (``autoescape=True``), so a search for
+        # "100%" is a literal search rather than a match-everything scan.
         term = form.q.data.strip()[: v.SEARCH_QUERY_MAX]
-        escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         query = query.where(
-            text(
-                "(items.name ILIKE :term ESCAPE '\\' "
-                "OR coalesce(items.description, '') ILIKE :term ESCAPE '\\')"
-            ).bindparams(term=f"%{escaped}%")
+            or_(
+                Item.name.icontains(term, autoescape=True),
+                func.coalesce(Item.description, "").icontains(term, autoescape=True),
+            )
         )
 
     # Unassigned items are surfaced here rather than on the locations tree,
@@ -158,7 +150,7 @@ def index():
 
     unassigned_count = db.session.scalar(
         select(func.count()).select_from(Item).where(
-            Item.owner_id == current_user.id, Item.location_id.is_(None)
+            Item.workspace_id == current_workspace_id(), Item.location_id.is_(None)
         )
     )
 
@@ -174,9 +166,9 @@ def index():
     )
 
 
-@bp.route("/<item_id>")
+@bp.route("/<uuid:item_id>")
 @login_required
-def detail(item_id: str):
+def detail(item_id: uuid.UUID):
     item = get_owned_or_404(Item, item_id)
     location_trail = (
         LocationTree.load(current_user.id).path(item.location_id)
@@ -321,7 +313,7 @@ def quick():
 
     if form.validate_on_submit():
         files = [f for f in request.files.getlist("file") if f and f.filename]
-        name = (form.name.data or "").strip()
+        name = form.name.data
 
         if not name and not files:
             flash("Add a photo or a name - either is enough.", "error")
@@ -329,7 +321,7 @@ def quick():
 
         try:
             item = movements.capture(
-                current_user.id, name=name or None,
+                current_user.id, name=name,
                 location_id=form.location_id.data or None,
                 barcode=form.barcode.data or None,
             ).item
@@ -354,6 +346,7 @@ def quick():
                 continue
             db.session.add(Attachment(
                 owner_id=current_user.id,
+                workspace_id=current_workspace_id(),
                 item_id=item.id,
                 kind=result.kind,
                 stored_name=result.stored_name,
@@ -388,31 +381,6 @@ def quick():
     return page()
 
 
-@bp.route("/<item_id>/file", methods=["POST"])
-@login_required
-def file_item(item_id: str):
-    """Assign a location from a list, without opening the full edit form."""
-    item = get_owned_or_404(Item, item_id)
-
-    form = MoveItemForm()
-    form.location_id.choices = _location_choices(include_unassigned=False)
-
-    if not form.validate_on_submit():
-        flash("That location was not valid.", "error")
-        return redirect(url_for("items.detail", item_id=item.id))
-
-    try:
-        outcome = movements.relocate(current_user.id, item.id, form.location_id.data)
-    except movements.MovementRefused as refused:
-        db.session.rollback()
-        flash(str(refused), "error")
-        return redirect(url_for("items.detail", item_id=item.id))
-    db.session.commit()
-
-    flash(f"Filed under {outcome.item.location.name}.", "success")
-    return redirect(url_for("items.detail", item_id=item.id))
-
-
 @bp.route("/new", methods=["GET", "POST"])
 @login_required
 @limiter.limit(v.WRITE_RATE_LIMIT, methods=["POST"])
@@ -432,11 +400,11 @@ def create():
         try:
             item = movements.capture(
                 current_user.id,
-                name=(form.name.data or "").strip() or None,
+                name=form.name.data,
                 location_id=form.location_id.data or None,
                 quantity=form.quantity.data,
                 barcode=form.barcode.data or None,
-                description=(form.description.data or "").strip() or None,
+                description=form.description.data,
                 kind=movements.Kind.CREATED,
             ).item
         except movements.MovementRefused as refused:
@@ -451,9 +419,9 @@ def create():
     return render_template("items/form.html", form=form, item=None)
 
 
-@bp.route("/<item_id>/edit", methods=["GET", "POST"])
+@bp.route("/<uuid:item_id>/edit", methods=["GET", "POST"])
 @login_required
-def edit(item_id: str):
+def edit(item_id: uuid.UUID):
     item = get_owned_or_404(Item, item_id)
 
     form = ItemForm(obj=item)
@@ -470,9 +438,9 @@ def edit(item_id: str):
             flash(item_identity.REFUSE_UNNAMED, "error")
             return render_template("items/form.html", form=form, item=item)
 
-        item.name = (form.name.data or "").strip() or None
+        item.name = form.name.data
         item.barcode = form.barcode.data or None
-        item.description = (form.description.data or "").strip() or None
+        item.description = form.description.data
 
         # Where it is and how many are the module's business: each change is
         # its own Movement, written with its audit row (D-45).
@@ -493,10 +461,10 @@ def edit(item_id: str):
     return render_template("items/form.html", form=form, item=item)
 
 
-@bp.route("/<item_id>/adjust", methods=["POST"])
+@bp.route("/<uuid:item_id>/adjust", methods=["POST"])
 @login_required
 @limiter.limit(v.WRITE_RATE_LIMIT)
-def adjust(item_id: str):
+def adjust(item_id: uuid.UUID):
     """Apply a signed quantity change.
 
     ``movements.adjust`` takes the Item's row lock and works the new count out
@@ -513,7 +481,7 @@ def adjust(item_id: str):
     try:
         outcome = movements.adjust(
             current_user.id, item.id, form.delta.data,
-            note=(form.reason.data or "").strip() or None,
+            note=form.reason.data,
         )
     except movements.MovementRefused as refused:
         db.session.rollback()
@@ -525,9 +493,9 @@ def adjust(item_id: str):
     return redirect(url_for("items.detail", item_id=item.id))
 
 
-@bp.route("/<item_id>/move", methods=["POST"])
+@bp.route("/<uuid:item_id>/move", methods=["POST"])
 @login_required
-def move(item_id: str):
+def move(item_id: uuid.UUID):
     """Move an item to another container.
 
     Both ends are ownership-checked. Validating only the item would let a user
@@ -547,7 +515,7 @@ def move(item_id: str):
     try:
         outcome = movements.relocate(
             current_user.id, item.id, form.location_id.data,
-            note=(form.reason.data or "").strip() or None,
+            note=form.reason.data,
         )
     except movements.MovementRefused as refused:
         db.session.rollback()
@@ -559,10 +527,10 @@ def move(item_id: str):
     return redirect(url_for("items.detail", item_id=item.id))
 
 
-@bp.route("/<item_id>/checkout", methods=["POST"])
+@bp.route("/<uuid:item_id>/checkout", methods=["POST"])
 @login_required
 @limiter.limit(v.WRITE_RATE_LIMIT)
-def checkout(item_id: str):
+def checkout(item_id: uuid.UUID):
     """Sign some quantity of an item out to a holder.
 
     Custody, not relocation: ``location_id`` is left alone so the item still
@@ -610,12 +578,12 @@ def checkout(item_id: str):
     record = Checkout(
         item_id=locked.id,
         actor_id=current_user.id,
-        holder_name=form.holder_name.data.strip(),
+        holder_name=form.holder_name.data,
         quantity=form.quantity.data,
         from_location_id=locked.location_id,
         # End of that day where the user is, not 23:59 UTC (#129).
         due_back_at=end_of_local_day(due, current_user.timezone) if due else None,
-        note=(form.note.data or "").strip() or None,
+        note=form.note.data,
     )
     db.session.add(record)
 
@@ -629,9 +597,9 @@ def checkout(item_id: str):
     return redirect(url_for("items.detail", item_id=item_id))
 
 
-@bp.route("/<item_id>/return/<checkout_id>", methods=["POST"])
+@bp.route("/<uuid:item_id>/return/<uuid:checkout_id>", methods=["POST"])
 @login_required
-def check_in(item_id: str, checkout_id: str):
+def check_in(item_id: uuid.UUID, checkout_id: uuid.UUID):
     """Return a checked-out quantity.
 
     The checkout is looked up scoped to an item already resolved by ownership,
@@ -646,7 +614,7 @@ def check_in(item_id: str, checkout_id: str):
 
     record = db.session.execute(
         select(Checkout).where(
-            Checkout.id == uuid_or_404(checkout_id),
+            Checkout.id == checkout_id,
             Checkout.item_id == item.id,
             Checkout.returned_at.is_(None),
         )
@@ -658,7 +626,7 @@ def check_in(item_id: str, checkout_id: str):
 
     record.returned_at = utcnow()
     if form.note.data:
-        suffix = f"returned: {form.note.data.strip()}"
+        suffix = f"returned: {form.note.data}"
         record.note = f"{record.note} / {suffix}" if record.note else suffix
 
     # Returning puts it back where it came from, if that is still known.
@@ -682,9 +650,9 @@ def check_in(item_id: str, checkout_id: str):
     return redirect(url_for("items.detail", item_id=item.id))
 
 
-@bp.route("/<item_id>/delete", methods=["GET", "POST"])
+@bp.route("/<uuid:item_id>/delete", methods=["GET", "POST"])
 @login_required
-def delete(item_id: str):
+def delete(item_id: uuid.UUID):
     item = get_owned_or_404(Item, item_id)
     form = ConfirmForm()
 
@@ -724,19 +692,3 @@ def delete(item_id: str):
     if location_id:
         return redirect(url_for("locations.detail", location_id=location_id))
     return redirect(url_for("items.index"))
-
-
-@bp.route("/<item_id>/links", methods=["POST"])
-@login_required
-def add_link(item_id: str):
-    item = get_owned_or_404(Item, item_id)
-    nodes.add_link(item)
-    return redirect(url_for("items.detail", item_id=item.id))
-
-
-@bp.route("/<item_id>/links/<link_id>/delete", methods=["POST"])
-@login_required
-def delete_link(item_id: str, link_id: str):
-    item = get_owned_or_404(Item, item_id)
-    nodes.remove_link(item, link_id)
-    return redirect(url_for("items.detail", item_id=item.id))

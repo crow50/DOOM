@@ -9,9 +9,11 @@
 #             file, record a checksum of every file in the uploads volume,
 #             `make backup`
 #   wipe      remove every data volume, `make up` again, and PROVE the database
-#             and the uploads volume are empty, so whatever comes back later can
-#             only have come from the backup
-#   restore   `make restore` the pair `before` wrote
+#             and the uploads volume hold no data (make up applies the
+#             migrations, so the tables exist but are empty), so whatever comes
+#             back later can only have come from the backup
+#   restore   `make restore FORCE=1` the pair `before` wrote (FORCE, because make
+#             up has already created the empty schema)
 #   after     `make audit-verify`, then compare the head hash AND the uploads
 #             checksums with what `before` recorded
 #
@@ -90,14 +92,29 @@ cmd_before() {
   grep -q 'restore-drill.bin' "$STATE/uploads.manifest" || fail "the planted file is not in the uploads volume"
   cat "$STATE/uploads.manifest"
 
+  # DRILL_ENCRYPT=1 runs the same drill through an encrypted backup (#72): a key is
+  # made, the backup is sealed to it, and the later steps restore with the private
+  # key. The key lives in $STATE, which is the CI runner's temp directory.
+  local keyargs=()
+  if [ "${DRILL_ENCRYPT:-}" = 1 ]; then
+    say "make backup-key"
+    make backup-key KEY_OUT="$STATE/backup-private.asc" BACKUP_PUBKEY="$STATE/backup_public.asc"
+    keyargs=(BACKUP_PUBKEY="$STATE/backup_public.asc")
+  fi
+
   say "make backup"
-  make backup BACKUP_DIR="$STATE/backups"
+  make backup BACKUP_DIR="$STATE/backups" "${keyargs[@]}"
   local db up
-  db=$(find "$STATE/backups" -name 'doom-db-*.sql.gz')
-  up=$(find "$STATE/backups" -name 'doom-uploads-*.tar.gz')
+  db=$(find "$STATE/backups" -name 'doom-db-*.sql.gz*')
+  up=$(find "$STATE/backups" -name 'doom-uploads-*.tar.gz*')
   [ -n "$db" ] && [ -n "$up" ] && [ "$(printf '%s\n' "$db" | wc -l)" = 1 ] && [ "$(printf '%s\n' "$up" | wc -l)" = 1 ] \
     || fail "expected exactly one backup pair in $STATE/backups"
-  tar tzf "$up" | grep -q 'restore-drill.bin' || fail "the uploads archive does not contain the planted file"
+  if [ "${DRILL_ENCRYPT:-}" = 1 ]; then
+    case "$db$up" in *.gpg*.gpg) ;; *) fail "the backup was not encrypted" ;; esac
+    if gzip -t "$db" 2>/dev/null || tar tzf "$up" >/dev/null 2>&1; then fail "an encrypted backup can be read without the key"; fi
+  else
+    tar tzf "$up" | grep -q 'restore-drill.bin' || fail "the uploads archive does not contain the planted file"
+  fi
   printf '%s\n' "$db" > "$STATE/db.path"
   printf '%s\n' "$up" > "$STATE/uploads.path"
 }
@@ -116,12 +133,19 @@ cmd_wipe() {
   make up
   wait_for_stack
 
+  # `make up` runs the migrate service now (#41), so the schema is back but no
+  # row is: an empty `users` and `audit_log` is the proof that whatever returns
+  # later came from the backup. Reading them also proves the migration ran.
   say "proving the stack is empty"
-  local tables files
-  tables=$(docker compose exec -T db sh -c \
-    "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -X -tA -c \"select count(*) from pg_tables where schemaname = 'public'\"") \
-    || fail "could not query the database after the wipe"
-  [ "$(echo "$tables" | tr -d '[:space:]')" = 0 ] || fail "the database still has $tables tables after the wipe"
+  local users audit files
+  users=$(docker compose exec -T db sh -c \
+    "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -X -tA -c 'select count(*) from users'") \
+    || fail "could not read the users table after the wipe: did make up run the migrations?"
+  [ "$(echo "$users" | tr -d '[:space:]')" = 0 ] || fail "the database still has $users users after the wipe"
+  audit=$(docker compose exec -T db sh -c \
+    "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -X -tA -c 'select count(*) from audit_log'") \
+    || fail "could not read the audit log after the wipe"
+  [ "$(echo "$audit" | tr -d '[:space:]')" = 0 ] || fail "the audit log still has $audit rows after the wipe"
   files=$(docker compose exec -T web sh -c "find $UPLOADS_DIR -type f | wc -l")
   [ "$(echo "$files" | tr -d '[:space:]')" = 0 ] || fail "the uploads volume still has files after the wipe"
   echo "database and uploads volume are empty"
@@ -134,6 +158,12 @@ cmd_restore() {
   local db up
   db=$(cat "$STATE/db.path"); up=$(cat "$STATE/uploads.path")
 
+  local keyargs=()
+  if [ -s "$STATE/backup-private.asc" ]; then
+    keyargs=(KEY="$STATE/backup-private.asc")
+    [ -z "$skip" ] || fail "--skip is only for the plain drill"
+  fi
+
   case "$skip" in
     --skip=db)
       say "restoring ONLY the uploads (the database leg is skipped on purpose)"
@@ -141,13 +171,35 @@ cmd_restore() {
       ;;
     --skip=uploads)
       say "restoring ONLY the database (the uploads leg is skipped on purpose)"
-      make restore DB="$db"
+      make restore DB="$db" FORCE=1
       ;;
     *)
       say "make restore"
-      make restore DB="$db" UPLOADS="$up"
+      make restore DB="$db" UPLOADS="$up" FORCE=1 "${keyargs[@]}"
       ;;
   esac
+}
+
+# A restore with a key that is not the one the backup was sealed to must be
+# refused, and must change nothing. Run after `wipe`, so the database is empty
+# and any change would show.
+cmd_wrong_key() {
+  test -s "$STATE/backup-private.asc" || fail "run 'before' with DRILL_ENCRYPT=1 first"
+  local db up out
+  db=$(cat "$STATE/db.path"); up=$(cat "$STATE/uploads.path")
+  say "a different key must not restore the backup"
+  make backup-key KEY_OUT="$STATE/wrong-private.asc" BACKUP_PUBKEY="$STATE/wrong_public.asc"
+  if out=$(make restore DB="$db" UPLOADS="$up" FORCE=1 KEY="$STATE/wrong-private.asc" 2>&1); then
+    echo "$out"; fail "a wrong key restored the backup"
+  fi
+  echo "$out"
+  echo "$out" | grep -q "cannot read" || fail "it failed, but not for the expected reason"
+  case "$out" in *"restore complete"*) fail "a refused restore still said it completed" ;; esac
+  local users
+  users=$(docker compose exec -T db sh -c \
+    "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -X -tA -c 'select count(*) from users'")
+  [ "$(echo "$users" | tr -d '[:space:]')" = 0 ] || fail "a refused restore changed the database"
+  echo "the wrong key was refused and the database is untouched"
 }
 
 cmd_after() {
@@ -174,5 +226,6 @@ case "${1:-}" in
   wipe)    cmd_wipe ;;
   restore) shift; cmd_restore "${1:-}" ;;
   after)   cmd_after ;;
-  *) echo "usage: $0 before | wipe | restore [--skip=db|--skip=uploads] | after" >&2; exit 2 ;;
+  wrong-key) cmd_wrong_key ;;
+  *) echo "usage: $0 before | wipe | restore [--skip=db|--skip=uploads] | after | wrong-key  (DRILL_ENCRYPT=1 with before)" >&2; exit 2 ;;
 esac

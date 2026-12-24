@@ -16,6 +16,8 @@ import os
 from datetime import timedelta
 from urllib.parse import quote
 
+from sqlalchemy.engine import URL
+
 from . import validation as v
 
 
@@ -91,12 +93,25 @@ def _require(name: str, *, min_length: int = 1) -> str:
     return value
 
 
+def app_db_role() -> str:
+    """The restricted application role's name: one definition, read by the DSN
+    below and by ``flask db-grants``.
+
+    The default is ``doom_app``, which is also what ``docker-compose.yml`` and
+    ``db/init/01-roles.sh`` fall back to. Stripped, so a stray space in ``.env``
+    cannot make the DSN and the REVOKE name two different roles.
+    """
+    return os.environ.get("APP_DB_USER", "doom_app").strip()
+
+
 def _database_url() -> str:
     """The application's DSN, assembled here so no password touches the environment.
 
-    ``DATABASE_URL`` wins when it is set: that is how ``make upgrade``,
-    ``make test`` and ``make migrate`` hand a one-off container the ADMIN
-    role's DSN.  The running application never receives one.  It gets the
+    ``DATABASE_URL`` wins when it is set: that is how ``make migrate`` and
+    ``make baseline`` still hand a throwaway container the ADMIN role's DSN
+    (#51 removes that). ``make upgrade`` and ``make up`` no longer do: the
+    ``migrate`` service reads the admin password from a mounted file, through
+    ``DB_CONNECT_USER`` and ``DB_CONNECT_PASSWORD_FILE`` (#50).  The running application never receives one.  It gets the
     parts - a role name, a database name, and a password that lives in a
     mounted file - and builds the URL in-process (ASVS 6.4.1).
 
@@ -112,12 +127,21 @@ def _database_url() -> str:
     if explicit:
         return explicit
 
-    user = os.environ.get("APP_DB_USER", "doom_app").strip()
     name = os.environ.get("POSTGRES_DB", "doom").strip()
-    password = _require("APP_DB_PASSWORD", min_length=16)
-    # quote() rather than trusting `make init`'s hex: a password that arrives
-    # from somewhere else must not be able to smuggle a host or a query string
-    # into the DSN.
+    # The one-shot ``migrate`` service signs in as the schema owner, but it must
+    # still know who the application role is: ``flask db-grants`` revokes from
+    # ``APP_DB_USER``. So the role it connects as has its own pair of variables,
+    # and ``APP_DB_USER`` keeps meaning "the application's role" everywhere.
+    # ``web`` never sets these, so it cannot be pointed at the admin password.
+    if os.environ.get("DB_CONNECT_USER", "").strip():
+        login = os.environ["DB_CONNECT_USER"].strip()
+        password = _require("DB_CONNECT_PASSWORD", min_length=16)
+    else:
+        login = app_db_role()
+        password = _require("APP_DB_PASSWORD", min_length=16)
+    # URL.create rather than trusting `make init`'s hex or building a string by
+    # hand: every part is data to SQLAlchemy, so a password that arrives from
+    # somewhere else cannot smuggle a host or a query string into the DSN.
     #
     # sslmode=verify-full, not require: `require` encrypts but accepts any
     # certificate, which is encryption without authentication - a
@@ -125,12 +149,19 @@ def _database_url() -> str:
     # verify-full checks the presented certificate is signed by our CA AND
     # names the host being dialled (ASVS 5.0.0-12.3.1, 12.3.4). db/init/00-hba.sh
     # is the other half: pg_hba.conf refuses a connection that isn't TLS at all.
-    ca_path = quote(INTERNAL_CA_PATH, safe="/")
-    return (
-        f"postgresql+psycopg://{quote(user, safe='')}:{quote(password, safe='')}"
-        f"@db:5432/{quote(name, safe='')}"
-        f"?sslmode=verify-full&sslrootcert={ca_path}"
-    )
+    #
+    # Rendered to a string at the end, because DATABASE_URL (above) is a plain
+    # string and Flask-SQLAlchemy, tools/verify_internal_tls.py and the engine
+    # all take one. hide_password=False is the point: str(URL) would mask it.
+    return URL.create(
+        "postgresql+psycopg",
+        username=login,
+        password=password,
+        host="db",
+        port=5432,
+        database=name,
+        query={"sslmode": "verify-full", "sslrootcert": INTERNAL_CA_PATH},
+    ).render_as_string(hide_password=False)
 
 
 def _redis_url() -> str:

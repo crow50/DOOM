@@ -1,5 +1,7 @@
 # Documented security policies
 
+*For: assessors. Read first: SECURITY. Covers: the documented policies that ASVS asks for by name, and the constant and test that enforce each.*
+
 Several ASVS requirements ask not for a control but for a *documented* one:
 that the application define its validation rules, its anti-automation
 response, its authorization model, its session limits, its key lifecycle and
@@ -501,7 +503,7 @@ and the reason this section is short.
 
 | Item | Algorithm / size | Where it may be used | Where it must not |
 |---|---|---|---|
-| `SECRET_KEY` | 256-bit random | signing the session cookie and the CSRF token; keying the share-PIN approval MAC | never as an encryption key, never shared between deployments |
+| `SECRET_KEY` | 256-bit random | signing the session cookie and the CSRF token; the share-PIN approval is signed by an itsdangerous Signer with its own salt (`doom-share-pin`), so it uses a key derived from this one rather than the key itself | never as an encryption key, never shared between deployments |
 | Password hashes | Argon2id, 64 MiB / t=3 / p=4, 32-byte output, 16-byte salt | verifying passwords, share PINs, recovery codes | not a KDF for any other key |
 | Session / CSRF MAC | HMAC-SHA256 | integrity of self-contained tokens | not for storing anything |
 | TOTP secrets | 160-bit random, HMAC-SHA1 per RFC 6238 | second-factor verification only | nothing else; see section 6 |

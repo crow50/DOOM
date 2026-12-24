@@ -8,11 +8,13 @@ losing the phone is survivable, and that neither factor alone can remove it.
 
 from __future__ import annotations
 
+import math
 import re
 
 import pytest
 from argon2 import PasswordHasher
 from conftest import login
+from doom import validation as v
 from doom.extensions import db
 from doom.models import RecoveryCode, UserSession
 from doom.security import mfa, totp
@@ -238,6 +240,55 @@ class TestRecoveryCodes:
 
         assert not mfa.consume(alice, old[0])
         assert mfa.remaining(alice) == mfa.CODE_COUNT
+
+
+class TestCodeFormat:
+    """One generator, one named length, and the stored form unchanged (#104)."""
+
+    def test_a_code_is_twelve_unambiguous_characters_in_three_groups(self):
+        for _ in range(50):
+            code = mfa._new_code()
+            assert re.fullmatch(r"[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){2}", code)
+            assert len(code.replace("-", "")) == mfa.CODE_LENGTH == 12
+
+    def test_the_documented_strength_is_the_real_one(self):
+        """12 characters from a 32-character alphabet: 60 bits, not the 64 the comment said."""
+        assert math.log2(len(mfa._ALPHABET)) * mfa.CODE_LENGTH == 60
+
+    def test_the_label_codes_come_from_the_same_generator(self):
+        from doom.models import new_code, new_short_code
+
+        assert new_code is mfa.new_code
+        assert len(new_short_code()) == v.SHORT_CODE_LENGTH
+        assert set(new_short_code()) <= set(v.SHORT_CODE_ALPHABET)
+
+    def test_a_code_printed_before_this_change_still_verifies(self, alice):
+        """A stored hash is Argon2id over the normalised code; nothing about that moved.
+
+        The hash below was made with the previous implementation's parameters for
+        the code ABCD-2345-WXYZ.
+        """
+        legacy = "$argon2id$v=19$m=65536,t=3,p=4$XA1Fl1exC3BXh3e5CyFaHA$Yd4aCws5DCtzFku4oRKyG7zPBp22Y8rLIhnwWgZmJns"
+        db.session.add(RecoveryCode(user_id=alice.id, code_hash=legacy))
+        enrol(alice)
+
+        assert mfa.consume(alice, "abcd-2345-wxyz")
+        assert not mfa.consume(alice, "ABCD-2345-WXYZ"), "single use"
+
+
+class TestUnreadableStoredHash:
+    def test_a_corrupt_row_is_logged_and_does_not_hide_a_good_one(self, alice):
+        from test_validation import _Captured
+
+        enrol(alice)
+        codes = mfa.issue(alice)
+        db.session.add(RecoveryCode(user_id=alice.id, code_hash="not-a-hash"))
+        db.session.commit()
+
+        with _Captured() as logged:
+            assert mfa.consume(alice, codes[3])
+
+        assert logged.messages == ["invalid_secret_hash_in_database"]
 
 
 class TestEnrolment:

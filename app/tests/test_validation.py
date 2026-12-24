@@ -6,6 +6,8 @@ validation.py, a test fails rather than the change passing silently.
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from doom import validation as v
@@ -13,8 +15,12 @@ from doom.security.passwords import (
     PasswordPolicyError,
     check_policy,
     hash_password,
+    hash_secret,
+    hash_share_pin,
     needs_rehash,
     verify_password,
+    verify_secret,
+    verify_share_pin,
 )
 
 
@@ -83,3 +89,79 @@ class TestHashing:
 
     def test_current_parameters_do_not_need_rehash(self):
         assert not needs_rehash(hash_password("a-long-enough-passphrase"))
+
+
+class _Captured(logging.Handler):
+    """Records what ``doom.security.passwords`` logs, whatever the root logger is doing.
+
+    caplog hangs off the root logger, and the suite builds several apps whose
+    logging setup replaces the root handlers. Worse, test_migrations_match_models
+    runs alembic's ``fileConfig``, whose default is to *disable* every logger that
+    already exists, so from then on ``doom.security.passwords`` drops its records
+    and a test that only passes when run alone looks like a failure in a full run.
+    This puts a handler on the one logger and switches it back on for the block.
+    """
+
+    def __init__(self):
+        super().__init__(level=logging.DEBUG)
+        self.messages: list[str] = []
+
+    def emit(self, record):
+        self.messages.append(record.getMessage())
+
+    def __enter__(self):
+        self.logger = logging.getLogger("doom.security.passwords")
+        self._level, self._disabled = self.logger.level, self.logger.disabled
+        self.logger.disabled = False
+        self.logger.addHandler(self)
+        self.logger.setLevel(logging.DEBUG)
+        return self
+
+    def __exit__(self, *exc):
+        self.logger.removeHandler(self)
+        self.logger.setLevel(self._level)
+        self.logger.disabled = self._disabled
+
+
+class TestOneSecretSeam:
+    """Passwords, share PINs and recovery codes are hashed and checked in one place (#104)."""
+
+    def test_the_three_callers_share_the_hash_format(self):
+        for stored in (hash_secret("s"), hash_password("s"), hash_share_pin("s")):
+            assert stored.startswith("$argon2id$")
+            assert verify_secret(stored, "s")
+            assert verify_password(stored, "s")
+            assert verify_share_pin(stored, "s")
+
+    def test_a_wrong_guess_is_false_and_not_logged(self):
+        stored = hash_secret("right")
+        with _Captured() as logged:
+            assert not verify_secret(stored, "wrong")
+        assert logged.messages == []
+
+    @pytest.mark.parametrize("stored", [None, ""])
+    def test_a_missing_hash_is_false(self, stored):
+        assert not verify_secret(stored, "anything")
+        assert not verify_share_pin(stored, "anything")
+
+    @pytest.mark.parametrize("junk", ["not-a-hash", "$argon2id$garbage"])
+    def test_an_unreadable_hash_is_false_and_logged_not_raised(self, junk):
+        """Corruption is different from a wrong guess, and says so in the log."""
+        with _Captured() as logged:
+            assert not verify_secret(junk, "anything")
+            assert not verify_share_pin(junk, "anything")
+            assert not verify_password(junk, "anything")
+        assert logged.messages == ["invalid_secret_hash_in_database"] * 3
+
+    def test_only_passwords_module_holds_the_hasher_object(self):
+        import pathlib
+        import re
+
+        import doom
+
+        offenders = [
+            path.name
+            for path in pathlib.Path(doom.__file__).parent.rglob("*.py")
+            if path.name != "passwords.py" and re.search(r"\b_hasher\b", path.read_text())
+        ]
+        assert offenders == []

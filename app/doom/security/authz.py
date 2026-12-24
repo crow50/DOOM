@@ -5,7 +5,7 @@ statement.**
 
     # wrong - fetch, then check
     obj = db.session.get(Item, item_id)
-    if obj.owner_id != current_user.id:
+    if obj.workspace_id != current_workspace_id():
         abort(403)
 
     # right - the query cannot return someone else's row
@@ -33,6 +33,7 @@ from flask_login import current_user
 from sqlalchemy import select
 
 from ..extensions import db
+from ..workspaces import current_workspace_id
 from .audit import record_audit
 
 logger = logging.getLogger(__name__)
@@ -40,8 +41,13 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
-def _coerce_uuid(value: str | uuid.UUID) -> uuid.UUID | None:
-    """Parse a path parameter into a UUID, or None if it is not one.
+def coerce_uuid(value: str | uuid.UUID) -> uuid.UUID | None:
+    """Parse an id that arrives in a form body or query string, or None if it is not one.
+
+    The only UUID parser in the application. Ids in a URL path never reach it:
+    the routes use Werkzeug's ``<uuid:...>`` converter, so a malformed one 404s
+    at routing and the view receives a ``uuid.UUID``. What is left is ids that
+    cannot be typed in the route, such as a parent chosen in a form.
 
     Returning None rather than raising keeps a malformed identifier on the
     same 404 path as a valid-but-unowned one, so probing with garbage reveals
@@ -53,22 +59,6 @@ def _coerce_uuid(value: str | uuid.UUID) -> uuid.UUID | None:
         return uuid.UUID(str(value))
     except (ValueError, AttributeError, TypeError):
         return None
-
-
-def uuid_or_404(raw) -> uuid.UUID:
-    """Parse a path parameter, treating garbage exactly like a miss.
-
-    For the id of a row that is scoped through an already-checked parent rather
-    than fetched by :func:`get_owned_or_404` - a link, a checkout - where the
-    ownership predicate is the parent's but the id still has to be a UUID before
-    it reaches a comparison.  Without this, an unparseable value raises a
-    DataError and surfaces as a 500, which is both a different answer from every
-    other bad id (D-06) and a needless stack trace.
-    """
-    parsed = _coerce_uuid(raw)
-    if parsed is None:
-        abort(404)
-    return parsed
 
 
 def record_access_denied(model: type, obj_id, detail: str) -> None:
@@ -92,7 +82,7 @@ def record_access_denied(model: type, obj_id, detail: str) -> None:
 
 def _owned_row(model: type[T], obj_id, *, for_update: bool):
     """Shared body of the two fetch helpers - one predicate, one denial path."""
-    parsed = _coerce_uuid(obj_id)
+    parsed = coerce_uuid(obj_id)
     if parsed is None:
         # A malformed id is a miss, not a different answer (D-06) - and it is
         # deliberately not audited.  Only a well-formed id that addresses
@@ -103,7 +93,7 @@ def _owned_row(model: type[T], obj_id, *, for_update: bool):
 
     statement = select(model).where(
         model.id == parsed,
-        model.owner_id == current_user.id,
+        model.workspace_id == current_workspace_id(),
     )
     if for_update:
         statement = statement.with_for_update()
@@ -147,4 +137,4 @@ def owned_query(model: type[T]):
     Use as the starting point for every listing, so scoping is the default
     rather than something each view has to remember to add.
     """
-    return select(model).where(model.owner_id == current_user.id)
+    return select(model).where(model.workspace_id == current_workspace_id())

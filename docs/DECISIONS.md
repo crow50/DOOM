@@ -1,5 +1,7 @@
 # D.O.O.M. - Security Decisions
 
+*For: assessors, and anyone changing a limit, an algorithm or a control. Read first: THREAT-MODEL, then SECURITY. Covers: why each limit and tradeoff is what it is, including the risks that were accepted.*
+
 Why each limit, algorithm and tradeoff is what it is. [SECURITY.md](SECURITY.md)
 says *what* is enforced and where; this says *why*, including the places where
 the answer was to accept a risk rather than remove it.
@@ -921,7 +923,9 @@ database parses the user's search syntax itself, and there is one less place to
 get quoting wrong (CWE-89). Full-text search alone would return nothing for
 `dri`, because it matches whole lexemes, so a term also matches as a substring
 (`ILIKE`) of any searched field. The escaping of `%`, `_` and `\` for that
-`ILIKE` is still done by hand in `search.py`; #101 replaces it.
+`ILIKE` is SQLAlchemy's own (`icontains(..., autoescape=True)`, #101): the
+items list and the global search both use it, so there is no hand-written
+escaping left to get wrong.
 
 **Ownership scoping is the load-bearing part** (T-44). Locations carry site
 addresses (D-24) — the single most sensitive field in the schema — so a search
@@ -2114,3 +2118,329 @@ only its admin can change.
 **The workflow is advisory.** It is not a required check. It has no
 `pull_request` trigger, so as a required check it would never report on a pull
 request.
+
+## D-50 — Private names are a setting, not a Caddyfile edit
+
+An operator who reaches DOOM by a Tailscale or LAN name, with nothing public,
+hit a wall: Caddy served only `DOOM_DOMAIN`, refused every other name at the TLS
+handshake, and the one fix was to fork the Caddyfile. Two optional settings
+replace that, both empty by default (`docs/PRIVATE-ACCESS.md`).
+
+**`DOOM_EXTRA_HOSTS`.** Names Caddy also serves, each from its internal CA. They
+sit in a site block of their own because `tls internal` is per block, and on the
+main block it would take a public `DOOM_DOMAIN` off Let's Encrypt. Everything
+else about a site (body limits, security headers, the proxy to the application)
+is one snippet both blocks import, so the two cannot drift. The default is a
+name under `.invalid`, because an empty site address does not parse and a
+Caddyfile has no conditionals.
+
+**`DOOM_TRUSTED_PROXIES`.** Names a proxy whose `X-Forwarded-For` Caddy believes.
+Empty trusts nobody, which is what Caddy did before. It replaces advice in
+`caddy/conf.d/README.md` that did not work: a `servers { trusted_proxies }` block
+in `conf.d` collides with the Caddyfile's own `servers` block, and Caddy refuses
+to start.
+
+**Why a list of names and not "serve any Host".** The list is the allowlist for
+T-14. A catch-all site would answer a Host header an attacker chose, with a
+certificate minted for it on demand.
+
+**What changed for current deployments.** Nothing they can see on HTTPS. On the
+plain HTTP port a `Host` that is not served now gets an empty answer; Caddy's
+automatic redirect, which sent any name somewhere (without the port, and with
+`Server: Caddy`), is off, because every served name has an explicit redirect.
+
+**What this does not do.**
+- It does not make the application aware of the extra names. `PUBLIC_BASE_URL` is
+  still one value, and label "back" links fall back to their default on any other
+  name.
+- A listed trusted proxy can write any client address. Too wide a range, or one
+  clients can reach directly, makes the rate limit and the audit trail say what
+  the client chose. The docs say so; nothing checks it.
+- Caddy's HTTPS port stays published as before. Tailscale Serve is the way in for
+  the tailnet, not the only one.
+- A Tailscale container in the Compose file is not provided. It would tie the
+  stack to one network product; the same two settings work with one.
+
+---
+
+## D-51 — Share links can expire; switching sharing off still keeps the link
+
+A leaked share link worked until someone remembered to revoke it. Sharing now takes
+an optional expiry (#74).
+
+**What it is.** A choice on the label page, counted from the save: never, or 1, 7, 30,
+90 or 365 days. The default is never, and saving the form without touching the choice
+leaves whatever is set. It is stored as `share_expires_at` on locations and items;
+`NULL` means no expiry, which is what every existing link keeps. Switching sharing off
+clears it.
+
+**Where it is enforced.** In `nodes.find_shared`, the one lookup that turns a token
+into a page. A link at or past its time is a miss, so it answers the same 404 as an
+unknown token, and a page a visitor already has open stops at its next request, because
+the node is looked up again every time. The audit row says "unknown, revoked or expired",
+and the response does not say which. The signed-in owner's own pages are unaffected.
+
+**Why a list, not a date picker.** Nobody types a date on a phone, and a list has no
+time zone to get wrong.
+
+**NFC.** A tag holds the same URL as the label, so it expires with it. No separate
+setting.
+
+**Revoking: keep the link, or retire it.** The issue proposed rotating the token
+whenever sharing is revoked, so an old URL could never come back. Doing that to every
+switch-off would silently kill every printed label the first time someone paused
+sharing, and the label page promises a printed label is permanent. So it is a choice on
+the same form, off by default: switch sharing off and, if wanted, tick *Also retire this
+link*. Ticked, the token and short code are replaced, so the old URL, and every label or
+NFC tag carrying it, opens nothing even if sharing is switched on again; the audit row is
+a token rotation with the detail "retired when sharing was switched off". It is refused
+if sharing is left on in the same save, so a retire is never inferred. Unticked, a link
+switched off and on again, or renewed after it expired, is the same URL, as before. The
+separate rotate action, behind a confirmation, still retires a link while leaving sharing
+on. Retire has no confirmation page of its own: ticking it is the confirmation, and the
+form says what it does.
+
+---
+
+## D-52 — What is claimed about operator access, and how a lost key is recovered
+
+**Status: Accepted, 2026-12-23** (#66). Nothing described here is built.
+
+A deployment run for other people raises two questions the project had not answered: what
+the documents may claim about who can read stored data, and what happens when a key is
+lost. Until now the answer was "nothing is claimed", and that stands.
+
+**What is claimed: no operator-access protection.** The documents claim none until a
+protection above policy-only (no standing access, break-glass only, a customer-visible
+access log) is built and verified, in the same way no ASVS level is claimed. "Operator-blind"
+is a policy, not a guarantee. Until then a hosting operator is trusted with the data. The
+four protections, weakest to strongest, are listed in the threat model.
+
+**Key loss: keyslots plus a printed recovery kit, no escrow.** Once keys exist, a customer
+can add several keyslots and print a recovery kit. The operator holds no recovery copy,
+because a copy puts the operator back in the trust path, which defeats the point of having
+keys. The cost is stated when a key is made: a customer who loses both the key and the kit
+loses the data.
+
+**Left open on purpose, each with what makes it work:**
+- **Envelope encryption** (a per-tenant data key wrapped by a vault or KMS key) is accepted
+  as a later option. It becomes work when the first deployment for another customer is
+  committed. It would address the open ledger controls CONTROL-13.2.1 and 13.3.1; that
+  mapping is not confirmed.
+- **Customer-held keys** are a possible feature, not a promise, until a customer needs them.
+- **The two backup-key statements that contradict each other** (#61) are reconciled when the
+  key inventory is written. The recommended wording is that restoring needs the backup key.
+
+**What this changes in the documents.** The threat model's asset A10, the hosting-operator
+actor, boundary 10, threats T-49 and T-50, two rows of section 6 and residual risks 8 and 9
+now say this. T-50 moves from Open to Planned. #72 (encrypted backups) no longer waits on
+this decision; where the private backup key lives and who holds it is its own open question.
+
+---
+
+## D-53 - Migrations run automatically before the app starts, and a conflict keeps it down
+
+**Status: Accepted, 2026-12-23, built 2026-12-24** (#41, #50). EJ's answers on #41: apply migrations
+automatically, and on a breaking conflict "stay down, all three".
+
+`make up` used to leave a schema-less database behind a web container that reported healthy, and the
+operator had to know to run `make upgrade` next. Now a one-shot `migrate` service runs `flask db-deploy` on
+every `up` and `web` has `depends_on: migrate: condition: service_completed_successfully`. If the
+migration refuses, Compose does not start `web`, and `make up` prints what the service said.
+
+**The admin credential boundary is unchanged (T-35, 6.4.1).** `migrate` is the only service on web's
+image that holds the schema owner's password, as the mounted file `doom_postgres_password`, never in an
+environment variable or a docker argv. `web` does not get that secret, and a test reads the rendered
+Compose config to keep it that way. `migrate` signs in through `DB_CONNECT_USER` and
+`DB_CONNECT_PASSWORD_FILE`, while `APP_DB_USER` still names the application role, because `flask
+db-grants` revokes UPDATE and DELETE on `audit_log` from *that* role; reusing `APP_DB_*` for the admin
+login, as #50 first suggested, would have revoked them from the schema owner.
+
+**Three cases count as a breaking conflict; each exits non-zero and says which one it was:**
+1. *A migration that fails part-way.* The migrations run in one transaction (Postgres DDL is
+   transactional), so the database is rolled back and still at its old revision. The message says so.
+2. *A database ahead of this build*, for example an older version started after a newer one ran. Detected
+   by a revision in `alembic_version` that this build's migration files do not contain. Nothing is changed.
+3. *A migration that would drop or rewrite data.* Judged before anything runs: the pending migrations are
+   rendered to SQL with Alembic's offline mode and scanned for DROP TABLE, DROP COLUMN, DROP SCHEMA,
+   TRUNCATE, DELETE, UPDATE and a column type change. The scan is deliberately over-cautious (a string
+   literal containing one of those words also trips it). It does not apply to an empty database, which has
+   nothing to lose. The operator accepts a case-3 migration on purpose: take `make backup`, then
+   `make upgrade DOOM_ALLOW_DESTRUCTIVE_MIGRATION=1`.
+
+**What "stays down" means.** Compose does not start `web` while `migrate` has failed. When the new build
+changes `web`'s image or configuration, Compose has already stopped the old container to replace it, so
+`web` is down; a refusal does not leave a half-migrated app serving. `make upgrade` stays as the explicit
+re-run.
+
+**Developer targets (#51).** `make migrate` and `make baseline` write a new migration file, which needs a
+writable filesystem, so they run a developer-only `migrate-dev` service (profile `dev`, root, writable layer,
+every capability still dropped) with the same mounted secret files. They no longer pass the admin DSN,
+`SECRET_KEY` or the Redis password with `docker run -e`, and the known-leak list in
+`tools/secret-env-allowlist.txt` is empty. Autogenerate reports the two full-text search indexes as changed
+even on a database that was just migrated (Postgres prints the expression differently from the model), so
+"`make migrate` finds no changes" is not yet a usable CI check.
+
+**Consequence for restore.** `make up` now creates the (empty) schema, so a restore into a fresh install
+needs `FORCE=1`, and the restore drill's "prove the database is empty" check reads the `users` and
+`audit_log` tables instead of counting tables.
+---
+
+## D-54 - Registering signs you in
+
+**Status: Accepted, 2026-12-23, built 2026-12-24** (#90). EJ's answer: "Yes, sign in".
+
+After a successful registration the new user is signed in and lands in the app, instead of being sent
+to the sign-in page to type the password they just chose. The old redirect had no recorded reason (it is
+in the first commit, with no comment or decision), so this is a behaviour change, not a missing comment.
+
+**The session is rotated, not extended.** Registration calls the same step sign-in uses, which discards
+everything in the pre-registration session before writing the new identity. A session value planted
+before the form was submitted does not survive (T-04), and a test pins it. The new session is recorded
+server-side like any other, so it can be revoked and counts against the session cap.
+
+**What does not change.** A taken username is still reported and signs nobody in (D-05). A new account
+has no second factor, so there is no enrolment to skip today. If enrolment becomes mandatory at first
+sign-in (#71), registration must land on it; if registration ever needs approval, an invite or email
+verification, the automatic sign-in becomes conditional on it. The line that signs in carries a comment
+saying so.
+
+---
+
+## D-55 - Workspaces: roles, who owns the data, and the inactivity lockout
+
+**Status: Accepted, 2026-12-23** (#67). Foundation built 2026-12-24; the rest is not built. EJ's answers,
+confirmed on #67 as "confirm 67".
+
+1. **Roles: owner, manager, member, read-only.** What each may do is fixed by the route-by-role test matrix,
+   deny by default, which is the next change and is not built. Children are ordinary members; there is no
+   age-tiered model.
+2. **The workspace owns the data.** A member leaving does not take the inventory with them: items and
+   locations belong to the workspace, not to whoever created them. This moves ownership from `owner_id` on
+   four tables to a workspace, in a later change. The migration puts every existing user in a personal
+   workspace as its owner and moves no data.
+3. **Inactivity lockout: a workspace setting, off by default, 90 days when switched on.** Offboarding stays
+   an explicit admin action that revokes sessions immediately. A workspace owner can switch the lockout on;
+   household accounts are not special-cased.
+
+This sits inside the "a stack each" decision (#68): a workspace is the household or organisation one stack
+serves, and no cross-customer row-level security is involved.
+
+**What is built.** The `workspaces` and `workspace_members` tables, the role names as a database enum, the
+two lockout settings with their defaults, and **the workspace owns the data**: `workspace_id` on locations,
+items, attachments and NFC tags, every read scoped by it (the single `authz` helpers, movements, uploads,
+the location tree and the NFC and account pages), and `owner_id` kept as "created by". Every user gets a
+personal workspace from the model layer the moment the user exists, and a row made without a workspace is
+filed under its creator's, so no creation path can forget either. The migration puts every existing row in
+its creator's workspace. Each user is the only member of their own workspace, so **who can see what is
+exactly as before**. The threat model's controls for roles stay **Planned** until the route-by-role matrix
+passes.
+
+Two things to know. A bulk `insert()` skips the model hook, so it must name the workspace (one test did).
+And `owner_id` still has `ON DELETE CASCADE` to the user: deleting a user would delete what they created. No
+route deletes users today; when one is built, `owner_id` must become nullable first so a leaving member does
+not take the inventory with them.
+
+The migration guard (D-53) learned one thing for this: an `UPDATE` whose every assigned column is guarded by
+its own top-level `IS NULL` only fills empty cells, so it is additive and needs no confirmation.
+
+**Still to build, in order:** the role checks and route-by-role matrix; inviting, offboarding and switching
+between workspaces; the inactivity lockout itself; audit events carrying the workspace.
+
+**Roles are enforced (2026-12-24, part 3).** `app/doom/security/roles.py` holds one table of every endpoint and the
+permission it needs, and a request hook refuses before any view runs. Deny by default: a route that is not in the
+table, or a method it does not list, is a 403, so a new route is unusable until someone classifies it, and a test
+fails until they do. A role below the minimum gets 403 (not 404: the object is already visible to them, so there is
+nothing to hide) and leaves a `permission_denied` audit row. What each role may do:
+
+| Role | May |
+|---|---|
+| read-only | look at everything in the workspace |
+| member | also create, edit, move, check out, upload, link, tag and capture |
+| manager | also delete, and turn sharing on or rotate a share link (what leaves the workspace) |
+| owner | also manage the workspace itself: members and settings (nothing to manage yet) |
+
+The session may carry a workspace to act in, but it is only a request: it is checked against the memberships the
+database holds, so a forged id falls back to the person's own workspace. `tests/test_roles.py` writes the expected
+minimum role for every route and method by hand, apart from the table, so loosening one has to be done in both.
+Still no way to give anyone a role other than owner of their own workspace: inviting, offboarding and switching are
+next, then the inactivity lockout and audit events carrying the workspace.
+
+**Members, invitations and offboarding (2026-12-24, part 4).** There is no email in DOOM, so a person is added by
+**a single-use invitation code**: an owner picks a role (manager, member or read-only; never owner), confirms with
+their password, and is shown a code **once**. Only its SHA-256 is stored (144 bits from the CSPRNG, so a fast hash is
+enough), it expires after 7 days, and an owner can revoke it. The invitee signs in, pastes it under *Join a
+workspace*, and gets exactly that role. Unknown, used, revoked and expired codes all give one answer, joining is rate
+limited, and redeeming takes a row lock so two people cannot spend one code. Owners are made by promoting a member,
+which asks for the password again.
+
+**Removing a member ends their sessions straight away**, not when a cookie runs out, and keeps what they added: the
+workspace owns the inventory. A workspace always keeps at least one owner: the last owner cannot be demoted, removed
+or leave. Anyone can leave a workspace they are in, and a person who belongs to several chooses which one they are
+acting in; the choice is only a request and is checked against the memberships in the database. Members and
+invitations are looked up inside the workspace being acted in, so an id from another workspace is a 404.
+
+Still to build: the inactivity lockout itself (a setting, off by default, 90 days when on) and audit events that carry
+the workspace. Not done on purpose: the page does not hide buttons by role beyond the member-management ones, because
+every refusal is enforced on the server; a read-only member may still see a button that answers 403.
+
+**The inactivity lockout (2026-12-24, part 5).** A workspace setting, **off by default, 90 days when an owner switches it
+on** (1 to 3,650). It is checked **at sign-in, against the previous sign-in**: a member who comes back after the period
+is locked out of that workspace on arrival, and **the lock is sticky**. Signing in again does not lift it, only an owner's
+*Reactivate* does, because a lock that the locked person's next sign-in undid would catch nobody. The period runs from the
+later of their last sign-in and the day they joined, so someone who never signed in is measured from joining. A locked
+member keeps their row, is treated as not being in the workspace (their session falls back to their own workspace), and
+the lock and the reactivation are audited. Household accounts are not special-cased.
+
+**One exception, chosen on purpose: owners are never locked.** The only owner of a workspace who is away for the period
+would otherwise lock themselves out of their own data with nobody left to reactivate them, and an owner is the person who
+offboards, so the backstop is for everyone else. The consequence is that an owner who has left and was never removed is
+not caught by it; removing owners stays a manual step (demote, then remove).
+
+Still to build: audit events that carry the workspace.
+
+**Audit events carry the workspace (2026-12-24, part 6, the last).** `audit_log` has a nullable `workspace_id`, set to
+the workspace the signed-in person is acting in (or named explicitly when the event is about a different one:
+switching, joining, leaving, a lockout). An event with nobody signed in, such as a failed sign-in, has none. Like
+`actor_user_id` it has no foreign key, so the trail outlives the workspace. **It is inside the hash chain**, so
+rewriting which workspace an event belongs to is detected. **Rows written before it existed still verify**: a row without
+a workspace serialises exactly as it always did, and one with a workspace appends a `ws:<id>` part, so no earlier hash
+changed and `make audit-verify` passes across both shapes. Working out the workspace cannot stop an event being
+recorded: a failed lookup records the event without one. There is no page that reads a workspace's trail yet; the
+column and its index are there for it.
+
+With this, #67 is built as D-55 decided it: roles, the workspace owning the data, invitations, offboarding and
+switching, the inactivity lockout, and audit events with the workspace. What it does not do, so it is not claimed:
+row-level security across tenants (#68), the admin and user mode split (#69) and SSO (#73), which build on this.
+
+---
+
+## D-56 - Backups are encrypted to a public key; the private key is printed, not kept
+
+**Status: Accepted, 2026-12-23, built 2026-12-24** (#72). EJ's answer on where the private key lives: "Print
+with codes".
+
+`make backup` wrote password hashes, TOTP secrets and every upload as plain archives. `make backup-key` now
+makes an OpenPGP keypair (ed25519 for certifying, cv25519 for encryption). **This host keeps only the public
+key**, in `secrets/backup_public.asc`, so `make backup`, a scheduled job and the operator can make a backup but
+not read one. The **private key is shown once** and the public half is only kept after the person types
+`SAVED`, so cancelling leaves nothing behind. The private key is meant to be **printed with the recovery
+codes** and held apart from the host and the backups, the same pattern as the recovery kit in D-52: never held
+by the operator, no escrow. `KEY_OUT=path` writes it to a 0600 file instead, for a vault or CI.
+
+**Losing the private key makes every encrypted backup unrecoverable.** That is stated when the key is made and
+in the restore guide. Replacing the key needs `FORCE=1` and does not make old backups readable with the new one.
+
+**Restore needs the key.** `make restore ... KEY=<private key file>` decrypts into memory and a throwaway keyring
+deleted on exit. Both archives are decrypted and checked in full before the database is touched, so a wrong or
+missing key is refused with nothing changed. This is the wording #61 resolves: restoring needs the backup key.
+
+**Why GnuPG.** It is on every host and CI runner, streams, and a restore needs nothing but the private key. An
+age or rage binary would be tidier but is not installed anywhere here, and a Python library would add a locked
+dependency to the application image for a host-side job. Revisit if age becomes ubiquitous.
+
+**Not done, on purpose.** Backups made before a key exists are not re-encrypted, and a host without a key still
+backs up in the clear, with a loud message, so a person who has not saved a key is never locked out of their own
+backups. The key is not made by `make init`, because `init` is non-interactive and a key nobody saw is worse than
+none. Splitting the key between two people, and the key inventory (#61), are not built. The private key is not
+passphrase-protected: it is meant to live on paper.

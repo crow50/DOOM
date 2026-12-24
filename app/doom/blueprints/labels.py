@@ -16,6 +16,8 @@ from __future__ import annotations
 import base64
 import io
 import logging
+import uuid
+from datetime import timedelta
 
 import qrcode
 from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
@@ -27,7 +29,7 @@ from .. import nodes
 from .. import validation as v
 from ..extensions import db
 from ..forms import ConfirmForm, ShareForm
-from ..models import Item, Location, new_share_token, new_short_code
+from ..models import Item, Location, new_share_token, new_short_code, utcnow
 from ..security.audit import record_audit
 from ..security.authz import get_owned_or_404
 from ..security.passwords import hash_share_pin
@@ -106,20 +108,55 @@ def ensure_label(node) -> None:
             logger.error("short_code_allocation_failed")
 
 
-@bp.route("/<node_type>/<node_id>", methods=["GET", "POST"])
+def _issue_new_token(node) -> None:
+    """Replace the token and short code; the old ones resolve to nothing."""
+    node.share_token = new_share_token()
+    node.short_code = None
+    ensure_label(node)
+
+
+@bp.route("/<node_type>/<uuid:node_id>", methods=["GET", "POST"])
 @login_required
-def label(node_type: str, node_id: str):
+def label(node_type: str, node_id: uuid.UUID):
     """Sharing controls and a single printable label for one node."""
     node = nodes.get_node_or_404(node_type, node_id)
 
     form = ShareForm()
 
     if form.validate_on_submit():
+        if form.retire.data and form.enabled.data:
+            # Retiring a link is destructive in the physical world, so it is
+            # never inferred from a form that also says "keep sharing".
+            flash(
+                "Untick \"Share with a scannable link\" to retire the link. "
+                "Nothing was saved.",
+                "error",
+            )
+            return redirect(url_for("labels.label", node_type=node_type, node_id=node.id))
+
+        retired = False
         if form.enabled.data:
             ensure_label(node)
             node.visibility = "shared"
+            choice = form.expires.data
+            if choice == v.SHARE_EXPIRY_NEVER:
+                node.share_expires_at = None
+            elif choice in v.SHARE_EXPIRY_DAYS:
+                node.share_expires_at = utcnow() + timedelta(
+                    days=v.SHARE_EXPIRY_DAYS[choice]
+                )
+            # "keep": leave whatever is set, so editing a PIN does not touch it.
         else:
             node.visibility = "private"
+            # Switching sharing off forgets the expiry. Left in place, turning
+            # it on again later would resurrect an old end date.
+            node.share_expires_at = None
+            if form.retire.data:
+                # The old URL is gone for good: whoever holds it, and every
+                # label or NFC tag that carries it, opens nothing even if
+                # sharing is switched on again.
+                _issue_new_token(node)
+                retired = True
 
         if form.clear_pin.data:
             node.share_pin_hash = None
@@ -128,10 +165,25 @@ def label(node_type: str, node_id: str):
 
         record_audit(
             action="share_updated", object_type=node_type, object_id=str(node.id),
-            detail=node.visibility,
+            detail=node.visibility + (
+                f", expires {node.share_expires_at:%Y-%m-%d %H:%M} UTC"
+                if node.share_expires_at else ""
+            ),
         )
+        if retired:
+            record_audit(
+                action="share_token_rotated", object_type=node_type,
+                object_id=str(node.id), detail="retired when sharing was switched off",
+            )
         db.session.commit()
-        flash("Sharing settings saved.", "success")
+        if retired:
+            flash(
+                "Sharing is off and the old link is retired. Every label already "
+                "printed for it is dead; sharing again uses a new link.",
+                "warning",
+            )
+        else:
+            flash("Sharing settings saved.", "success")
         return redirect(url_for("labels.label", node_type=node_type, node_id=node.id))
 
     if request.method == "GET":
@@ -211,9 +263,9 @@ def sheet():
     )
 
 
-@bp.route("/<node_type>/<node_id>/rotate", methods=["GET", "POST"])
+@bp.route("/<node_type>/<uuid:node_id>/rotate", methods=["GET", "POST"])
 @login_required
-def rotate(node_type: str, node_id: str):
+def rotate(node_type: str, node_id: uuid.UUID):
     """Issue a new token, invalidating every printed label for this node.
 
     The revocation path for a leaked URL. Destructive in the physical world -
@@ -244,9 +296,7 @@ def rotate(node_type: str, node_id: str):
         flash("That request could not be verified.", "error")
         return redirect(url_for("labels.label", node_type=node_type, node_id=node.id))
 
-    node.share_token = new_share_token()
-    node.short_code = None
-    ensure_label(node)
+    _issue_new_token(node)
 
     record_audit(
         action="share_token_rotated", object_type=node_type, object_id=str(node.id)

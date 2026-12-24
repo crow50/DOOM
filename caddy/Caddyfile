@@ -9,6 +9,14 @@
 	# that need it through `make trust-cert`.
 	skip_install_trust
 
+	# No automatic HTTP -> HTTPS redirects.  Every name this stack serves has a
+	# plaintext block of its own below that redirects with the right port and
+	# without `Server: Caddy`, and for the names in DOOM_EXTRA_HOSTS Caddy's
+	# automatic redirect would otherwise run ahead of it: the address list there
+	# is a host matcher, which Caddy does not take as "this name is handled".
+	# Certificate management is unaffected.
+	auto_https disable_redirects
+
 	# Operator TLS settings, if there are any.
 	#
 	# A glob that matches nothing is not an error, so this is how an optional
@@ -41,6 +49,17 @@
 	# not exist is noise at best and a probe target at worst.
 	servers {
 		protocols h1 h2
+
+		# Proxies allowed to tell this stack who the client is, from
+		# DOOM_TRUSTED_PROXIES (space-separated addresses or CIDR ranges).  Empty
+		# by default, which trusts nobody: {client_ip} below is then the direct
+		# peer and a forged X-Forwarded-For is ignored, exactly as before.  A
+		# bare `trusted_proxies static` with no addresses parses and trusts
+		# nothing, which is what makes an empty value safe here.  Set it only
+		# to the address your own proxy connects from - Tailscale Serve, say -
+		# never to a range that clients can reach directly (T-07).
+		# See docs/PRIVATE-ACCESS.md.
+		trusted_proxies static {$DOOM_TRUSTED_PROXIES:}
 	}
 }
 
@@ -53,7 +72,7 @@
 #     passed in by compose so the Location header carries the real port;
 #   - the `-Server` below applies inside a site block, and the automatic
 #     redirect is generated outside any, so it still said "Server: Caddy".
-http://{$DOOM_DOMAIN:localhost} {
+(doom_redirect) {
 	header {
 		defer
 		-Server
@@ -63,7 +82,12 @@ http://{$DOOM_DOMAIN:localhost} {
 	redir https://{host}:{$HTTPS_PORT:443}{uri} 308
 }
 
-{$DOOM_DOMAIN:localhost} {
+# Everything a request to DOOM passes through, written once and imported by
+# both site blocks below.  The two differ in nothing but their address and
+# where their certificate comes from, and a second copy of this block would
+# drift from the first the way any second copy does - one of them quietly
+# missing a header or a body limit.
+(doom_site) {
 	encode gzip
 
 	# Second of two body-size gates (T-28), not the first: Werkzeug rejects an
@@ -84,15 +108,6 @@ http://{$DOOM_DOMAIN:localhost} {
 	@not_multi_file_upload not path /items/quick /files/upload/*
 	request_body @not_multi_file_upload {
 		max_size 12MB
-	}
-
-	# Only TLS 1.2 and 1.3 are offered (ASVS 12.1.1).  Caddy's default minimum
-	# is already 1.2, so this changes no behaviour - it states the policy in
-	# the configuration instead of inheriting it, so a future default cannot
-	# quietly lower it and so the setting is reviewable without knowing which
-	# Caddy version shipped which default.
-	tls {
-		protocols tls1.2 tls1.3
 	}
 
 	# The edge's own copy of the security header set (ASVS 3.4.x).
@@ -167,12 +182,6 @@ http://{$DOOM_DOMAIN:localhost} {
 	# directive for it would bypass every ownership check in the application
 	# (T-24).  Files are only ever served through an authenticated handler.
 
-	# Site-scoped operator settings: a `tls` line naming a certificate this
-	# deployment did not issue itself, most often a wildcard from whatever
-	# already manages certificates on the network. Empty by default, glob
-	# import, so empty is not an error. See caddy/conf.d/README.md.
-	import /etc/caddy/conf.d/site/*.caddy
-
 	reverse_proxy https://web:8000 {
 		# gunicorn terminates TLS itself (app/Dockerfile's --certfile/--keyfile)
 		# rather than being trusted on the strength of the internal network
@@ -221,4 +230,67 @@ http://{$DOOM_DOMAIN:localhost} {
 		# protection failing closed on legitimate traffic.
 		header_up X-Forwarded-Host {http.request.hostport}
 	}
+}
+
+# --- the main site ----------------------------------------------------------
+http://{$DOOM_DOMAIN:localhost} {
+	import doom_redirect
+}
+
+{$DOOM_DOMAIN:localhost} {
+	# Only TLS 1.2 and 1.3 are offered (ASVS 12.1.1).  Caddy's default minimum
+	# is already 1.2, so this changes no behaviour - it states the policy in
+	# the configuration instead of inheriting it, so a future default cannot
+	# quietly lower it and so the setting is reviewable without knowing which
+	# Caddy version shipped which default.
+	tls {
+		protocols tls1.2 tls1.3
+	}
+
+	# Site-scoped operator settings: a `tls` line naming a certificate this
+	# deployment did not issue itself, most often a wildcard from whatever
+	# already manages certificates on the network. Empty by default, glob
+	# import, so empty is not an error. See caddy/conf.d/README.md.
+	import /etc/caddy/conf.d/site/*.caddy
+
+	import doom_site
+}
+
+# --- extra hostnames (DOOM_EXTRA_HOSTS) -------------------------------------
+#
+# Names this stack answers to as well as DOOM_DOMAIN, for access that never
+# crosses the public internet: a Tailscale name, a LAN name, a hostname your
+# own reverse proxy sends.  Space-separated.  See docs/PRIVATE-ACCESS.md.
+#
+# Each name gets a certificate from Caddy's internal CA (`tls internal`),
+# never ACME: a private name cannot pass a public challenge, and trying would
+# only spend rate limit and publish the name to Certificate Transparency.
+# That is also why this is a block of its own rather than more addresses on
+# the main one - `tls internal` there would take DOOM_DOMAIN off Let's
+# Encrypt.  Caddy picks the certificate by SNI and the site by Host, and
+# refuses a name that matches no site, so this is the allowlist of hostnames
+# the stack will serve.
+#
+# The default is a name under the reserved .invalid TLD (RFC 6761), which no
+# resolver returns an address for.  It is there only because a Caddyfile has no
+# conditionals and an empty site address does not parse.  It adds no reachable
+# surface: it would reach the same application, behind the same login.
+# Plain HTTP for those names redirects the same way as the main site.  It is a
+# host matcher over the whole list rather than an http:// address, because the
+# scheme prefix would attach to the first name only and leave the rest as
+# https:// sites, which Caddy rejects as ambiguous.  A host that is not listed
+# matches nothing here and gets the same empty answer as before.
+http:// {
+	@extra_hosts host {$DOOM_EXTRA_HOSTS:doom-extra-hosts.invalid}
+	handle @extra_hosts {
+		import doom_redirect
+	}
+}
+
+{$DOOM_EXTRA_HOSTS:doom-extra-hosts.invalid} {
+	tls internal {
+		protocols tls1.2 tls1.3
+	}
+
+	import doom_site
 }

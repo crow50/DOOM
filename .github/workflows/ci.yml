@@ -60,6 +60,7 @@ jobs:
     outputs:
       images: ${{ steps.diff.outputs.images }}
       smoke: ${{ steps.diff.outputs.smoke }}
+      code: ${{ steps.diff.outputs.code }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -75,16 +76,28 @@ jobs:
           if [ "$EVENT" = "schedule" ] || [ "$EVENT" = "workflow_dispatch" ]; then
             echo "images=true" >> "$GITHUB_OUTPUT"
             echo "smoke=true" >> "$GITHUB_OUTPUT"
+            echo "code=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$EVENT" = "pull_request" ]; then base="$PR_BASE"; else base="$PUSH_BEFORE"; fi
           if [ -z "$base" ] || ! git cat-file -e "$base" 2>/dev/null; then
             echo "images=true" >> "$GITHUB_OUTPUT"
             echo "smoke=true" >> "$GITHUB_OUTPUT"
+            echo "code=true" >> "$GITHUB_OUTPUT"
             echo "base commit unavailable to diff against; treating as relevant"
             exit 0
           fi
           changed=$(git diff --name-only "$base" "$HEAD_SHA")
+          # "code" is anything that is not documentation: the app tests and the
+          # restore drill exercise running code, so a diff of only docs/, top-level
+          # Markdown and the issue and pull request templates cannot change what they
+          # prove. lint-and-compile always runs, and it holds the checks that read
+          # the docs (the ledger, the docs index, the private-access test).
+          if echo "$changed" | grep -qvE '^(docs/|[^/]+\.md$|\.github/ISSUE_TEMPLATE/|\.github/PULL_REQUEST_TEMPLATE\.md$)'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
           if echo "$changed" | grep -qE '^(app/|caddy/|clamav/|db/|\.github/workflows/ci\.yml)'; then
             echo "images=true" >> "$GITHUB_OUTPUT"
           else
@@ -133,6 +146,9 @@ jobs:
       - run: make lint
 
   test:
+    # Skipped, and so reported as passed, when the diff is only documentation.
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     # Without this a hung step burns the default six hours of runner time before
     # anyone finds out. Nothing here legitimately takes more than a few minutes.
@@ -248,6 +264,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with: { python-version: "3.13" }
       - run: pip install --require-hashes -r smoke/requirements.txt
+      # The browser build is fixed by the Playwright version in the lockfile, so the
+      # key is that file's hash: a new Playwright is a new key and downloads once.
+      # The install below still runs; with the browser restored it skips the
+      # download and only does the operating-system packages.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('smoke/requirements.txt') }}
       - run: python -m playwright install --with-deps chromium
       - run: make preview
       - run: python -m pytest -v -p no:cacheprovider smoke
@@ -279,6 +303,9 @@ jobs:
   # database or the uploads could not have been green. Encrypted backups (#72)
   # slot in as a second pass through the same four steps.
   restore-drill:
+    # As for test: nothing to restore-drill when only documentation changed.
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -328,7 +355,7 @@ jobs:
             echo "$out"; echo "the drill passed with the database leg skipped"; exit 1
           fi
           echo "$out"
-          echo "$out" | grep -q "FAIL: audit-verify failed" || { echo "it failed, but not for the expected reason"; exit 1; }
+          echo "$out" | grep -q "FAIL: audit-verify" || { echo "it failed, but not for the expected reason"; exit 1; }
       - name: Negative test - uploads leg skipped must fail
         run: |
           tools/restore-drill.sh wipe
@@ -341,6 +368,24 @@ jobs:
           fi
           echo "$out"
           echo "$out" | grep -q "FAIL: the uploads volume does not match" || { echo "it failed, but not for the expected reason"; exit 1; }
+
+      # The same drill through an encrypted backup (#72): make a key, seal the
+      # backup to it, wipe, restore with the private key, compare. Then a
+      # different key must be refused and leave the database empty.
+      - name: Encrypted backup - back up with a new key
+        run: DRILL_ENCRYPT=1 tools/restore-drill.sh before
+      - name: Encrypted backup - wipe, then restore with the private key
+        run: |
+          tools/restore-drill.sh wipe
+          tools/restore-drill.sh restore
+      - name: Encrypted backup - head hash and uploads checksums are unchanged
+        run: tools/restore-drill.sh after
+      - name: Encrypted backup - the restored database still enforces the role split
+        run: make verify-db-roles
+      - name: Encrypted backup - a wrong key is refused and changes nothing
+        run: |
+          tools/restore-drill.sh wipe
+          tools/restore-drill.sh wrong-key
 
       - name: Show container state and logs on failure
         if: failure()
@@ -371,7 +416,11 @@ jobs:
               mirrors = ["mirror.gcr.io"]
 
       - name: Build app image
-        run: docker build -f app/Dockerfile --target runtime -t doom-organizer-app:${{ github.sha }} ./app
+        run: |
+          docker build -f app/Dockerfile --target runtime \
+            --build-arg BUILD_COMMIT=${{ github.sha }} \
+            --build-arg BUILD_DATE="$(date -u +%Y-%m-%d)" \
+            -t doom-organizer-app:${{ github.sha }} ./app
 
       - name: Build clamav image
         run: docker build -f clamav/Dockerfile -t doom-organizer-clamav:${{ github.sha }} ./clamav

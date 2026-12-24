@@ -6,7 +6,12 @@ the highest-impact failure in the system.
 
 from __future__ import annotations
 
+import pytest
 from conftest import login
+from sqlalchemy import func, select
+
+from doom.extensions import db
+from doom.models import AuditLog
 
 
 class TestHorizontalIsolation:
@@ -40,6 +45,50 @@ class TestHorizontalIsolation:
         well-formed and real.
         """
         login(client, "bob")
+        assert client.get("/items/not-a-uuid").status_code == 404
+
+    @pytest.mark.parametrize(
+        ("method", "path"),
+        [
+            ("get", "/items/{junk}"),
+            ("get", "/items/{junk}/edit"),
+            ("post", "/items/{junk}/move"),
+            ("post", "/links/item/{junk}"),
+            ("post", "/items/{junk}/return/{junk}"),
+            ("get", "/locations/{junk}"),
+            ("post", "/links/location/{junk}"),
+            ("get", "/files/{junk}"),
+            ("get", "/files/{junk}/thumb"),
+            ("post", "/files/{junk}/delete"),
+            ("post", "/files/upload/item/{junk}"),
+            ("get", "/labels/item/{junk}"),
+            ("post", "/labels/location/{junk}/rotate"),
+            ("post", "/nfc/register/item/{junk}"),
+        ],
+    )
+    def test_a_garbage_id_is_a_plain_404_on_every_route_that_takes_one(
+        self, client, alice, method, path
+    ):
+        """The ``<uuid:...>`` converter rejects it at routing (#102).
+
+        Same status and same app-wide error page as an unowned id, and no audit
+        row: only a well-formed id addressing someone else's row is evidence of
+        enumeration.
+        """
+        login(client, "alice")
+        before = db.session.scalar(select(func.count(AuditLog.id)))
+
+        response = getattr(client, method)(path.format(junk="not-a-uuid"))
+
+        assert response.status_code == 404
+        assert b"Not found" in response.data or b"404" in response.data
+        assert db.session.scalar(select(func.count(AuditLog.id))) == before
+
+    def test_an_anonymous_garbage_id_is_a_404_not_a_login_redirect(self, client):
+        """Routing runs before ``@login_required``, so there is nothing to sign in for.
+
+        Nothing leaks either way: a well-formed id still redirects to login.
+        """
         assert client.get("/items/not-a-uuid").status_code == 404
 
     def test_anonymous_is_redirected_to_login(self, client, alice_item):

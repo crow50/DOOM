@@ -8,6 +8,7 @@ from flask import Flask
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import validation as v
+from .build_info import build_info
 from .config import Config, ConfigError
 from .extensions import csrf, db, limiter, login_manager, migrate
 from .localtime import current_zone_name, local_time
@@ -42,13 +43,20 @@ def create_app(config_object: type[Config] = Config) -> Flask:
     _init_extensions(app)
     security_headers.init_app(app)
     _register_blueprints(app)
+    # Deny by default: no route runs unless the role table allows it (#67).
+    from .security import roles
+    app.before_request(roles.enforce_route_access)
+    app.add_template_global(roles.can, "can")
     _register_template_globals(app)
     _register_cli(app)
 
+    build = build_info()
     logger.info(
         "doom_started",
         extra={"extra_fields": {
             "version": __version__,
+            "build_commit": build["commit"],
+            "build_date": build["date"],
             "public_base_url": app.config["PUBLIC_BASE_URL"],
         }},
     )
@@ -85,8 +93,8 @@ def _init_extensions(app: Flask) -> None:
 
 def _register_blueprints(app: Flask) -> None:
     from .blueprints import (
-        account, auth, errors, files, items, labels, locations, main, nfc,
-        search, share,
+        account, auth, errors, files, items, labels, links, locations, main, nfc,
+        search, share, workspaces,
     )
 
     errors.init_app(app)
@@ -97,9 +105,11 @@ def _register_blueprints(app: Flask) -> None:
     app.register_blueprint(labels.bp)
     app.register_blueprint(share.bp)
     app.register_blueprint(files.bp)
+    app.register_blueprint(links.bp)
     app.register_blueprint(nfc.bp)
     app.register_blueprint(account.bp)
     app.register_blueprint(search.bp)
+    app.register_blueprint(workspaces.bp)
 
 
 def _register_template_globals(app: Flask) -> None:

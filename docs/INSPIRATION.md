@@ -1,5 +1,7 @@
 # What other inventory tools do, and what DOOM should take
 
+*For: contributors deciding what to build next. Read first: the README. Covers: what other inventory tools and warehouse systems do, and what DOOM takes from them.*
+
 DOOM sits between two products that look similar and want opposite things.
 
 A **warehouse management system** assumes the structure already exists and asks

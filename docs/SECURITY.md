@@ -1,5 +1,7 @@
 # D.O.O.M. - Security Controls
 
+*For: assessors, and anyone changing a control. Read first: THREAT-MODEL. Covers: which control answers each threat, where it lives, and which test pins it.*
+
 Every control below answers a threat named in [THREAT-MODEL.md](THREAT-MODEL.md)
 and names the file that implements it. Reasoning behind the specific numbers
 and algorithms is in [DECISIONS.md](DECISIONS.md).
@@ -59,7 +61,7 @@ validation.py   ITEM_NAME_MAX = 120
 | Threat | Control | Where |
 |---|---|---|
 | T-08 | SQLAlchemy ORM throughout; zero string interpolation into SQL | all blueprints |
-| T-08 | The one raw query uses `text()` with bound parameters | `blueprints/items.py` |
+| T-08 | Search and the items list are ORM-built; LIKE wildcards in the term are escaped by SQLAlchemy (`icontains(..., autoescape=True)`), not by hand. No `text()` is built from user input: the few that remain are fixed statements, a key bound as a parameter, operator commands, or index DDL | `blueprints/items.py`, `blueprints/search.py` |
 | T-35 Post-injection escalation | App connects as `doom_app`: DML only, not superuser, not owner | `db/init/01-roles.sh` |
 | T-35 | Migrations use a **separate** admin DSN the app never holds | `Makefile` |
 
@@ -67,18 +69,22 @@ validation.py   ITEM_NAME_MAX = 120
 
 ```python
 term = form.q.data.strip()[: v.SEARCH_QUERY_MAX]
-escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 query = query.where(
-    text("(items.name ILIKE :term ESCAPE '\\' "
-         "OR coalesce(items.description, '') ILIKE :term ESCAPE '\\')")
-    .bindparams(term=f"%{escaped}%")
+    or_(
+        Item.name.icontains(term, autoescape=True),
+        func.coalesce(Item.description, "").icontains(term, autoescape=True),
+    )
 )
 ```
 
-The statement and the value travel separately, so the database never parses
-user input as SQL. Writing `text(f"... ILIKE '%{term}%'")` instead is the
-entirety of CWE-89. Wildcards are escaped so searching `100%` is a literal
-search, not a match-everything scan.
+On PostgreSQL that is `items.name ILIKE '%' || %(param)s || '%' ESCAPE '/'`
+(and the same over `coalesce(items.description, '')`). The statement and the
+value travel separately, so the database never parses user input as SQL.
+Splicing the term into a string instead is the entirety of CWE-89, and there is
+no string to splice into: this is the expression language, not `text()`.
+SQLAlchemy escapes `%`, `_` and the escape character itself in the value, so
+searching `100%` is a literal search, not a match-everything scan. Nothing is
+escaped by hand; there is no pattern to build wrongly.
 
 **Verified** - as `doom_app`:
 
@@ -238,14 +244,29 @@ client and an SSRF hole.
 | Secret leakage into logs | Redaction filter on sensitive-looking keys | `security/logging.py` |
 | T-16 Repudiation | `audit_log` + `movements`; denied access recorded too | `security/audit.py` |
 
+### Browser and user device
+
+Boundary ⑫ in the threat model. Each control is pinned by the test named.
+
+| Threat | Control | Where |
+|---|---|---|
+| T-69 Session cookie stolen or replayed | `__Host-doom_session`, `Secure`, `HttpOnly`, `SameSite=Lax`; 12-hour absolute and 60-minute idle limits; a list of signed-in devices with revoke; password re-entry for sensitive actions | `config.py`, `validation.py`, `blueprints/auth.py`, `blueprints/account.py`, `security/reauth.py`; `tests/test_session_timeouts.py` |
+| T-70 Pages cached after sign-out | `Cache-Control: no-store`, `Pragma`, `Vary: Cookie` on signed-in responses; `Clear-Site-Data` on sign-out | `security/headers.py`, `blueprints/auth.py`; `tests/test_asvs_l2.py`, `tests/test_asvs_l1_closure.py` |
+| T-71 Secrets in URLs leak via Referer | `Referrer-Policy: same-origin` - **not** `no-referrer`, which breaks Flask-WTF's HTTPS check; tokens scrubbed from both logs | `security/headers.py`, `caddy/Caddyfile`, `security/logging.py`; `tests/test_headers.py` |
+| T-72 Clickjacking, sniffing | CSP `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `nosniff`, COOP and CORP `same-origin` (the last two are not pinned by a test) | `security/headers.py`, `caddy/Caddyfile`; `tests/test_headers.py` |
+| T-73 Browser features abused | `Permissions-Policy`: `camera=(self)`, the rest denied. No NFC directive (Open) | `security/headers.py`; `tests/test_headers.py` |
+| T-74 TOTP replay | `totp_last_step` refuses a consumed step | `blueprints/auth.py`, `security/totp.py`; `tests/test_totp.py`, `tests/test_mfa.py` |
+| T-75 Warning fatigue | HSTS sent unconditionally, `max-age=31536000; includeSubDomains`, no preload. Gating it on a publicly trusted certificate is Open | `security/headers.py`, `caddy/Caddyfile`; `tests/test_headers.py` |
+| T-76 Replayed share URL | Replayable by design; rate limits, optional PIN, rotation, and an optional expiry (default none) that the token lookup enforces, so an expired link is a 404 like an unknown one. Turning sharing off keeps the token unless the owner also ticks retire; rotate retires it too (D-51) | `nodes.py`, `models.py`, `blueprints/labels.py`; `tests/test_share_expiry.py` |
+
 ### Infrastructure
 
 | Threat | Control | Where |
 |---|---|---|
 | T-34 Container escape | `web`: uid 10001, `cap_drop: ALL`, read-only rootfs. `cache`: uid 999, `cap_drop: ALL`, read-only. `caddy`: uid 10002, read-only, `cap_drop: ALL` + `NET_BIND_SERVICE` only. `db`: official image drops to `postgres`. All `no-new-privileges`. Until an audit checked, `caddy` - the one process parsing bytes off the network - ran as root with the full default capability set on a writable filesystem | `docker-compose.yml`, `Dockerfile` |
 | T-34 Network exposure | `db` and `cache` on an `internal: true` network; no published ports | `docker-compose.yml` |
-| T-07 Rate-limit evasion | Caddy **overwrites** `X-Forwarded-For`; `ProxyFix(x_for=1)` | `Caddyfile`, `__init__.py` |
-| T-14 Host header poisoning | Label URLs from `PUBLIC_BASE_URL`, never `request.host_url` | `blueprints/labels.py` |
+| T-07 Rate-limit evasion | Caddy **overwrites** `X-Forwarded-For`; `ProxyFix(x_for=1)`. No proxy is trusted to supply the client address unless the operator lists it in `DOOM_TRUSTED_PROXIES` (empty by default; D-50) | `Caddyfile`, `__init__.py` |
+| T-14 Host header poisoning | Label URLs from `PUBLIC_BASE_URL`, never `request.host_url`. Caddy answers only `DOOM_DOMAIN` and `DOOM_EXTRA_HOSTS` (D-50) | `blueprints/labels.py`, `Caddyfile` |
 | T-33 Limiter fails open | `swallow_errors=False` - a cache outage is a 503, not a silent bypass | `extensions.py` |
 | T-27 Secret leakage | `.gitignore` / `.dockerignore`; `make init` generates; placeholders fail loudly | `.env.example`, `config.py` |
 | T-15 Lost update | Every count change takes the item's row lock, then does `UPDATE ... SET quantity = quantity + :delta` (D-18, amended by D-45) | `movements.py` |
@@ -267,8 +288,9 @@ or read `pg_shadow`.
 
 This has a consequence that has to be designed for rather than discovered: a
 DML-only role cannot run migrations either. Alembic therefore uses a separate
-`ADMIN_DATABASE_URL` supplied only by `make upgrade`, and the running
-application never holds those credentials.
+admin login supplied only to the one-shot `migrate` service (as a mounted
+password file, never in an environment variable), and the running application
+never holds those credentials.
 
 ### The control that is an absence
 

@@ -36,6 +36,7 @@ from sqlalchemy import (
     text,
     UniqueConstraint,
     func,
+    select,
 )
 from sqlalchemy.dialects.postgresql import CITEXT, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -70,11 +71,19 @@ def new_share_token() -> str:
     return secrets.token_urlsafe(v.SHARE_TOKEN_BYTES)
 
 
+def new_code(alphabet: str, length: int) -> str:
+    """``length`` characters drawn uniformly from ``alphabet`` by the CSPRNG.
+
+    The one generator for "a code a person reads off paper": label short codes
+    and recovery codes. Each character carries log2(len(alphabet)) bits, so the
+    caller's alphabet and length are what set the entropy.
+    """
+    return "".join(secrets.choice(alphabet) for _ in range(length))
+
+
 def new_short_code() -> str:
     """Human-readable label code, from an alphabet with no ambiguous glyphs."""
-    return "".join(
-        secrets.choice(v.SHORT_CODE_ALPHABET) for _ in range(v.SHORT_CODE_LENGTH)
-    )
+    return new_code(v.SHORT_CODE_ALPHABET, v.SHORT_CODE_LENGTH)
 
 
 class UUIDMixin:
@@ -266,6 +275,26 @@ class UserSession(UUIDMixin, db.Model):
     def is_active(self) -> bool:
         return self.revoked_at is None
 
+    @classmethod
+    def live_for(cls, user):
+        """A SELECT of this user's sessions that have not been ended.
+
+        The one definition of "live": every listing, cap and bulk revocation
+        starts here, so none of them can forget the revoked_at test.
+        """
+        return select(cls).where(cls.user_id == user.id, cls.revoked_at.is_(None))
+
+    def end(self) -> bool:
+        """End this session. The one place ``revoked_at`` is set.
+
+        False if it had already ended, in which case the original time stays:
+        "this session was ended, and when" is evidence (see ``revoked_at``).
+        """
+        if self.revoked_at is not None:
+            return False
+        self.revoked_at = utcnow()
+        return True
+
     @property
     def short_agent(self) -> str:
         """A recognisable label, not a fingerprint."""
@@ -309,9 +338,26 @@ class ShareableMixin:
     # it invites reuse of something the user already types elsewhere.
     share_pin_hash: Mapped[str | None] = mapped_column(String(255))
 
+    # Optional end of the link's life. NULL, the default and the state of every
+    # link made before this column existed, means it does not expire. A link
+    # past this moment is dead to the public exactly like an unshared one: the
+    # lookup in ``nodes.find_shared`` filters on it, so no route can forget to
+    # (T-76).
+    share_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     @property
     def is_shared(self) -> bool:
+        """The owner's setting: sharing is on. It may have run out; see is_live."""
         return self.visibility == "shared" and bool(self.share_token)
+
+    @property
+    def is_expired(self) -> bool:
+        return self.share_expires_at is not None and utcnow() >= self.share_expires_at
+
+    @property
+    def is_live(self) -> bool:
+        """Sharing is on and the link has not run out: it opens for a stranger."""
+        return self.is_shared and not self.is_expired
 
 
 # ---------------------------------------------------------------------------
@@ -364,6 +410,12 @@ class Location(UUIDMixin, TimestampMixin, ShareableMixin, db.Model):
     owner_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
+    #: Who owns the data (D-55): the workspace, not the person who made the row.
+    #: ``owner_id`` above is the creator and stays, but every read is scoped by
+    #: this column. Filled from the creator's workspace when not given.
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("locations.id", ondelete="CASCADE")
     )
@@ -414,7 +466,7 @@ class Location(UUIDMixin, TimestampMixin, ShareableMixin, db.Model):
         CheckConstraint("id <> parent_id", name="ck_locations_not_self_parent"),
         # Every ownership-filtered lookup hits this pair, so it is the index
         # that matters most for the authorisation path.
-        Index("ix_locations_owner_parent", "owner_id", "parent_id"),
+        Index("ix_locations_workspace_parent", "workspace_id", "parent_id"),
         # Search (#128): see doom/searchindex.py and blueprints/search.py.
         fts_index("ix_locations_fts", LOCATION_VECTOR),
         trgm_index("ix_locations_name_trgm", "name"),
@@ -456,6 +508,12 @@ class Item(UUIDMixin, TimestampMixin, ShareableMixin, db.Model):
 
     owner_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    #: Who owns the data (D-55): the workspace, not the person who made the row.
+    #: ``owner_id`` above is the creator and stays, but every read is scoped by
+    #: this column. Filled from the creator's workspace when not given.
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
     )
     location_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("locations.id", ondelete="SET NULL")
@@ -512,7 +570,7 @@ class Item(UUIDMixin, TimestampMixin, ShareableMixin, db.Model):
             f"quantity BETWEEN {v.QUANTITY_MIN} AND {v.QUANTITY_MAX}",
             name="ck_items_quantity_range",
         ),
-        Index("ix_items_owner_location", "owner_id", "location_id"),
+        Index("ix_items_workspace_location", "workspace_id", "location_id"),
         # Search (#128): see doom/searchindex.py and blueprints/search.py.
         fts_index("ix_items_fts", ITEM_VECTOR),
         trgm_index("ix_items_name_trgm", "name"),
@@ -751,6 +809,12 @@ class Attachment(UUIDMixin, db.Model):
     owner_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
+    #: Who owns the data (D-55): the workspace, not the person who made the row.
+    #: ``owner_id`` above is the creator and stays, but every read is scoped by
+    #: this column. Filled from the creator's workspace when not given.
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
     item_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("items.id", ondelete="CASCADE")
     )
@@ -791,7 +855,7 @@ class Attachment(UUIDMixin, db.Model):
         Index("ix_attachments_item", "item_id"),
         Index("ix_attachments_location", "location_id"),
         # Dedup lookup: "has this owner already stored these exact bytes?"
-        Index("ix_attachments_owner_sha", "owner_id", "sha256"),
+        Index("ix_attachments_workspace_sha", "workspace_id", "sha256"),
         # Filename search (#128).
         trgm_index("ix_attachments_original_name_trgm", "original_name"),
     )
@@ -850,6 +914,12 @@ class NfcTag(UUIDMixin, db.Model):
     owner_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
+    #: Who owns the data (D-55): the workspace, not the person who made the row.
+    #: ``owner_id`` above is the creator and stays, but every read is scoped by
+    #: this column. Filled from the creator's workspace when not given.
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
     item_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("items.id", ondelete="CASCADE")
     )
@@ -866,9 +936,9 @@ class NfcTag(UUIDMixin, db.Model):
         CheckConstraint(
             "num_nonnulls(item_id, location_id) = 1", name="ck_nfc_tags_one_target"
         ),
-        # Scoped per owner: two users may legitimately record the same cloned
-        # UID, and a global unique constraint would leak that fact between them.
-        UniqueConstraint("owner_id", "tag_uid", name="uq_nfc_tags_owner_uid"),
+        # Scoped per workspace: two workspaces may legitimately record the same
+        # cloned UID, and a global unique constraint would leak that fact between them.
+        UniqueConstraint("workspace_id", "tag_uid", name="uq_nfc_tags_workspace_uid"),
     )
 
 
@@ -924,6 +994,12 @@ class AuditLog(UUIDMixin, db.Model):
     detail: Mapped[str | None] = mapped_column(String(500))
     ip: Mapped[str | None] = mapped_column(String(64))
 
+    #: The workspace the actor was acting in (#67, D-55). No ForeignKey either, for the
+    #: same reason as ``actor_user_id``: the trail outlives what it describes. Rows
+    #: written before this column existed, and events with no workspace (a failed
+    #: sign-in), have None.
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -938,6 +1014,7 @@ class AuditLog(UUIDMixin, db.Model):
     __table_args__ = (
         Index("ix_audit_actor_created", "actor_user_id", "created_at"),
         Index("ix_audit_action_created", "action", "created_at"),
+        Index("ix_audit_workspace_created", "workspace_id", "created_at"),
         Index("ix_audit_seq", "seq"),
     )
 
@@ -960,8 +1037,163 @@ class AuditLog(UUIDMixin, db.Model):
             self.detail or "",
             self.ip or "",
         ]
+        # Added after rows already existed. A row with no workspace serialises
+        # exactly as before, so every earlier hash still verifies; a row with one
+        # protects it too. The prefix and the separator keep the two shapes apart.
+        if self.workspace_id is not None:
+            parts.append(f"ws:{self.workspace_id}")
         return "\x1f".join(parts)
 
     def compute_hash(self) -> str:
         payload = f"{self.prev_hash}\x1e{self.canonical()}"
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# Workspaces (#67, D-55)
+# ---------------------------------------------------------------------------
+
+class Workspace(UUIDMixin, TimestampMixin, db.Model):
+    """The household or organisation that owns an inventory.
+
+    Ownership is moving from a user to a workspace: a member leaving must not
+    take the inventory with them. This is the first step. Every user is the
+    owner of a personal workspace, and the inventory tables still say
+    ``owner_id`` until a later change moves them, so nothing here changes who
+    can see what yet.
+    """
+
+    __tablename__ = "workspaces"
+
+    name: Mapped[str] = mapped_column(String(v.WORKSPACE_NAME_MAX), nullable=False)
+    #: True for the workspace made for one user when their account is created.
+    personal: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    #: A backstop for missed offboarding, off unless an owner switches it on.
+    inactivity_lockout_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    inactivity_lockout_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=v.INACTIVITY_LOCKOUT_DAYS_DEFAULT,
+        server_default=text(str(v.INACTIVITY_LOCKOUT_DAYS_DEFAULT)),
+    )
+
+    members: Mapped[list["WorkspaceMember"]] = relationship(
+        back_populates="workspace", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (
+        CheckConstraint("inactivity_lockout_days >= 1", name="ck_workspaces_lockout_days"),
+    )
+
+
+class WorkspaceMember(UUIDMixin, db.Model):
+    """One person's role in one workspace."""
+
+    __tablename__ = "workspace_members"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False, index=True,
+    )
+    role: Mapped[str] = mapped_column(
+        Enum(*v.WORKSPACE_ROLES, name="workspace_role"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    #: Set when the workspace's inactivity lockout caught this member (D-55). A locked
+    #: member keeps the row but cannot act in the workspace until an owner reactivates
+    #: them. Owners are never locked.
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    workspace: Mapped["Workspace"] = relationship(back_populates="members")
+    user: Mapped["User"] = relationship()
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "user_id", name="uq_workspace_members_user"),
+    )
+
+
+class WorkspaceInvite(UUIDMixin, db.Model):
+    """A single-use code that lets a signed-in person join a workspace in a role.
+
+    Only the SHA-256 of the code is kept. The code is 144 bits from the CSPRNG, so a
+    fast hash is enough (it is not a password), and the page that shows it shows it
+    once. It expires, can be revoked, and is spent on first use.
+    """
+
+    __tablename__ = "workspace_invites"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False, index=True,
+    )
+    role: Mapped[str] = mapped_column(
+        Enum(*v.WORKSPACE_ROLES, name="workspace_role", create_type=False), nullable=False
+    )
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    used_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+    @property
+    def is_usable(self) -> bool:
+        return self.used_at is None and self.expires_at > utcnow()
+
+
+# ---------------------------------------------------------------------------
+# Invariants kept by the model layer, so no creation path can forget them
+# ---------------------------------------------------------------------------
+
+from sqlalchemy import event, insert  # noqa: E402
+
+
+@event.listens_for(User, "after_insert")
+def _give_the_user_a_personal_workspace(mapper, connection, user):
+    """Every user owns a workspace of their own from the moment they exist (#67, D-55).
+
+    Core inserts, because a session cannot be used inside a flush. Registering,
+    seeding, the tests and any future creation path all get it without calling
+    anything.
+    """
+    workspace_id = uuid.uuid4()
+    name = f"{user.display_name or user.username}'s workspace"[: v.WORKSPACE_NAME_MAX]
+    connection.execute(insert(Workspace.__table__).values(
+        id=workspace_id, name=name, personal=True,
+        inactivity_lockout_enabled=False,
+        inactivity_lockout_days=v.INACTIVITY_LOCKOUT_DAYS_DEFAULT,
+    ))
+    connection.execute(insert(WorkspaceMember.__table__).values(
+        id=uuid.uuid4(), workspace_id=workspace_id, user_id=user.id, role="owner",
+    ))
+
+
+def _fill_workspace_from_creator(mapper, connection, row):
+    """A row made without a workspace belongs to its creator's personal workspace."""
+    if row.workspace_id is not None:
+        return
+    row.workspace_id = connection.execute(
+        select(WorkspaceMember.workspace_id)
+        .join(Workspace, Workspace.id == WorkspaceMember.workspace_id)
+        .where(WorkspaceMember.user_id == row.owner_id, Workspace.personal.is_(True))
+        .order_by(WorkspaceMember.created_at)
+        .limit(1)
+    ).scalar_one()
+
+
+for _model in (Location, Item, Attachment, NfcTag):
+    event.listen(_model, "before_insert", _fill_workspace_from_creator)

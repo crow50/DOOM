@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import os
+import uuid
 
 from flask import (
     Blueprint,
@@ -30,6 +31,7 @@ from ..capped import dropped_notice
 from ..extensions import db, limiter
 from ..forms import ConfirmForm
 from ..models import Attachment, Item
+from ..workspaces import current_workspace_id
 from ..security.audit import record_audit
 from ..security.authz import get_owned_for_update, get_owned_or_404
 from ..security.uploads import (
@@ -47,10 +49,10 @@ bp = Blueprint("files", __name__, url_prefix="/files")
 # Files taken from one upload (D-01). The page says when any are dropped.
 UPLOAD_MAX_FILES = 10
 
-@bp.route("/upload/<node_type>/<node_id>", methods=["POST"])
+@bp.route("/upload/<node_type>/<uuid:node_id>", methods=["POST"])
 @login_required
 @limiter.limit(v.UPLOAD_RATE_LIMIT)
-def upload(node_type: str, node_id: str):
+def upload(node_type: str, node_id: uuid.UUID):
     node = nodes.get_node_or_404(node_type, node_id)
 
     form = ConfirmForm()
@@ -87,6 +89,7 @@ def upload(node_type: str, node_id: str):
 
         attachment = Attachment(
             owner_id=current_user.id,
+            workspace_id=current_workspace_id(),
             **nodes.target(node_type, node.id),
             kind=result.kind,
             stored_name=result.stored_name,
@@ -112,13 +115,13 @@ def upload(node_type: str, node_id: str):
     return redirect(_back(node_type, node_id))
 
 
-def _back(node_type: str, node_id: str) -> str:
+def _back(node_type: str, node_id: uuid.UUID) -> str:
     return nodes.detail_url(node_type, node_id)
 
 
-@bp.route("/<attachment_id>")
+@bp.route("/<uuid:attachment_id>")
 @login_required
-def download(attachment_id: str):
+def download(attachment_id: uuid.UUID):
     """Serve an attachment to its owner.
 
     Ownership is filtered inside the query, so another user's attachment id is
@@ -128,11 +131,11 @@ def download(attachment_id: str):
     return _send(attachment, attachment.stored_name, attachment.content_type)
 
 
-@bp.route("/<attachment_id>/thumb")
+@bp.route("/<uuid:attachment_id>/thumb")
 # Above login_required, so that anonymous requests are counted too.
 @limiter.limit(v.THUMBNAIL_RATE_LIMIT)
 @login_required
-def thumbnail(attachment_id: str):
+def thumbnail(attachment_id: uuid.UUID):
     attachment = get_owned_or_404(Attachment, attachment_id)
     if not attachment.thumbnail_name:
         abort(404)
@@ -185,9 +188,9 @@ def _send(attachment: Attachment, stored_name: str, content_type: str, *, inline
     return response
 
 
-@bp.route("/<attachment_id>/delete", methods=["POST"])
+@bp.route("/<uuid:attachment_id>/delete", methods=["POST"])
 @login_required
-def delete(attachment_id: str):
+def delete(attachment_id: uuid.UUID):
     attachment = get_owned_or_404(Attachment, attachment_id)
     form = ConfirmForm()
 

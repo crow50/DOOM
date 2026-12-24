@@ -125,6 +125,46 @@
 {% endmacro %}
 
 
+{# Documentation links for an Item or a Location. Stored and rendered, never
+   fetched (T-25). rel="noopener noreferrer" stops the opened page reaching back
+   through window.opener, and stops the referrer carrying a share token off-site.
+   nofollow keeps stored links out of ranking signals. The scheme was allowlisted
+   at input. #}
+{% macro links_panel(node_type, node, links, confirm_form, link_form) %}
+  <section class="panel">
+    <h2>Documentation</h2>
+    {% if links %}
+      <ul class="list">
+        {% for link in links %}
+          <li>
+            <a href="{{ link.url }}" target="_blank" rel="noopener noreferrer nofollow">{{ link.label }}</a>
+            <span class="muted small">{{ link.url }}</span>
+            <form class="inline-form" method="post"
+                  action="{{ url_for('links.delete', node_type=node_type, node_id=node.id, link_id=link.id) }}">
+              {{ confirm_form.hidden_tag() }}
+              <button class="linkish danger" type="submit">remove</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% elif node_type == 'location' %}
+      {{ empty_state("No linked documentation yet - manuals, how-tos, datasheets.") }}
+    {% else %}
+      {{ empty_state("No linked documentation yet.") }}
+    {% endif %}
+
+    <form method="post" action="{{ url_for('links.add', node_type=node_type, node_id=node.id) }}" novalidate>
+      {{ link_form.hidden_tag() }}
+      <div class="row">
+        {{ field(link_form.label, placeholder="Assembly manual" if node_type == 'location' else "Service manual") }}
+        {{ field(link_form.url, placeholder="https://example.com/manual.pdf") }}
+      </div>
+      {{ link_form.submit(class="button button-small") }}
+    </form>
+  </section>
+{% endmacro %}
+
+
 {% macro nfc_panel(node_type, node, share_link) %}
   <section class="panel" id="nfc-panel"
            data-share-url="{{ share_link }}"

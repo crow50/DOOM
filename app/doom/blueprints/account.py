@@ -28,6 +28,7 @@ from sqlalchemy import func, select
 
 from .. import validation as v
 from ..audit_labels import AUDIT_LABELS, audit_label
+from ..build_info import build_info
 from ..extensions import db
 from ..forms import (
     ChangePasswordForm,
@@ -38,10 +39,13 @@ from ..forms import (
     TotpEnrolForm,
 )
 from ..models import Attachment, AuditLog, Item, Location, UserSession, utcnow
+from ..workspaces import current_workspace_id
 from ..security.audit import chain_head_hash, record_audit
+from ..security.authz import coerce_uuid
+from ..security.revocation import end_sessions
 from ..blueprints.labels import qr_data_uri
 from ..security import mfa, totp
-from ..security.passwords import verify_password
+from ..security.reauth import reauthenticate
 from ..security.uploads import storage_used
 
 logger = logging.getLogger(__name__)
@@ -55,7 +59,7 @@ def profile():
     form = ProfileForm(obj=current_user)
 
     if form.validate_on_submit():
-        incoming_email = (form.email.data or "").strip() or None
+        incoming_email = form.email.data
 
         # ASVS 5.0.0-7.5.1 - full re-authentication before an account
         # attribute that can affect authentication changes.
@@ -71,16 +75,12 @@ def profile():
         # kind of friction that teaches people to keep the password in the
         # clipboard.
         if incoming_email != current_user.email:
-            if not verify_password(
-                current_user.password_hash, form.current_password.data or ""
+            if not reauthenticate(
+                form.current_password.data,
+                action="email_change_denied", detail="password not confirmed",
             ):
                 form.current_password.errors.append(
                     "Enter your current password to change the email address."
-                )
-                record_audit(
-                    action="email_change_denied", object_type="user",
-                    object_id=str(current_user.id), detail="password not confirmed",
-                    commit=True,
                 )
                 return render_template(
                     "account/profile.html", form=form, **_profile_context()
@@ -94,9 +94,9 @@ def profile():
         # Field by field from a validated form, never **request.form - the
         # same rule as everywhere else, and the reason a posted `is_active`
         # or `session_version` has nothing to bind to (T-10).
-        current_user.display_name = (form.display_name.data or "").strip() or None
+        current_user.display_name = form.display_name.data
         current_user.email = incoming_email
-        current_user.timezone = (form.timezone.data or "").strip() or None
+        current_user.timezone = form.timezone.data
 
         record_audit(
             action="profile_updated", object_type="user",
@@ -126,15 +126,15 @@ def _profile_context() -> dict:
     counts = {
         "location_count": db.session.scalar(
             select(func.count()).select_from(Location)
-            .where(Location.owner_id == current_user.id)
+            .where(Location.workspace_id == current_workspace_id())
         ),
         "item_count": db.session.scalar(
             select(func.count()).select_from(Item)
-            .where(Item.owner_id == current_user.id)
+            .where(Item.workspace_id == current_workspace_id())
         ),
         "file_count": db.session.scalar(
             select(func.count()).select_from(Attachment)
-            .where(Attachment.owner_id == current_user.id)
+            .where(Attachment.workspace_id == current_workspace_id())
         ),
         "event_count": db.session.scalar(
             select(func.count()).select_from(AuditLog)
@@ -151,10 +151,7 @@ def _profile_context() -> dict:
 
     # ASVS 3.3.4 — you cannot revoke what you cannot enumerate.
     sessions = db.session.execute(
-        select(UserSession)
-        .where(UserSession.user_id == current_user.id,
-               UserSession.revoked_at.is_(None))
-        .order_by(UserSession.last_seen_at.desc())
+        UserSession.live_for(current_user).order_by(UserSession.last_seen_at.desc())
     ).scalars().all()
 
     from ..blueprints.auth import SESSION_ID_KEY
@@ -171,6 +168,7 @@ def _profile_context() -> dict:
             "quota": v.STORAGE_QUOTA_BYTES,
         },
         recent=[(e, audit_label(e.action)) for e in recent],
+        build=build_info(),
     )
 
 
@@ -191,68 +189,39 @@ def revoke_session():
         flash("That request could not be verified.", "error")
         return redirect(url_for("account.profile"))
 
-    if not verify_password(current_user.password_hash, form.password.data):
-        record_audit(
-            action="session_revoke_failed", object_type="user",
-            object_id=str(current_user.id), commit=True,
-        )
+    if not reauthenticate(form.password.data, action="session_revoke_failed"):
         flash("That password was not correct.", "error")
         return redirect(url_for("account.profile"))
 
     target = (form.session_id.data or "").strip()
     this_session = flask_session.get(SESSION_ID_KEY)
 
-    query = select(UserSession).where(
-        UserSession.user_id == current_user.id,
-        UserSession.revoked_at.is_(None),
-    )
     if target == "others":
         # Everything except the device being used to ask.
-        if this_session:
-            query = query.where(UserSession.id != _as_uuid(this_session))
+        ended = end_sessions(
+            current_user, action="session_revoked",
+            keep=coerce_uuid(this_session) if this_session else None,
+        )
     else:
-        parsed = _as_uuid(target)
+        parsed = coerce_uuid(target)
         if parsed is None:
             flash("That session was not found.", "error")
             return redirect(url_for("account.profile"))
-        query = query.where(UserSession.id == parsed)
-
-    rows = db.session.execute(query).scalars().all()
-    for row in rows:
-        row.revoked_at = utcnow()
-
-    record_audit(
-        action="session_revoked", object_type="user",
-        object_id=str(current_user.id), detail=f"{len(rows)} session(s)",
-    )
+        ended = end_sessions(current_user, action="session_revoked", only=parsed)
     db.session.commit()
 
     if target != "others" and str(this_session) == target:
         flash("That was this device — you have been signed out.", "info")
         return redirect(url_for("main.index"))
 
-    flash(f"Ended {len(rows)} session{'s' if len(rows) != 1 else ''}.", "success")
+    flash(f"Ended {ended} session{'s' if ended != 1 else ''}.", "success")
     return redirect(url_for("account.profile"))
-
-
-def _as_uuid(raw):
-    import uuid
-
-    try:
-        return uuid.UUID(str(raw))
-    except (ValueError, AttributeError, TypeError):
-        return None
 
 
 @bp.route("/activity")
 @login_required
 def activity():
     """Paged activity feed, filterable by action."""
-    try:
-        page = max(1, int(request.args.get("page", 1)))
-    except (TypeError, ValueError):
-        page = 1
-
     # The registry is the allowlist, and the dropdown offers only the registry
     # actions this user has rows for - so every option offered is one that
     # filters (#110). A value outside the registry is dropped rather than
@@ -273,23 +242,20 @@ def activity():
     if action:
         query = query.where(AuditLog.action == action)
 
-    total = db.session.scalar(
-        select(func.count()).select_from(query.subquery())
+    # The scoping predicate is in the statement handed over: paginate counts and
+    # slices it, and does not change who may see what. A ?page= that is not a
+    # number, or is below 1, is read as page 1; one past the end is an empty page.
+    pagination = db.paginate(
+        query.order_by(AuditLog.created_at.desc()),
+        per_page=v.ACTIVITY_PAGE_SIZE,
+        max_per_page=v.ACTIVITY_PAGE_SIZE,
+        error_out=False,
     )
-
-    size = v.ACTIVITY_PAGE_SIZE
-    rows = db.session.execute(
-        query.order_by(AuditLog.created_at.desc())
-        .offset((page - 1) * size)
-        .limit(size)
-    ).scalars().all()
 
     return render_template(
         "account/activity.html",
-        entries=[(e, audit_label(e.action)) for e in rows],
-        page=page,
-        pages=max(1, (total + size - 1) // size),
-        total=total,
+        entries=[(e, audit_label(e.action)) for e in pagination.items],
+        pagination=pagination,
         action=action,
         actions=[(a, audit_label(a)) for a in present if a in AUDIT_LABELS],
     )
@@ -424,12 +390,10 @@ def two_factor_begin():
         flash("That request could not be verified.", "error")
         return redirect(url_for("account.two_factor"))
 
-    if not verify_password(current_user.password_hash, form.current_password.data):
-        record_audit(
-            action="totp_enrol_denied", object_type="user",
-            object_id=str(current_user.id), detail="password not confirmed",
-            commit=True,
-        )
+    if not reauthenticate(
+        form.current_password.data,
+        action="totp_enrol_denied", detail="password not confirmed",
+    ):
         flash("That is not your current password.", "error")
         return redirect(url_for("account.two_factor"))
 
@@ -501,7 +465,12 @@ def regenerate_recovery_codes():
         flash("That request could not be verified.", "error")
         return redirect(url_for("account.two_factor"))
 
-    if not verify_password(current_user.password_hash, form.current_password.data):
+    # The denial row is new (#104): every other re-authentication refusal in
+    # this module left one, and this was the only one that did not.
+    if not reauthenticate(
+        form.current_password.data,
+        action="recovery_codes_regenerate_denied", detail="password not confirmed",
+    ):
         flash("That is not your current password.", "error")
         return redirect(url_for("account.two_factor"))
 
@@ -523,20 +492,16 @@ def two_factor_disable():
         flash("That request could not be verified.", "error")
         return redirect(url_for("account.two_factor"))
 
-    password_ok = verify_password(
-        current_user.password_hash, form.current_password.data
-    )
     step = totp.verify(
         current_user.totp_secret, form.code.data or "",
         last_step=current_user.totp_last_step,
     )
 
-    if not password_ok or step is None:
-        record_audit(
-            action="totp_disable_denied", object_type="user",
-            object_id=str(current_user.id),
-            detail="password or code not accepted", commit=True,
-        )
+    if not reauthenticate(
+        form.current_password.data,
+        action="totp_disable_denied", detail="password or code not accepted",
+        also=step is not None,
+    ):
         flash("Both your password and a current code are required.", "error")
         return redirect(url_for("account.two_factor"))
 
@@ -560,22 +525,7 @@ def _sign_out_other_sessions() -> None:
     from ..blueprints.auth import SESSION_ID_KEY
 
     mine = flask_session.get(SESSION_ID_KEY)
-    rows = db.session.execute(
-        select(UserSession).where(
-            UserSession.user_id == current_user.id,
-            UserSession.revoked_at.is_(None),
-        )
-    ).scalars().all()
-
-    ended = 0
-    for row in rows:
-        if str(row.id) == str(mine):
-            continue
-        row.revoked_at = utcnow()
-        ended += 1
-
-    if ended:
-        record_audit(
-            action="other_sessions_ended", object_type="user",
-            object_id=str(current_user.id), detail=f"{ended} session(s)",
-        )
+    end_sessions(
+        current_user, action="other_sessions_ended",
+        keep=coerce_uuid(mine) if mine else None, audit_empty=False,
+    )

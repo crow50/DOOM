@@ -32,10 +32,6 @@ logger = logging.getLogger(__name__)
 bp = Blueprint("search", __name__)
 
 
-def _escape_like(term: str) -> str:
-    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
 #: Both searches use the same text-search configuration and tsvector
 #: expressions as the indexes (``searchindex``), spelled as SQL text so the
 #: planner sees exactly what the index holds.
@@ -47,8 +43,15 @@ def _tsquery(term: str):
     return func.websearch_to_tsquery(literal_column(si.FTS_CONFIG), term)
 
 
-def _like(column, pattern: str):
-    return column.ilike(pattern, escape="\\")
+def _like(column, term: str):
+    """``column`` contains ``term``, with ``%``, ``_`` and ``\\`` read literally.
+
+    SQLAlchemy does the escaping (``autoescape=True``): it renders
+    ``column ILIKE '%' || :param || '%' ESCAPE '/'`` and sends the term with its
+    own metacharacters escaped, so there is no pattern to build by hand. It is
+    still ``ILIKE``, which is what the ``pg_trgm`` indexes serve (#128).
+    """
+    return column.icontains(term, autoescape=True)
 
 
 def search_items(term: str, limit: int = None) -> tuple[list, int]:
@@ -86,18 +89,17 @@ def items_query(term: str):
     database parse full-text syntax instead of us escaping it (CWE-89).
     """
     term = term.strip()[: v.SEARCH_QUERY_MAX]
-    pattern = f"%{_escape_like(term)}%"
 
     arms = [
-        select(Item.id).where(_like(Item.name, pattern)),
-        select(Item.id).where(_like(Item.description, pattern)),
-        select(Item.id).where(_like(Item.barcode, pattern)),
+        select(Item.id).where(_like(Item.name, term)),
+        select(Item.id).where(_like(Item.description, term)),
+        select(Item.id).where(_like(Item.barcode, term)),
         select(Attachment.item_id).where(
             Attachment.item_id.is_not(None),
-            _like(Attachment.original_name, pattern),
+            _like(Attachment.original_name, term),
         ),
         select(DocLink.item_id).where(
-            DocLink.item_id.is_not(None), _like(DocLink.label, pattern)
+            DocLink.item_id.is_not(None), _like(DocLink.label, term)
         ),
     ]
     order = [Item.name]
@@ -132,12 +134,11 @@ def locations_query(term: str):
     field in the schema (D-24) and never leaves this ownership-filtered query.
     """
     term = term.strip()[: v.SEARCH_QUERY_MAX]
-    pattern = f"%{_escape_like(term)}%"
 
     match = [
-        _like(Location.name, pattern),
-        _like(Location.notes, pattern),
-        _like(Location.address, pattern),
+        _like(Location.name, term),
+        _like(Location.notes, term),
+        _like(Location.address, term),
     ]
     order = [Location.name]
     if len(term) >= v.SEARCH_MIN_FTS_LENGTH:

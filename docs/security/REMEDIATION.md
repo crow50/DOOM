@@ -1,5 +1,7 @@
 # Remediation batches and acceptance specifications
 
+*For: maintainers and assessors. Read first: RELEASE-ASSESSMENT. Covers: the remediation work queue and the acceptance criteria for each batch.*
+
 No exceptions are approved. Suggested responsibility below identifies the work
 queue, not acceptance on behalf of an owner.
 

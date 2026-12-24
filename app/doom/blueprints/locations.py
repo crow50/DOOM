@@ -7,16 +7,18 @@ the default rather than something each view remembers to add.
 from __future__ import annotations
 
 import logging
+import uuid
 
 from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import func, select
 
-from .. import movements, nodes, validation as v
+from .. import movements, validation as v
 from ..extensions import db, limiter
 from ..forms import ConfirmForm, DocLinkForm, LocationForm
 from ..location_tree import LocationTree, TreeError, child_depth
 from ..models import Attachment, DocLink, Item, Location
+from ..workspaces import current_workspace_id
 from ..security.audit import record_audit
 from ..security.authz import get_owned_or_404, owned_query
 from ..security.uploads import blobs_of, delete_orphaned
@@ -60,7 +62,7 @@ def index():
     # and belongs on the Items screen, which is where it is now surfaced.
     unassigned_count = db.session.scalar(
         select(func.count()).select_from(Item).where(
-            Item.owner_id == current_user.id, Item.location_id.is_(None)
+            Item.workspace_id == current_workspace_id(), Item.location_id.is_(None)
         )
     )
 
@@ -88,7 +90,7 @@ def _contents_previews(limit_per_node: int = 4) -> dict:
 
     rows = db.session.execute(
         select(Item.id, Item.location_id)
-        .where(Item.owner_id == current_user.id, Item.location_id.is_not(None))
+        .where(Item.workspace_id == current_workspace_id(), Item.location_id.is_not(None))
     ).all()
 
     # Roll counts up the tree so a site shows everything beneath it.
@@ -100,7 +102,7 @@ def _contents_previews(limit_per_node: int = 4) -> dict:
         select(Attachment.id, Item.location_id)
         .join(Item, Item.id == Attachment.item_id)
         .where(
-            Attachment.owner_id == current_user.id,
+            Attachment.workspace_id == current_workspace_id(),
             Attachment.kind == "photo",
             Item.location_id.is_not(None),
         )
@@ -120,9 +122,9 @@ def _contents_previews(limit_per_node: int = 4) -> dict:
     }
 
 
-@bp.route("/<location_id>")
+@bp.route("/<uuid:location_id>")
 @login_required
-def detail(location_id: str):
+def detail(location_id: uuid.UUID):
     location = get_owned_or_404(Location, location_id)
 
     children = db.session.execute(
@@ -197,11 +199,12 @@ def create():
         # visibility simply has nothing to bind to (T-10).
         location = Location(
             owner_id=current_user.id,
+            workspace_id=current_workspace_id(),
             parent_id=parent.id if parent else None,
             kind=form.kind.data,
-            name=form.name.data.strip(),
-            address=(form.address.data or "").strip() or None,
-            notes=(form.notes.data or "").strip() or None,
+            name=form.name.data,
+            address=form.address.data,
+            notes=form.notes.data,
             depth=depth,
         )
         db.session.add(location)
@@ -216,9 +219,9 @@ def create():
     return render_template("locations/form.html", form=form, location=None)
 
 
-@bp.route("/<location_id>/edit", methods=["GET", "POST"])
+@bp.route("/<uuid:location_id>/edit", methods=["GET", "POST"])
 @login_required
-def edit(location_id: str):
+def edit(location_id: uuid.UUID):
     location = get_owned_or_404(Location, location_id)
 
     form = LocationForm(obj=location)
@@ -244,10 +247,10 @@ def edit(location_id: str):
             flash(str(refused), "error")
             return render_template("locations/form.html", form=form, location=location)
 
-        location.name = form.name.data.strip()
+        location.name = form.name.data
         location.kind = form.kind.data
-        location.address = (form.address.data or "").strip() or None
-        location.notes = (form.notes.data or "").strip() or None
+        location.address = form.address.data
+        location.notes = form.notes.data
 
         record_audit(
             action="location_updated", object_type="location",
@@ -261,9 +264,9 @@ def edit(location_id: str):
     return render_template("locations/form.html", form=form, location=location)
 
 
-@bp.route("/<location_id>/delete", methods=["GET", "POST"])
+@bp.route("/<uuid:location_id>/delete", methods=["GET", "POST"])
 @login_required
-def delete(location_id: str):
+def delete(location_id: uuid.UUID):
     """GET shows what will be lost; only the POST, with its CSRF token, deletes (T-09)."""
     location = get_owned_or_404(Location, location_id)
     form = ConfirmForm()
@@ -323,19 +326,3 @@ def delete(location_id: str):
     if parent_id:
         return redirect(url_for("locations.detail", location_id=parent_id))
     return redirect(url_for("locations.index"))
-
-
-@bp.route("/<location_id>/links", methods=["POST"])
-@login_required
-def add_link(location_id: str):
-    location = get_owned_or_404(Location, location_id)
-    nodes.add_link(location)
-    return redirect(url_for("locations.detail", location_id=location.id))
-
-
-@bp.route("/<location_id>/links/<link_id>/delete", methods=["POST"])
-@login_required
-def delete_link(location_id: str, link_id: str):
-    location = get_owned_or_404(Location, location_id)
-    nodes.remove_link(location, link_id)
-    return redirect(url_for("locations.detail", location_id=location.id))

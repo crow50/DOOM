@@ -17,14 +17,32 @@ from flask import Flask
 from sqlalchemy import func, inspect, select
 
 from . import movements, validation as v
+from .config import app_db_role
 from .extensions import db
-from .models import Location, User, UserSession, utcnow
-from .security.audit import record_audit
+from .models import Location, User, utcnow
+from .security.revocation import end_sessions
 from .security.passwords import (
     PasswordPolicyError,
     check_policy,
     hash_password,
 )
+
+
+def _user_or_fail(username: str) -> User:
+    """The account called ``username``, or a Click failure that says so.
+
+    The one place the operator commands look a user up, so a missing account is
+    reported the same way by every command: ``Error: No such user: ...`` on
+    stderr and exit status 1, which is what ``click.ClickException`` does.
+    The name is normalised first, so ``Alice`` finds ``alice``.
+    """
+    name = v.normalize_username(username)
+    user = db.session.execute(
+        select(User).where(User.username == name)
+    ).scalar_one_or_none()
+    if user is None:
+        raise click.ClickException(f"No such user: {name}")
+    return user
 
 
 def register_cli(app: Flask) -> None:
@@ -38,19 +56,12 @@ def register_cli(app: Flask) -> None:
         design (T-31).  This exists for the operator who does not want to
         wait.
         """
-        name = v.normalize_username(username)
-        user = db.session.execute(
-            select(User).where(User.username == name)
-        ).scalar_one_or_none()
-
-        if user is None:
-            click.echo(f"No such user: {name}")
-            raise SystemExit(1)
+        user = _user_or_fail(username)
 
         user.failed_login_count = 0
         user.locked_until = None
         db.session.commit()
-        click.echo(f"Unlocked {name}.")
+        click.echo(f"Unlocked {user.username}.")
 
     @app.cli.command("revoke-sessions")
     @click.argument("username", required=False)
@@ -76,30 +87,12 @@ def register_cli(app: Flask) -> None:
         if all_users:
             users = db.session.execute(select(User)).scalars().all()
         else:
-            name = v.normalize_username(username)
-            user = db.session.execute(
-                select(User).where(User.username == name)
-            ).scalar_one_or_none()
-            if user is None:
-                raise click.ClickException(f"No such user: {username}")
-            users = [user]
+            users = [_user_or_fail(username)]
 
         ended = 0
         for user in users:
             user.session_version += 1
-            rows = db.session.execute(
-                select(UserSession).where(
-                    UserSession.user_id == user.id,
-                    UserSession.revoked_at.is_(None),
-                )
-            ).scalars().all()
-            for row in rows:
-                row.revoked_at = utcnow()
-            ended += len(rows)
-            record_audit(
-                action="sessions_revoked_by_operator", object_type="user",
-                object_id=str(user.id), detail=f"{len(rows)} session(s)",
-            )
+            ended += end_sessions(user, action="sessions_revoked_by_operator")
 
         db.session.commit()
         click.echo(
@@ -112,14 +105,8 @@ def register_cli(app: Flask) -> None:
     @click.password_option()
     def set_password(username: str, password: str) -> None:
         """Set a password directly. The operator's recovery path."""
-        name = v.normalize_username(username)
-        user = db.session.execute(
-            select(User).where(User.username == name)
-        ).scalar_one_or_none()
-
-        if user is None:
-            click.echo(f"No such user: {name}")
-            raise SystemExit(1)
+        user = _user_or_fail(username)
+        name = user.username
 
         try:
             check_policy(password, username=name)
@@ -174,52 +161,42 @@ def register_cli(app: Flask) -> None:
         control.  Now that the migration history is a single regenerable
         baseline (D-38), anything durable has to live outside it entirely.
 
-        Idempotent by construction, and run by ``make upgrade`` after
-        ``flask db upgrade``.  ``make verify-db-roles`` proves the outcome.
+        Idempotent by construction, and run by ``flask db-deploy`` after the
+        migrations (the ``migrate`` service, ``make up`` and ``make upgrade``).
+        ``make verify-db-roles`` proves the outcome.
         """
-        import os
-        import re
+        _apply_db_grants()
 
-        from sqlalchemy import text
+    @app.cli.command("db-deploy")
+    @click.option(
+        "--allow-destructive",
+        is_flag=True,
+        envvar="DOOM_ALLOW_DESTRUCTIVE_MIGRATION",
+        help="Run a migration that drops or rewrites data, after a backup (case 3).",
+    )
+    def db_deploy(allow_destructive: bool) -> None:
+        """Migrate the database to this build, then apply the privilege rules.
 
-        app_user = os.environ.get("APP_DB_USER", "doom_app")
+        Run by the one-shot ``migrate`` service before ``web`` starts, so
+        ``make up`` ends with a schema that matches the code (#41). Exits
+        non-zero on a breaking conflict, and the message says which of three
+        cases it was and what to do; ``web`` then stays down (see
+        ``doom.migrate_guard``). Idempotent: when the database is current it
+        changes nothing but re-applies the (idempotent) privilege rules.
+        """
+        import pathlib
 
-        # There is no bind parameter for an identifier, so the role name has to
-        # be spliced into the statement text.  db/init/01-roles.sh makes the
-        # same point about its own bootstrap and hands the job to psql's
-        # :"var" quoting; this is the Python equivalent - the dialect's
-        # identifier preparer, which always double-quotes and doubles any
-        # embedded quote.  The pattern check in front of it is belt and braces:
-        # the value comes from the operator's .env, not from a request, but a
-        # project that argues about injection should not carry an f-string
-        # into SQL anywhere, including here.
-        if not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", app_user):
-            raise click.ClickException(
-                f"APP_DB_USER {app_user!r} is not a plain lowercase identifier."
-            )
-        role = db.engine.dialect.identifier_preparer.quote_identifier(app_user)
+        from . import migrate_guard
 
-        # citext is created by db/init/01-roles.sh at first initialisation, but
-        # the users table declares a CITEXT column, so saying it here too costs
-        # nothing and removes a hidden ordering dependency between the two.
-        db.session.execute(text("CREATE EXTENSION IF NOT EXISTS citext"))
-        # The search indexes use pg_trgm (#128); the migration that creates them
-        # creates it too, so a database that never re-ran init still has it.
-        db.session.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
-
-        # The load-bearing one (T-45, D-33).  REVOKE is idempotent: revoking a
-        # privilege the role does not hold is a no-op, not an error.
-        #
-        # The nosemgrep below is for avoid-sqlalchemy-text: REVOKE has no ORM
-        # form, and the only interpolated value is the identifier validated
-        # and dialect-quoted above.
-        db.session.execute(
-            # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
-            text(f"REVOKE UPDATE, DELETE ON audit_log FROM {role}")
-        )
-        db.session.commit()
-
-        click.echo(f"Applied privilege rules: audit_log is append-only for '{app_user}'.")
+        directory = str(pathlib.Path(__file__).resolve().parent.parent / "migrations")
+        migrate_guard.ensure_extensions()
+        try:
+            result = migrate_guard.deploy(directory, allow_destructive=allow_destructive)
+        except migrate_guard.MigrationBlocked as blocked:
+            click.echo(blocked.render(), err=True)
+            raise SystemExit(1) from None
+        click.echo(result.summary())
+        _apply_db_grants()
 
     @app.cli.command("seed")
     def seed() -> None:
@@ -360,3 +337,52 @@ def register_cli(app: Flask) -> None:
         click.echo("")
         click.echo("This password is shown once and is not stored anywhere in")
         click.echo("plaintext. Run `flask set-password demo` if you lose it.")
+
+
+
+
+def _apply_db_grants() -> None:
+    """The privilege rules that are not schema; see ``flask db-grants``."""
+    import re
+
+    from sqlalchemy import text
+
+    app_user = app_db_role()
+
+    # There is no bind parameter for an identifier, so the role name has to
+    # be spliced into the statement text.  db/init/01-roles.sh makes the
+    # same point about its own bootstrap and hands the job to psql's
+    # :"var" quoting; this is the Python equivalent - the dialect's
+    # identifier preparer, which always double-quotes and doubles any
+    # embedded quote.  The pattern check in front of it is belt and braces:
+    # the value comes from the operator's .env, not from a request, but a
+    # project that argues about injection should not carry an f-string
+    # into SQL anywhere, including here.
+    if not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", app_user):
+        raise click.ClickException(
+            f"APP_DB_USER {app_user!r} is not a plain lowercase identifier."
+        )
+    role = db.engine.dialect.identifier_preparer.quote_identifier(app_user)
+
+    # citext is created by db/init/01-roles.sh at first initialisation, but
+    # the users table declares a CITEXT column, so saying it here too costs
+    # nothing and removes a hidden ordering dependency between the two.
+    db.session.execute(text("CREATE EXTENSION IF NOT EXISTS citext"))
+    # The search indexes use pg_trgm (#128); the migration that creates them
+    # creates it too, so a database that never re-ran init still has it.
+    db.session.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
+
+    # The load-bearing one (T-45, D-33).  REVOKE is idempotent: revoking a
+    # privilege the role does not hold is a no-op, not an error.
+    #
+    # The nosemgrep below is for avoid-sqlalchemy-text: REVOKE has no ORM
+    # form, and the only interpolated value is the identifier validated
+    # and dialect-quoted above.
+    db.session.execute(
+        # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
+        text(f"REVOKE UPDATE, DELETE ON audit_log FROM {role}")
+    )
+    db.session.commit()
+
+    click.echo(f"Applied privilege rules: audit_log is append-only for '{app_user}'.")
+

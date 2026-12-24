@@ -75,7 +75,7 @@ def public_location(
                 "quantity": item.quantity,
                 # Present only when the item is separately shared. No token,
                 # no link - the template renders plain text instead.
-                "share_token": item.share_token if item.is_shared else None,
+                "share_token": item.share_token if item.is_live else None,
             }
             for item in items
         ],

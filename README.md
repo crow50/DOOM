@@ -5,6 +5,10 @@ more sites, shelves and bins than memory.
 
 Label a container once. Scan it forever.
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/crow50/DOOM/badge)](https://scorecard.dev/viewer/?uri=github.com/crow50/DOOM)
+The badge is a supply-chain hygiene signal about how this repository is run, not a certification
+and not an ASVS level.
+
 ---
 
 ## What it does
@@ -49,8 +53,7 @@ link was opened - or a plausible one was refused.
 ```bash
 cp .env.example .env
 make init      # generates strong secrets with openssl
-make up        # builds and starts caddy, web, db, cache
-make upgrade   # applies database migrations
+make up        # builds, migrates the database, then starts everything
 make seed      # optional: a demo account and a small site
 ```
 
@@ -70,6 +73,10 @@ you are. Before pointing `DOOM_DOMAIN` at a public name, run
 note on testing from the same LAN under topology C in that README): it tells
 you from this host alone whether DNS, a CGNAT address or the local ports will
 stop the certificate being issued, and it never contacts anything else.
+
+Want it reachable only by a private name - Tailscale, say - with nothing public?
+`DOOM_EXTRA_HOSTS` and `DOOM_TRUSTED_PROXIES` in `.env` do that without editing the
+Caddyfile: [docs/PRIVATE-ACCESS.md](docs/PRIVATE-ACCESS.md).
 
 > **Set `PUBLIC_BASE_URL` in `.env` before printing labels.** It is encoded
 > into every QR code and NFC tag, and a label printed against the wrong
@@ -113,10 +120,12 @@ documented as carefully as the code.
 
 | Document | What it answers |
 |---|---|
+| [docs/README.md](docs/README.md) | Which document to read for what you are doing: operator, contributor or assessor |
 | [THREAT-MODEL.md](docs/THREAT-MODEL.md) | What is being defended, from whom, and what is explicitly *not* defended |
 | [SECURITY.md](docs/SECURITY.md) | Which control answers which threat, and where it lives |
 | [DECISIONS.md](docs/DECISIONS.md) | Why each limit, algorithm and tradeoff is what it is |
 | [PIPELINE-NOTES.md](docs/PIPELINE-NOTES.md) | DevSecOps tooling roadmap |
+| [PRIVATE-ACCESS.md](docs/PRIVATE-ACCESS.md) | Reaching DOOM by a Tailscale or LAN name without making anything public |
 | [RESTORE.md](docs/RESTORE.md) | Restoring from a backup, verifying it, and what CI proves |
 | [DEMO.md](docs/DEMO.md) | Run-of-show for presenting it |
 | [security/](docs/security/) | The ASVS 5.0 ledger, the documented policies it requires, the open findings, and how to verify any of it yourself |
@@ -201,11 +210,10 @@ Once: `docker compose rm -sf caddy && docker volume rm doom_caddy_data
 doom_caddy_config`, then `make up`. A new internal CA is generated, so
 re-run `make trust-cert` on any phone that trusted the old one.
 
-**Upgrading from a version without internal TLS.** `make up` and `make
-upgrade` now bind-mount an internal CA and per-service certificates that an
+**Upgrading from a version without internal TLS.** `make up` now bind-mounts an internal CA and per-service certificates that an
 existing deployment's `secrets/` does not have yet. Run `make init` again
 first - it leaves your existing `.env` and passwords alone and only adds the
-CA and certs that are missing - then `make up && make upgrade` as usual.
+CA and certs that are missing - then `make up` as usual: it applies the database migrations itself.
 
 **A real domain.** Point `DOOM_DOMAIN` at it and set `PUBLIC_BASE_URL` to
 match; Caddy switches from its internal CA to Let's Encrypt on its own - there
@@ -221,10 +229,16 @@ either step fails (database down, volume unreadable) exits non-zero and keeps
 neither file. The archives hold password hashes, TOTP secrets and every upload,
 so they are created `0600` in a `0700` directory (an existing `backups/` is
 tightened to `0700`; archives from earlier versions are not changed - `chmod`
-them yourself). They are not encrypted; encrypt them before they leave the host.
+them yourself). Run `make backup-key` once and every later backup is **encrypted**
+to a key made there: this host keeps only the public half, so it can make backups
+but not read them. The private half is shown once; print it with your recovery codes
+and keep the paper somewhere that is not this host. Lose it and every encrypted
+backup is unrecoverable. Until you run it, `make backup` says `NOT ENCRYPTED`, and
+backups from before that stay as they were.
 
 **Restoring.** `make restore DB=backups/doom-db-<stamp>.sql.gz
-UPLOADS=backups/doom-uploads-<stamp>.tar.gz` takes both. It checks both
+UPLOADS=backups/doom-uploads-<stamp>.tar.gz` takes both (add
+`KEY=path/to/backup-private-key.asc` for encrypted ones, which end in `.gpg`). It checks both
 archives first, then restores the database in a single transaction, so a
 failure changes nothing, and prints `restore complete` only when everything
 succeeded. It **refuses to run if the database already holds tables**: restore
@@ -280,6 +294,8 @@ why. QR codes work everywhere and carry the same URL.
 ## Licence
 
 Personal coursework project. Use it however you like.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) before proposing a change.
 
 Current review: [release security assessment](docs/security/RELEASE-ASSESSMENT.md),
 [ASVS status](docs/security/SUMMARY.md), and [hosted readiness](docs/security/HOSTED-READINESS.md).

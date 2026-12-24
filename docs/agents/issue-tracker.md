@@ -1,5 +1,7 @@
 # Issue tracker: GitHub
 
+*For: coding agents, and the maintainers who configure them. Read first: AGENTS.md. Covers: how issues are read and written here, with the gh commands.*
+
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
 
 ## Conventions

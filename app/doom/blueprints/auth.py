@@ -25,7 +25,9 @@ from ..security.audit import record_audit
 from ..security import mfa
 from ..security import totp
 from ..security.passwords import hash_password, needs_rehash, verify_password
+from ..security.reauth import reauthenticate
 from ..security.redirects import safe_redirect_target
+from ..workspaces import lock_inactive_memberships
 
 logger = logging.getLogger(__name__)
 
@@ -148,7 +150,7 @@ def _revoke(record, reason: str) -> None:
     "this request is unauthenticated" rather than "the site is down".
     """
     try:
-        record.revoked_at = utcnow()
+        record.end()
         db.session.commit()
         record_audit(
             action="session_revoked", object_type="user",
@@ -217,8 +219,15 @@ def register():
                 "user_registered",
                 extra={"extra_fields": {"user_id": str(user.id)}},
             )
-            flash("Account created. Sign in to continue.", "success")
-            return redirect(url_for("auth.login"))
+            # Signed in straight away (#90, D-54). _finish_login discards the
+            # pre-registration session before writing the new identity, so a
+            # session id planted before the form was submitted cannot carry
+            # over (T-04). A new account has no second factor yet, so there is
+            # no step to skip. If registration ever needs approval, an invite
+            # or email verification, this is the line that becomes conditional.
+            _finish_login(user)
+            flash("Account created. You are signed in.", "success")
+            return redirect(url_for("locations.index"))
 
     return render_template("auth/register.html", form=form)
 
@@ -404,6 +413,8 @@ def _finish_login(user: User) -> None:
 
     user.failed_login_count = 0
     user.locked_until = None
+    # Before the time below is overwritten: the lockout asks how long they were away.
+    lock_inactive_memberships(user, user.last_login_at)
     user.last_login_at = utcnow()
 
     _enforce_session_cap(user)
@@ -438,14 +449,12 @@ def _enforce_session_cap(user: User) -> None:
     until it means nothing.
     """
     live = db.session.execute(
-        select(UserSession)
-        .where(UserSession.user_id == user.id, UserSession.revoked_at.is_(None))
-        .order_by(UserSession.last_seen_at.desc())
+        UserSession.live_for(user).order_by(UserSession.last_seen_at.desc())
     ).scalars().all()
 
     # -1 because the session about to be created needs a place too.
     for stale in live[max(v.MAX_CONCURRENT_SESSIONS - 1, 0):]:
-        stale.revoked_at = utcnow()
+        stale.end()
         record_audit(
             action="session_revoked", object_type="user", object_id=str(user.id),
             detail="concurrent session limit", actor_id=user.id,
@@ -489,7 +498,7 @@ def logout():
     if session_id:
         record = db.session.get(UserSession, session_id)
         if record is not None and record.user_id == current_user.id:
-            record.revoked_at = utcnow()
+            record.end()
             db.session.commit()
 
     record_audit(
@@ -526,12 +535,8 @@ def change_password():
     form = ChangePasswordForm()
 
     if form.validate_on_submit():
-        if not verify_password(current_user.password_hash, form.current_password.data):
+        if not reauthenticate(form.current_password.data, action="password_change_failed"):
             form.current_password.errors.append("That is not your current password.")
-            record_audit(
-                action="password_change_failed", object_type="user",
-                object_id=str(current_user.id), commit=True,
-            )
         else:
             current_user.password_hash = hash_password(form.new_password.data)
 

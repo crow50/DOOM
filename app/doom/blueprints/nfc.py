@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import re
+import uuid
 
 from flask import Blueprint, jsonify, render_template, request
 from flask_login import current_user, login_required
@@ -28,6 +29,7 @@ from sqlalchemy import select
 from .. import nodes
 from ..extensions import db
 from ..models import NfcTag
+from ..workspaces import current_workspace_id
 from ..security.audit import record_audit
 
 logger = logging.getLogger(__name__)
@@ -44,16 +46,16 @@ _UID_RE = re.compile(r"^[0-9a-fA-F:]{4,64}$")
 def index():
     tags = db.session.execute(
         select(NfcTag)
-        .where(NfcTag.owner_id == current_user.id)
+        .where(NfcTag.workspace_id == current_workspace_id())
         .order_by(NfcTag.written_at.desc())
         .limit(200)
     ).scalars().all()
     return render_template("nfc/index.html", tags=tags)
 
 
-@bp.route("/register/<node_type>/<node_id>", methods=["POST"])
+@bp.route("/register/<node_type>/<uuid:node_id>", methods=["POST"])
 @login_required
-def register(node_type: str, node_id: str):
+def register(node_type: str, node_id: uuid.UUID):
     """Bind a scanned tag UID to a node.
 
     CSRF-protected like any other state change: the fetch() in nfc.js sends
@@ -74,7 +76,7 @@ def register(node_type: str, node_id: str):
     # the same UID, and a global constraint would tell one about the other.
     existing = db.session.execute(
         select(NfcTag).where(
-            NfcTag.owner_id == current_user.id, NfcTag.tag_uid == uid
+            NfcTag.workspace_id == current_workspace_id(), NfcTag.tag_uid == uid
         )
     ).scalar_one_or_none()
 
@@ -86,6 +88,7 @@ def register(node_type: str, node_id: str):
         db.session.add(
             NfcTag(
                 owner_id=current_user.id,
+                workspace_id=current_workspace_id(),
                 **nodes.target(node_type, node.id),
                 tag_uid=uid,
             )

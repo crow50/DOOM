@@ -80,6 +80,24 @@ CONTEXT_WORDS = (
 SHARE_PIN_MIN = 4
 SHARE_PIN_MAX = 32
 
+#: How long a share link may be made to last, counted from the save. The value
+#: is the number of days; "never" clears any expiry and "keep" leaves whatever
+#: is set. Offered as a list rather than a date picker so a phone user is not
+#: typing a date, and so there is no time zone to get wrong. The default for a
+#: link nobody has set an expiry on is no expiry (T-76).
+SHARE_EXPIRY_KEEP = "keep"
+SHARE_EXPIRY_NEVER = "never"
+SHARE_EXPIRY_DAYS = {"1": 1, "7": 7, "30": 30, "90": 90, "365": 365}
+SHARE_EXPIRY_CHOICES = (
+    (SHARE_EXPIRY_KEEP, "Leave as it is"),
+    (SHARE_EXPIRY_NEVER, "Never"),
+    ("1", "In 1 day"),
+    ("7", "In 7 days"),
+    ("30", "In 30 days"),
+    ("90", "In 90 days"),
+    ("365", "In 1 year"),
+)
+
 # ---------------------------------------------------------------------------
 # Inventory content
 # ---------------------------------------------------------------------------
@@ -223,6 +241,30 @@ LOCATION_DEPTH_MAX = 12
 #: zone (flammables racked in an open yard) without inventing a building to
 #: put it in.
 LOCATION_KINDS = ("site", "zone", "shelf", "bin")
+
+#: What a person may do in a workspace (#67, D-55). The names are EJ's; what each
+#: may do is fixed by the route-by-role test matrix that follows this change,
+#: deny by default. Children are ordinary members.
+WORKSPACE_ROLES = ("owner", "manager", "member", "read_only")
+WORKSPACE_NAME_MAX = 80
+
+#: The inactivity lockout is a workspace setting, off by default; this is the
+#: period when an owner switches it on (D-55). Offboarding stays an explicit
+#: admin action that revokes sessions at once.
+INACTIVITY_LOCKOUT_DAYS_DEFAULT = 90
+INACTIVITY_LOCKOUT_DAYS_MAX = 3650
+
+#: An invitation is a single-use code the inviter hands over in person. It expires,
+#: and only its hash is stored, so a database read cannot be turned into a way in.
+INVITE_LIFETIME_DAYS = 7
+INVITE_CODE_BYTES = 18
+JOIN_RATE_LIMIT = "10 per hour"
+#: The roles an invitation can grant. Owner is reached by promoting a member, which
+#: asks for the password again, never by an invitation.
+INVITE_ROLES = ("manager", "member", "read_only")
+ROLE_LABELS = {
+    "owner": "Owner", "manager": "Manager", "member": "Member", "read_only": "Read-only",
+}
 
 #: Shown beside each option in the form.  The distinction has to be visible at
 #: the point of choosing, or it is not really a distinction.

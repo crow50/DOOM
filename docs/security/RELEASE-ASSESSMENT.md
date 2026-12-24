@@ -1,11 +1,14 @@
 # Release security assessment
 
+*For: assessors and release maintainers. Read first: SUMMARY. Covers: the release recommendation, what is still open, and why.*
+
 **Last reviewed 2026-09-27. Release recommendation: publish v0.2.1. No ASVS
 level is claimed.**
 
 Every ASVS 5.0 Level 1 and Level 2 requirement is now assessed — no row is left
 `Not assessed` — and that is not the same as a clean bill of health. Two Level 2
-rows are Not met, six more are Compensating, and all twelve open findings now
+rows are Not met, five more Level 2 rows (and one Level 1 row) are Compensating,
+so seven Level 2 controls are open, and all twelve open findings now
 carry a time-boxed, maintainer-approved exception in `exceptions.json` — see
 D-44 in [DECISIONS.md](../DECISIONS.md) for the reasoning behind each one,
 including the three whose own `findings.json` rationale originally refused an
@@ -110,7 +113,8 @@ nobody who was not already persuaded.
 
 ## What this does not establish
 
-- **No ASVS level.** Two Not met rows, and twelve findings whose risk is
+- **No ASVS level.** Seven open Level 2 controls (two Not met, five
+  Compensating), and twelve findings in all whose risk is
   time-boxed accepted (D-44) rather than closed. An exception is not a status
   change: an L2 claim still needs each one actually closed, and re-opens the
   moment its exception expires without a renewal.
