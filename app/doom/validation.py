@@ -253,6 +253,18 @@ WORKSPACE_NAME_MAX = 80
 #: admin action that revokes sessions at once.
 INACTIVITY_LOCKOUT_DAYS_DEFAULT = 90
 
+#: An invitation is a single-use code the inviter hands over in person. It expires,
+#: and only its hash is stored, so a database read cannot be turned into a way in.
+INVITE_LIFETIME_DAYS = 7
+INVITE_CODE_BYTES = 18
+JOIN_RATE_LIMIT = "10 per hour"
+#: The roles an invitation can grant. Owner is reached by promoting a member, which
+#: asks for the password again, never by an invitation.
+INVITE_ROLES = ("manager", "member", "read_only")
+ROLE_LABELS = {
+    "owner": "Owner", "manager": "Manager", "member": "Member", "read_only": "Read-only",
+}
+
 #: Shown beside each option in the form.  The distinction has to be visible at
 #: the point of choosing, or it is not really a distinction.
 LOCATION_KIND_LABELS = {

@@ -94,7 +94,7 @@ def _init_extensions(app: Flask) -> None:
 def _register_blueprints(app: Flask) -> None:
     from .blueprints import (
         account, auth, errors, files, items, labels, links, locations, main, nfc,
-        search, share,
+        search, share, workspaces,
     )
 
     errors.init_app(app)
@@ -109,6 +109,7 @@ def _register_blueprints(app: Flask) -> None:
     app.register_blueprint(nfc.bp)
     app.register_blueprint(account.bp)
     app.register_blueprint(search.bp)
+    app.register_blueprint(workspaces.bp)
 
 
 def _register_template_globals(app: Flask) -> None:

@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% from "_macros.html" import field, submit %}
+{% block title %}Workspace - DOOM{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>{{ workspace.name }}</h1>
+  <span class="badge">{{ role_labels[role] if role else 'No role' }}</span>
+</div>
+
+<p class="muted small">
+  A workspace owns the inventory, not the person who added a thing. Everyone in it sees
+  the same locations and items, as far as their role allows.
+</p>
+
+{% if new_code %}
+<section class="panel panel-danger">
+  <h2>Invitation code</h2>
+  <p>
+    Give this code to the person, in person or over a channel you trust. They sign in, open
+    <strong>Workspace</strong> and paste it under <em>Join a workspace</em>. They will join as
+    <strong>{{ role_labels[new_code_role] }}</strong>.
+  </p>
+  <p><code class="mono" id="invite-code">{{ new_code }}</code></p>
+  <p class="muted small">
+    This is the only time it is shown, and it is not stored anywhere it can be shown again.
+    It works once and expires in {{ invite_days }} days.
+  </p>
+</section>
+{% endif %}
+
+{% if mine|length > 1 %}
+<section class="panel">
+  <h2>Your workspaces</h2>
+  <ul class="plain-list">
+    {% for ws, my_role in mine %}
+      <li>
+        <strong>{{ ws.name }}</strong>
+        <span class="muted small">{{ role_labels[my_role] }}{% if ws.personal %}, yours alone to start with{% endif %}</span>
+        {% if ws.id == workspace.id %}
+          <span class="badge badge-shared">acting in this one</span>
+        {% else %}
+          <form class="inline-form" method="post" action="{{ url_for('workspaces.switch') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="workspace_id" value="{{ ws.id }}">
+            <button class="button button-small button-quiet" type="submit">Switch to it</button>
+          </form>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>Members</h2>
+  <table class="table">
+    <thead><tr><th>Person</th><th>Role</th><th></th></tr></thead>
+    <tbody>
+      {% for member, person in members %}
+        <tr>
+          <td>{{ person.label }}{% if person.id == current_user.id %} <span class="muted small">(you)</span>{% endif %}</td>
+          <td>
+            {% if can('manage_members') %}
+              <form class="inline-form" method="post"
+                    action="{{ url_for('workspaces.member_role', user_id=person.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <select class="input" name="role" aria-label="Role of {{ person.label }}">
+                  {% for choice in role_choices %}
+                    <option value="{{ choice }}" {% if choice == member.role %}selected{% endif %}>{{ role_labels[choice] }}</option>
+                  {% endfor %}
+                </select>
+                <input class="input" type="password" name="current_password"
+                       autocomplete="current-password" placeholder="Password, to make an owner"
+                       aria-label="Your password, needed only to make someone an owner">
+                <button class="button button-small button-quiet" type="submit">Change</button>
+              </form>
+            {% else %}
+              {{ role_labels[member.role] }}
+            {% endif %}
+          </td>
+          <td>
+            {% if can('manage_members') and person.id != current_user.id %}
+              <form class="inline-form" method="post"
+                    action="{{ url_for('workspaces.member_remove', user_id=person.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="button button-small button-quiet" type="submit">Remove and sign out</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if can('manage_members') %}
+    <p class="muted small">
+      Removing someone ends their sessions straight away. What they added stays: the
+      workspace owns it.
+    </p>
+  {% endif %}
+
+  <form method="post" action="{{ url_for('workspaces.leave') }}">
+    {{ action_form.hidden_tag() }}
+    <button class="button button-quiet" type="submit">Leave this workspace</button>
+    {% if role == 'owner' and owner_count <= 1 %}
+      <span class="muted small">You are the only owner, so you cannot leave until someone else is one.</span>
+    {% endif %}
+  </form>
+</section>
+
+{% if can('manage_members') %}
+<section class="panel">
+  <h2>Invite someone</h2>
+  <p class="muted small">
+    Pick what they can do, confirm with your password, and you get a one-time code to pass on.
+    Read-only looks; member also adds and changes things; manager also deletes and decides
+    what is shared. Owners are made by promoting a member.
+  </p>
+  <form method="post" action="{{ url_for('workspaces.invite_create') }}" novalidate>
+    {{ invite_form.hidden_tag() }}
+    {{ field(invite_form.role) }}
+    {{ field(invite_form.current_password) }}
+    {{ submit(invite_form.submit) }}
+  </form>
+
+  {% if invites %}
+    <h3>Waiting to be used</h3>
+    <ul class="plain-list">
+      {% for invite in invites %}
+        <li>
+          {{ role_labels[invite.role] }}, made {{ invite.created_at|local_time('%Y-%m-%d %H:%M') }},
+          {% if invite.is_usable %}expires {{ invite.expires_at|local_time('%Y-%m-%d') }}{% else %}expired{% endif %}
+          <form class="inline-form" method="post"
+                action="{{ url_for('workspaces.invite_revoke', invite_id=invite.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="button button-small button-quiet" type="submit">Revoke</button>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>Join a workspace</h2>
+  <p class="muted small">Paste an invitation code someone gave you.</p>
+  <form method="post" action="{{ url_for('workspaces.join') }}" novalidate>
+    {{ join_form.hidden_tag() }}
+    {{ field(join_form.code) }}
+    {{ submit(join_form.submit) }}
+  </form>
+</section>
+{% endblock %}

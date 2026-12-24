@@ -30,6 +30,7 @@
         <a class="button button-small" href="{{ url_for('items.quick') }}">+ Capture</a>
         <a href="{{ url_for('locations.index') }}">Locations</a>
         <a href="{{ url_for('items.index') }}">Items</a>
+        <a href="{{ url_for('workspaces.index') }}">Workspace</a>
         <a href="{{ url_for('account.profile') }}">{{ current_user.label }}</a>
         {# Sign-out is a POST with a CSRF token. A GET /logout can be fired by
            any <img src> on any page the user visits (T-09). #}

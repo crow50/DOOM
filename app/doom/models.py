@@ -1104,6 +1104,41 @@ class WorkspaceMember(UUIDMixin, db.Model):
     )
 
 
+class WorkspaceInvite(UUIDMixin, db.Model):
+    """A single-use code that lets a signed-in person join a workspace in a role.
+
+    Only the SHA-256 of the code is kept. The code is 144 bits from the CSPRNG, so a
+    fast hash is enough (it is not a password), and the page that shows it shows it
+    once. It expires, can be revoked, and is spent on first use.
+    """
+
+    __tablename__ = "workspace_invites"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False, index=True,
+    )
+    role: Mapped[str] = mapped_column(
+        Enum(*v.WORKSPACE_ROLES, name="workspace_role", create_type=False), nullable=False
+    )
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    used_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+    @property
+    def is_usable(self) -> bool:
+        return self.used_at is None and self.expires_at > utcnow()
+
+
 # ---------------------------------------------------------------------------
 # Invariants kept by the model layer, so no creation path can forget them
 # ---------------------------------------------------------------------------
