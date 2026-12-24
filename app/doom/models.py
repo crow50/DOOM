@@ -1011,3 +1011,70 @@ class AuditLog(UUIDMixin, db.Model):
     def compute_hash(self) -> str:
         payload = f"{self.prev_hash}\x1e{self.canonical()}"
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# Workspaces (#67, D-55)
+# ---------------------------------------------------------------------------
+
+class Workspace(UUIDMixin, TimestampMixin, db.Model):
+    """The household or organisation that owns an inventory.
+
+    Ownership is moving from a user to a workspace: a member leaving must not
+    take the inventory with them. This is the first step. Every user is the
+    owner of a personal workspace, and the inventory tables still say
+    ``owner_id`` until a later change moves them, so nothing here changes who
+    can see what yet.
+    """
+
+    __tablename__ = "workspaces"
+
+    name: Mapped[str] = mapped_column(String(v.WORKSPACE_NAME_MAX), nullable=False)
+    #: True for the workspace made for one user when their account is created.
+    personal: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    #: A backstop for missed offboarding, off unless an owner switches it on.
+    inactivity_lockout_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    inactivity_lockout_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=v.INACTIVITY_LOCKOUT_DAYS_DEFAULT,
+        server_default=text(str(v.INACTIVITY_LOCKOUT_DAYS_DEFAULT)),
+    )
+
+    members: Mapped[list["WorkspaceMember"]] = relationship(
+        back_populates="workspace", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (
+        CheckConstraint("inactivity_lockout_days >= 1", name="ck_workspaces_lockout_days"),
+    )
+
+
+class WorkspaceMember(UUIDMixin, db.Model):
+    """One person's role in one workspace."""
+
+    __tablename__ = "workspace_members"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False, index=True,
+    )
+    role: Mapped[str] = mapped_column(
+        Enum(*v.WORKSPACE_ROLES, name="workspace_role"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    workspace: Mapped["Workspace"] = relationship(back_populates="members")
+    user: Mapped["User"] = relationship()
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "user_id", name="uq_workspace_members_user"),
+    )

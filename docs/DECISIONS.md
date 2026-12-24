@@ -2304,3 +2304,33 @@ has no second factor, so there is no enrolment to skip today. If enrolment becom
 sign-in (#71), registration must land on it; if registration ever needs approval, an invite or email
 verification, the automatic sign-in becomes conditional on it. The line that signs in carries a comment
 saying so.
+
+---
+
+## D-55 - Workspaces: roles, who owns the data, and the inactivity lockout
+
+**Status: Accepted, 2026-12-23** (#67). Foundation built 2026-12-24; the rest is not built. EJ's answers,
+confirmed on #67 as "confirm 67".
+
+1. **Roles: owner, manager, member, read-only.** What each may do is fixed by the route-by-role test matrix,
+   deny by default, which is the next change and is not built. Children are ordinary members; there is no
+   age-tiered model.
+2. **The workspace owns the data.** A member leaving does not take the inventory with them: items and
+   locations belong to the workspace, not to whoever created them. This moves ownership from `owner_id` on
+   four tables to a workspace, in a later change. The migration puts every existing user in a personal
+   workspace as its owner and moves no data.
+3. **Inactivity lockout: a workspace setting, off by default, 90 days when switched on.** Offboarding stays
+   an explicit admin action that revokes sessions immediately. A workspace owner can switch the lockout on;
+   household accounts are not special-cased.
+
+This sits inside the "a stack each" decision (#68): a workspace is the household or organisation one stack
+serves, and no cross-customer row-level security is involved.
+
+**What is built (Planned, not enforced).** The `workspaces` and `workspace_members` tables, the role names as
+a database enum, the two lockout settings with their defaults, a personal workspace for every user made by
+the migration, by registering and by `flask seed`. Nothing reads them: who can see what is exactly as before.
+The threat model's controls for roles stay **Planned** until the route-by-role matrix passes.
+
+**Still to build, in order:** the role checks and route-by-role matrix; moving `owner_id` to the workspace on
+locations, items, attachments and NFC tags; inviting and offboarding members; the inactivity lockout itself;
+audit events carrying the workspace.
