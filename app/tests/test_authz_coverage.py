@@ -57,6 +57,18 @@ SCOPING: dict[str, str] = {
     # The account pages are scoped by user_id / actor_user_id rather than
     # owner_id, because UserSession and AuditLog have no owner_id column - the
     # helper is inapplicable to them by construction.
+    # Workspaces: everything acts on the workspace named by the session, which is
+    # checked against the memberships in the database. A member or invitation id from
+    # the URL is looked up inside that workspace, so an id from another one is a 404.
+    "workspaces.index": NO_OBJECT,
+    "workspaces.switch": HAND_ROLLED,           # only a workspace the user belongs to
+    "workspaces.join": HAND_ROLLED,             # a code, hashed and compared; generic refusal
+    "workspaces.leave": HAND_ROLLED,
+    "workspaces.invite_create": NO_OBJECT,
+    "workspaces.invite_revoke": HAND_ROLLED,    # the invitation is looked up in this workspace
+    "workspaces.member_role": HAND_ROLLED,      # the member is looked up in this workspace
+    "workspaces.member_remove": HAND_ROLLED,
+
     "account.profile": HAND_ROLLED,
     "account.revoke_session": HAND_ROLLED,
     "account.activity": HAND_ROLLED,

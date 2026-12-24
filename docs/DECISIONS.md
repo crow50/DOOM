@@ -2366,6 +2366,24 @@ minimum role for every route and method by hand, apart from the table, so loosen
 Still no way to give anyone a role other than owner of their own workspace: inviting, offboarding and switching are
 next, then the inactivity lockout and audit events carrying the workspace.
 
+**Members, invitations and offboarding (2026-12-24, part 4).** There is no email in DOOM, so a person is added by
+**a single-use invitation code**: an owner picks a role (manager, member or read-only; never owner), confirms with
+their password, and is shown a code **once**. Only its SHA-256 is stored (144 bits from the CSPRNG, so a fast hash is
+enough), it expires after 7 days, and an owner can revoke it. The invitee signs in, pastes it under *Join a
+workspace*, and gets exactly that role. Unknown, used, revoked and expired codes all give one answer, joining is rate
+limited, and redeeming takes a row lock so two people cannot spend one code. Owners are made by promoting a member,
+which asks for the password again.
+
+**Removing a member ends their sessions straight away**, not when a cookie runs out, and keeps what they added: the
+workspace owns the inventory. A workspace always keeps at least one owner: the last owner cannot be demoted, removed
+or leave. Anyone can leave a workspace they are in, and a person who belongs to several chooses which one they are
+acting in; the choice is only a request and is checked against the memberships in the database. Members and
+invitations are looked up inside the workspace being acted in, so an id from another workspace is a 404.
+
+Still to build: the inactivity lockout itself (a setting, off by default, 90 days when on) and audit events that carry
+the workspace. Not done on purpose: the page does not hide buttons by role beyond the member-management ones, because
+every refusal is enforced on the server; a read-only member may still see a button that answers 403.
+
 ---
 
 ## D-56 - Backups are encrypted to a public key; the private key is printed, not kept

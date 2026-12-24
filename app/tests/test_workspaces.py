@@ -272,7 +272,7 @@ class TestOwnershipBackfill:
                 from doom import migrate_guard
 
                 result = migrate_guard.deploy(str(MIGRATIONS))
-                assert result.after == "f3a9c6b1d204"
+                assert "f3a9c6b1d204" in result.applied
 
                 rows = db.session.execute(text(
                     "SELECT u.username::text, w.personal, count(*) "

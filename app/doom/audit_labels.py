@@ -78,6 +78,18 @@ AUDIT_LABELS: dict[str, str] = {  # nosec B105 - action names that happen to con
     # Refusals
     "access_denied": "Blocked access attempt",
     "permission_denied": "Refused: the role does not allow it",
+    # Workspaces
+    "workspace_switched": "Switched workspace",
+    "workspace_invite_created": "Created a workspace invitation",
+    "workspace_invite_denied": "Workspace invitation refused (password check failed)",
+    "workspace_invite_revoked": "Revoked a workspace invitation",
+    "workspace_joined": "Joined a workspace",
+    "workspace_join_refused": "Workspace code refused",
+    "workspace_left": "Left a workspace",
+    "workspace_member_removed": "Removed a member from a workspace",
+    "workspace_member_sessions_ended": "Ended a removed member's sessions",
+    "workspace_role_changed": "Changed a member's role",
+    "workspace_role_denied": "Role change refused (password check failed)",
 }
 
 

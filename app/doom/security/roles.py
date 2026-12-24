@@ -69,6 +69,17 @@ ROUTE_ACCESS: dict[str, str | dict[str, str]] = {
     "share.unlock": PUBLIC,
     "share.view": PUBLIC,
 
+    # Workspaces: anyone can see and switch between theirs, join with a code and leave;
+    # only an owner changes who is in the one they are acting in.
+    "workspaces.index": SELF,
+    "workspaces.switch": SELF,
+    "workspaces.join": SELF,
+    "workspaces.leave": SELF,
+    "workspaces.invite_create": "manage_members",
+    "workspaces.invite_revoke": "manage_members",
+    "workspaces.member_role": "manage_members",
+    "workspaces.member_remove": "manage_members",
+
     "account.profile": SELF,
     "account.activity": SELF,
     "account.export_csv": SELF,

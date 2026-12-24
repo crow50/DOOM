@@ -77,6 +77,11 @@ MINIMUM_ROLE = {
     ("labels.label", "POST"): "manager",
     ("labels.rotate", "GET"): "manager",
     ("labels.rotate", "POST"): "manager",
+
+    ("workspaces.invite_create", "POST"): "owner",
+    ("workspaces.invite_revoke", "POST"): "owner",
+    ("workspaces.member_role", "POST"): "owner",
+    ("workspaces.member_remove", "POST"): "owner",
 }
 
 #: Reachable by anyone signed in whatever their role, because they act only on themselves.
@@ -85,6 +90,7 @@ SELF_ENDPOINTS = {
     "account.profile", "account.activity", "account.export_csv", "account.revoke_session",
     "account.two_factor", "account.two_factor_begin", "account.two_factor_confirm",
     "account.two_factor_disable", "account.regenerate_recovery_codes",
+    "workspaces.index", "workspaces.switch", "workspaces.join", "workspaces.leave",
 }
 PUBLIC_ENDPOINTS = {
     "static", "main.healthz", "main.robots", "auth.register", "auth.login", "auth.verify",
@@ -180,7 +186,7 @@ def url_for_endpoint(app, world, endpoint):
         "location_id": world["location"].id, "item_id": world["item"].id,
         "attachment_id": world["attachment"].id, "checkout_id": uuid.uuid4(),
         "link_id": uuid.uuid4(), "node_type": "item", "node_id": world["item"].id,
-        "barcode": "0123456789",
+        "barcode": "0123456789", "invite_id": uuid.uuid4(), "user_id": uuid.uuid4(),
     }
     rule = next(r for r in app.url_map.iter_rules() if r.endpoint == endpoint)
     wanted = {name: values[name] for name in rule.arguments}
