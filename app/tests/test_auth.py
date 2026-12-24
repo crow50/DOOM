@@ -123,3 +123,54 @@ class TestRegistration:
         )
         assert db.session.query(User).filter_by(username="newbie").first() is None
         assert b"characters" in response.data
+
+
+class TestRegistrationSignsYouIn:
+    """After registering the new user is signed in, on a fresh session (#90)."""
+
+    PAYLOAD = {
+        "username": "newbie",
+        "password": "relentless-kettle-mango-ribbon",
+        "confirm": "relentless-kettle-mango-ribbon",
+    }
+
+    def test_registering_signs_the_new_user_in_and_lands_on_the_app(self, client):
+        response = client.post("/register", data=self.PAYLOAD)
+
+        assert response.status_code == 302
+        assert response.headers["Location"].endswith("/")
+        user = db.session.query(User).filter_by(username="newbie").one()
+        # The session is real: a protected page opens without another sign-in.
+        followed = client.get(response.headers["Location"])
+        assert followed.status_code == 200
+        with client.session_transaction() as session:
+            assert session["_user_id"] == str(user.id)
+
+    def test_a_session_planted_before_registering_does_not_carry_over(self, client):
+        """Session fixation (T-04): everything in the pre-registration session is dropped."""
+        with client.session_transaction() as session:
+            session["planted_by_attacker"] = "yes"
+
+        client.post("/register", data=self.PAYLOAD)
+
+        with client.session_transaction() as session:
+            assert "planted_by_attacker" not in session
+            assert "_user_id" in session
+
+    def test_registering_leaves_a_server_side_session_that_can_be_revoked(self, client):
+        from doom.models import UserSession
+
+        client.post("/register", data=self.PAYLOAD)
+
+        user = db.session.query(User).filter_by(username="newbie").one()
+        assert db.session.query(UserSession).filter_by(user_id=user.id).count() == 1
+
+    def test_a_taken_username_is_still_reported_and_signs_nobody_in(self, client):
+        make_user("alice")
+
+        response = client.post("/register", data={**self.PAYLOAD, "username": "alice"})
+
+        assert response.status_code == 200
+        assert b"already taken" in response.data
+        with client.session_transaction() as session:
+            assert "_user_id" not in session
