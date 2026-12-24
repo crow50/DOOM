@@ -5,6 +5,10 @@ more sites, shelves and bins than memory.
 
 Label a container once. Scan it forever.
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/crow50/DOOM/badge)](https://scorecard.dev/viewer/?uri=github.com/crow50/DOOM)
+The badge is a supply-chain hygiene signal about how this repository is run, not a certification
+and not an ASVS level.
+
 ---
 
 ## What it does
