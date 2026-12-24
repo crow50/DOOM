@@ -236,12 +236,13 @@ def check_quota(owner_id, incoming_bytes: int) -> None:
 
     from ..extensions import db
     from ..models import Attachment
+    from ..workspaces import workspace_id_for_user
 
     used, count = db.session.execute(
         select(
             func.coalesce(func.sum(Attachment.byte_size), 0),
             func.count(Attachment.id),
-        ).where(Attachment.owner_id == owner_id)
+        ).where(Attachment.workspace_id == workspace_id_for_user(owner_id))
     ).one()
     used = used or 0
 
@@ -276,10 +277,11 @@ def _existing_blob(owner_id, digest: str):
 
     from ..extensions import db
     from ..models import Attachment
+    from ..workspaces import workspace_id_for_user
 
     return db.session.execute(
         select(Attachment).where(
-            Attachment.owner_id == owner_id, Attachment.sha256 == digest
+            Attachment.workspace_id == workspace_id_for_user(owner_id), Attachment.sha256 == digest
         ).limit(1)
     ).scalar_one_or_none()
 
@@ -523,8 +525,9 @@ def storage_used(owner_id) -> int:
 
     from ..extensions import db
     from ..models import Attachment
+    from ..workspaces import workspace_id_for_user
 
     return db.session.scalar(
         select(func.coalesce(func.sum(Attachment.byte_size), 0))
-        .where(Attachment.owner_id == owner_id)
+        .where(Attachment.workspace_id == workspace_id_for_user(owner_id))
     ) or 0

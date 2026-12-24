@@ -2326,14 +2326,26 @@ confirmed on #67 as "confirm 67".
 This sits inside the "a stack each" decision (#68): a workspace is the household or organisation one stack
 serves, and no cross-customer row-level security is involved.
 
-**What is built (Planned, not enforced).** The `workspaces` and `workspace_members` tables, the role names as
-a database enum, the two lockout settings with their defaults, a personal workspace for every user made by
-the migration, by registering and by `flask seed`. Nothing reads them: who can see what is exactly as before.
-The threat model's controls for roles stay **Planned** until the route-by-role matrix passes.
+**What is built.** The `workspaces` and `workspace_members` tables, the role names as a database enum, the
+two lockout settings with their defaults, and **the workspace owns the data**: `workspace_id` on locations,
+items, attachments and NFC tags, every read scoped by it (the single `authz` helpers, movements, uploads,
+the location tree and the NFC and account pages), and `owner_id` kept as "created by". Every user gets a
+personal workspace from the model layer the moment the user exists, and a row made without a workspace is
+filed under its creator's, so no creation path can forget either. The migration puts every existing row in
+its creator's workspace. Each user is the only member of their own workspace, so **who can see what is
+exactly as before**. The threat model's controls for roles stay **Planned** until the route-by-role matrix
+passes.
 
-**Still to build, in order:** the role checks and route-by-role matrix; moving `owner_id` to the workspace on
-locations, items, attachments and NFC tags; inviting and offboarding members; the inactivity lockout itself;
-audit events carrying the workspace.
+Two things to know. A bulk `insert()` skips the model hook, so it must name the workspace (one test did).
+And `owner_id` still has `ON DELETE CASCADE` to the user: deleting a user would delete what they created. No
+route deletes users today; when one is built, `owner_id` must become nullable first so a leaving member does
+not take the inventory with them.
+
+The migration guard (D-53) learned one thing for this: an `UPDATE` whose every assigned column is guarded by
+its own top-level `IS NULL` only fills empty cells, so it is additive and needs no confirmation.
+
+**Still to build, in order:** the role checks and route-by-role matrix; inviting, offboarding and switching
+between workspaces; the inactivity lockout itself; audit events carrying the workspace.
 
 ---
 

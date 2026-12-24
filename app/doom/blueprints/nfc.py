@@ -29,6 +29,7 @@ from sqlalchemy import select
 from .. import nodes
 from ..extensions import db
 from ..models import NfcTag
+from ..workspaces import current_workspace_id
 from ..security.audit import record_audit
 
 logger = logging.getLogger(__name__)
@@ -45,7 +46,7 @@ _UID_RE = re.compile(r"^[0-9a-fA-F:]{4,64}$")
 def index():
     tags = db.session.execute(
         select(NfcTag)
-        .where(NfcTag.owner_id == current_user.id)
+        .where(NfcTag.workspace_id == current_workspace_id())
         .order_by(NfcTag.written_at.desc())
         .limit(200)
     ).scalars().all()
@@ -75,7 +76,7 @@ def register(node_type: str, node_id: uuid.UUID):
     # the same UID, and a global constraint would tell one about the other.
     existing = db.session.execute(
         select(NfcTag).where(
-            NfcTag.owner_id == current_user.id, NfcTag.tag_uid == uid
+            NfcTag.workspace_id == current_workspace_id(), NfcTag.tag_uid == uid
         )
     ).scalar_one_or_none()
 
@@ -87,6 +88,7 @@ def register(node_type: str, node_id: uuid.UUID):
         db.session.add(
             NfcTag(
                 owner_id=current_user.id,
+                workspace_id=current_workspace_id(),
                 **nodes.target(node_type, node.id),
                 tag_uid=uid,
             )

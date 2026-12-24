@@ -27,7 +27,6 @@ from ..security import totp
 from ..security.passwords import hash_password, needs_rehash, verify_password
 from ..security.reauth import reauthenticate
 from ..security.redirects import safe_redirect_target
-from ..workspaces import create_personal_workspace
 
 logger = logging.getLogger(__name__)
 
@@ -209,8 +208,6 @@ def register():
                 password_hash=hash_password(form.password.data),
             )
             db.session.add(user)
-            # Every account starts as the owner of a workspace of its own (#67).
-            create_personal_workspace(user)
             record_audit(
                 action="register", object_type="user", actor_id=None,
                 detail=f"created {username}",

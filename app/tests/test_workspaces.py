@@ -16,9 +16,10 @@ from doom import create_app
 from doom import validation as v
 from doom.config import TestConfig
 from doom.extensions import db
-from doom.models import User, Workspace, WorkspaceMember
+from doom.models import Attachment, Item, Location, NfcTag, User, Workspace, WorkspaceMember
+from doom.workspaces import workspace_id_for_user
 
-from conftest import make_user
+from conftest import login, make_user
 
 MIGRATIONS = pathlib.Path(doom.__file__).parent.parent / "migrations"
 SCRATCH = "workspace_backfill"
@@ -153,6 +154,140 @@ class TestMigrationBackfill:
                     ("grace", "owner", "Grace H.'s workspace", True),
                 ]
                 assert db.session.execute(text("SELECT count(*) FROM workspaces")).scalar() == 2
+                db.session.remove()
+                db.engine.dispose()
+        finally:
+            db.session.rollback()
+            db.session.execute(text(f"DROP SCHEMA IF EXISTS {SCRATCH} CASCADE"))
+            db.session.commit()
+
+
+class TestEveryUserHasAPersonalWorkspace:
+    """The model layer keeps this true for every creation path (D-55)."""
+
+    def test_a_user_made_anywhere_owns_one_workspace(self, alice):
+        (member,) = membership(alice)
+        assert member.role == "owner" and member.workspace.personal is True
+
+    def test_the_workspace_a_user_acts_in_is_their_personal_one(self, alice):
+        (member,) = membership(alice)
+        assert workspace_id_for_user(alice.id) == member.workspace_id
+
+
+class TestRowsBelongToTheCreatorsWorkspace:
+    def test_a_row_made_without_a_workspace_gets_its_creators(self, alice):
+        location = Location(owner_id=alice.id, kind="bin", name="Tote", depth=0)
+        db.session.add(location)
+        db.session.flush()
+        item = Item(owner_id=alice.id, location_id=location.id, name="Drill", quantity=1)
+        tag = NfcTag(owner_id=alice.id, item_id=None, location_id=location.id, tag_uid="04AABB")
+        db.session.add_all([item, tag])
+        db.session.commit()
+
+        mine = workspace_id_for_user(alice.id)
+        assert location.workspace_id == item.workspace_id == tag.workspace_id == mine
+
+    def test_two_users_do_not_share_a_workspace(self, alice, bob):
+        assert workspace_id_for_user(alice.id) != workspace_id_for_user(bob.id)
+
+
+class TestAccessFollowsTheWorkspaceNotTheCreator:
+    """Reads are scoped by workspace_id. owner_id is only who created the row."""
+
+    def _item_in_alices_workspace_created_by_bob(self, alice, bob):
+        location = Location(owner_id=alice.id, kind="bin", name="Shared tote", depth=0)
+        db.session.add(location)
+        db.session.flush()
+        item = Item(
+            owner_id=bob.id, workspace_id=workspace_id_for_user(alice.id),
+            location_id=location.id, name="Made by bob, owned by the workspace", quantity=1,
+        )
+        db.session.add(item)
+        db.session.commit()
+        return item
+
+    def test_the_workspace_member_can_open_a_row_someone_else_created(self, client, alice, bob):
+        item = self._item_in_alices_workspace_created_by_bob(alice, bob)
+
+        login(client, "alice")
+
+        assert client.get(f"/items/{item.id}").status_code == 200
+
+    def test_the_creator_loses_nothing_by_being_the_creator_but_gains_nothing_either(
+        self, client, alice, bob
+    ):
+        """bob made it, but it is not in bob's workspace, so bob cannot see it (404, not 403)."""
+        item = self._item_in_alices_workspace_created_by_bob(alice, bob)
+
+        login(client, "bob")
+
+        assert client.get(f"/items/{item.id}").status_code == 404
+
+    def test_the_account_page_renders_for_a_workspace_holding_rows_others_created(self, client, alice, bob):
+        self._item_in_alices_workspace_created_by_bob(alice, bob)
+
+        login(client, "alice")
+        page = client.get("/account/")
+
+        assert page.status_code == 200
+
+
+class TestOwnershipBackfill:
+    """The migration that moves ownership to the workspace files every existing row under its creator's workspace."""
+
+    def test_existing_rows_end_up_in_their_creators_workspace(self, app):
+        db.session.execute(text(f"DROP SCHEMA IF EXISTS {SCRATCH} CASCADE"))
+        db.session.execute(text(f"CREATE SCHEMA {SCRATCH}"))
+        db.session.commit()
+        scratch = create_app(_ScratchConfig)
+        try:
+            with scratch.app_context():
+                upgrade(directory=str(MIGRATIONS), revision="e1b4a7c2d905")
+                for name in ("ada", "grace"):
+                    db.session.execute(
+                        text("INSERT INTO users (id, username, password_hash, is_active, "
+                             "session_version, failed_login_count) "
+                             "VALUES (gen_random_uuid(), :n, 'x', true, 1, 0)"),
+                        {"n": name},
+                    )
+                    # Users made before the workspaces migration have a workspace only
+                    # because that migration gave them one.
+                db.session.commit()
+                db.session.execute(text("DELETE FROM workspace_members"))
+                db.session.execute(text("DELETE FROM workspaces"))
+                db.session.commit()      # grace and ada now have none: the backfill must cope
+                for name in ("ada", "grace"):
+                    db.session.execute(text(
+                        "INSERT INTO locations (id, owner_id, kind, name, depth, visibility) "
+                        "SELECT gen_random_uuid(), id, 'bin', :loc, 0, 'private' FROM users WHERE username = :n"
+                    ), {"n": name, "loc": name + " bin"})
+                    db.session.execute(text(
+                        "INSERT INTO items (id, owner_id, name, quantity, visibility) "
+                        "SELECT gen_random_uuid(), id, :item, 1, 'private' FROM users WHERE username = :n"
+                    ), {"n": name, "item": name + " drill"})
+                db.session.commit()
+
+                # Through the deploy guard, with no confirmation: this migration must not
+                # be mistaken for one that drops or rewrites data, or make up would refuse it.
+                from doom import migrate_guard
+
+                result = migrate_guard.deploy(str(MIGRATIONS))
+                assert result.after == "f3a9c6b1d204"
+
+                rows = db.session.execute(text(
+                    "SELECT u.username::text, w.personal, count(*) "
+                    "FROM items i JOIN workspaces w ON w.id = i.workspace_id "
+                    "JOIN workspace_members m ON m.workspace_id = w.id AND m.user_id = i.owner_id "
+                    "JOIN users u ON u.id = i.owner_id GROUP BY 1, 2 ORDER BY 1"
+                )).all()
+                assert rows == [("ada", True, 1), ("grace", True, 1)]
+                located = db.session.execute(text(
+                    "SELECT count(*) FROM locations l JOIN workspace_members m "
+                    "ON m.workspace_id = l.workspace_id AND m.user_id = l.owner_id"
+                )).scalar()
+                assert located == 2
+                assert db.session.execute(text(
+                    "SELECT count(*) FROM items WHERE workspace_id IS NULL")).scalar() == 0
                 db.session.remove()
                 db.engine.dispose()
         finally:

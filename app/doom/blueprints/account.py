@@ -39,6 +39,7 @@ from ..forms import (
     TotpEnrolForm,
 )
 from ..models import Attachment, AuditLog, Item, Location, UserSession, utcnow
+from ..workspaces import current_workspace_id
 from ..security.audit import chain_head_hash, record_audit
 from ..security.authz import coerce_uuid
 from ..security.revocation import end_sessions
@@ -125,15 +126,15 @@ def _profile_context() -> dict:
     counts = {
         "location_count": db.session.scalar(
             select(func.count()).select_from(Location)
-            .where(Location.owner_id == current_user.id)
+            .where(Location.workspace_id == current_workspace_id())
         ),
         "item_count": db.session.scalar(
             select(func.count()).select_from(Item)
-            .where(Item.owner_id == current_user.id)
+            .where(Item.workspace_id == current_workspace_id())
         ),
         "file_count": db.session.scalar(
             select(func.count()).select_from(Attachment)
-            .where(Attachment.owner_id == current_user.id)
+            .where(Attachment.workspace_id == current_workspace_id())
         ),
         "event_count": db.session.scalar(
             select(func.count()).select_from(AuditLog)

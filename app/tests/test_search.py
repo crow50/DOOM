@@ -21,6 +21,7 @@ from doom.blueprints.search import (
 )
 from doom.extensions import db
 from doom.models import Attachment, DocLink, Item, Location
+from doom.workspaces import workspace_id_for_user
 
 BLUEPRINTS = pathlib.Path(__file__).parents[1] / "doom" / "blueprints"
 
@@ -435,23 +436,26 @@ class TestPlannerUsesTheIndexes:
     @pytest.fixture
     def many(self, signed_in):
         n = self.ROWS
+        # Bulk inserts skip the model hook that files a row under its creator's
+        # workspace, so these name it.
+        ws = workspace_id_for_user(signed_in.id)
         db.session.execute(insert(Item), [
-            dict(owner_id=signed_in.id, quantity=1, name=f"Item {i} {w}",
+            dict(owner_id=signed_in.id, workspace_id=ws, quantity=1, name=f"Item {i} {w}",
                  description=f"about {w} number {i}",
                  barcode=str(10**11 + i))
             for i, w in zip(range(n), ("bolt", "nut", "screw", "washer") * n)
-        ] + [dict(owner_id=signed_in.id, quantity=1, name=f"Item {self.TERM}",
+        ] + [dict(owner_id=signed_in.id, workspace_id=ws, quantity=1, name=f"Item {self.TERM}",
                   description=None, barcode=None)])
         db.session.execute(insert(Location), [
-            dict(owner_id=signed_in.id, kind="bin", depth=0, name=f"Tote {i}",
+            dict(owner_id=signed_in.id, workspace_id=ws, kind="bin", depth=0, name=f"Tote {i}",
                  notes=f"spare {i}", address=f"{i} Main Street")
             for i in range(n)
-        ] + [dict(owner_id=signed_in.id, kind="bin", depth=0,
+        ] + [dict(owner_id=signed_in.id, workspace_id=ws, kind="bin", depth=0,
                   name=f"Tote {self.TERM}", notes=None, address=None)])
         db.session.commit()
         ids = db.session.scalars(db.select(Item.id).limit(n)).all()
         db.session.execute(insert(Attachment), [
-            dict(owner_id=signed_in.id, item_id=i, kind="photo",
+            dict(owner_id=signed_in.id, workspace_id=ws, item_id=i, kind="photo",
                  stored_name=f"s{k}", original_name=f"IMG_{k:05d}.jpg",
                  content_type="image/jpeg", byte_size=10, sha256="0" * 64)
             for k, i in enumerate(ids)

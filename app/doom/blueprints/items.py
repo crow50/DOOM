@@ -29,6 +29,7 @@ from ..forms import (
 from ..localtime import end_of_local_day
 from ..location_tree import LocationTree
 from ..models import Attachment, Checkout, DocLink, Item, Location, utcnow
+from ..workspaces import current_workspace_id
 from ..security.audit import record_audit
 from ..security.authz import (
     get_owned_for_update,
@@ -149,7 +150,7 @@ def index():
 
     unassigned_count = db.session.scalar(
         select(func.count()).select_from(Item).where(
-            Item.owner_id == current_user.id, Item.location_id.is_(None)
+            Item.workspace_id == current_workspace_id(), Item.location_id.is_(None)
         )
     )
 
@@ -345,6 +346,7 @@ def quick():
                 continue
             db.session.add(Attachment(
                 owner_id=current_user.id,
+                workspace_id=current_workspace_id(),
                 item_id=item.id,
                 kind=result.kind,
                 stored_name=result.stored_name,
