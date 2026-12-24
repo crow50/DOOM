@@ -2347,6 +2347,25 @@ its own top-level `IS NULL` only fills empty cells, so it is additive and needs 
 **Still to build, in order:** the role checks and route-by-role matrix; inviting, offboarding and switching
 between workspaces; the inactivity lockout itself; audit events carrying the workspace.
 
+**Roles are enforced (2026-12-24, part 3).** `app/doom/security/roles.py` holds one table of every endpoint and the
+permission it needs, and a request hook refuses before any view runs. Deny by default: a route that is not in the
+table, or a method it does not list, is a 403, so a new route is unusable until someone classifies it, and a test
+fails until they do. A role below the minimum gets 403 (not 404: the object is already visible to them, so there is
+nothing to hide) and leaves a `permission_denied` audit row. What each role may do:
+
+| Role | May |
+|---|---|
+| read-only | look at everything in the workspace |
+| member | also create, edit, move, check out, upload, link, tag and capture |
+| manager | also delete, and turn sharing on or rotate a share link (what leaves the workspace) |
+| owner | also manage the workspace itself: members and settings (nothing to manage yet) |
+
+The session may carry a workspace to act in, but it is only a request: it is checked against the memberships the
+database holds, so a forged id falls back to the person's own workspace. `tests/test_roles.py` writes the expected
+minimum role for every route and method by hand, apart from the table, so loosening one has to be done in both.
+Still no way to give anyone a role other than owner of their own workspace: inviting, offboarding and switching are
+next, then the inactivity lockout and audit events carrying the workspace.
+
 ---
 
 ## D-56 - Backups are encrypted to a public key; the private key is printed, not kept
