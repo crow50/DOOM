@@ -221,8 +221,15 @@ def register():
                 "user_registered",
                 extra={"extra_fields": {"user_id": str(user.id)}},
             )
-            flash("Account created. Sign in to continue.", "success")
-            return redirect(url_for("auth.login"))
+            # Signed in straight away (#90, D-54). _finish_login discards the
+            # pre-registration session before writing the new identity, so a
+            # session id planted before the form was submitted cannot carry
+            # over (T-04). A new account has no second factor yet, so there is
+            # no step to skip. If registration ever needs approval, an invite
+            # or email verification, this is the line that becomes conditional.
+            _finish_login(user)
+            flash("Account created. You are signed in.", "success")
+            return redirect(url_for("locations.index"))
 
     return render_template("auth/register.html", form=form)
 

@@ -107,12 +107,8 @@ def owner(browser, size):
     page.fill("#password", password)
     page.fill("#confirm", password)
     page.get_by_role("button", name="Create account").click()
-    page.wait_for_url("**/login**")
-
-    page.fill("#username", username)
-    page.fill("#password", password)
-    page.get_by_role("button", name="Sign in").click()
-    page.wait_for_url(lambda url: "/login" not in url)
+    # Registering signs you in (#90): no second trip through the sign-in page.
+    page.wait_for_url(lambda url: "/register" not in url and "/login" not in url)
 
     yield watched
     for opened in OPEN_CONTEXTS:
