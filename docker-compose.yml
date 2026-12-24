@@ -260,6 +260,27 @@ services:
     mem_limit: 512m
 
   # ---------------------------------------------------------------------------
+  # migrate-dev - `make migrate` and `make baseline` (#51), developer only.
+  #
+  # Generating a migration WRITES a file under /srv/doom/migrations/versions, and
+  # `migrate` has a read-only root filesystem, which `docker compose run` cannot
+  # turn off. So this variant of it has a writable layer and runs as root, and the
+  # Makefile copies the file out with `docker cp` before removing the container.
+  # It gets the same secrets as `migrate`, as mounted files, so no password is
+  # passed with -e. Root here is root in a container with every capability
+  # dropped, writing a root-owned directory. Never started by `make up`.
+  # ---------------------------------------------------------------------------
+  migrate-dev:
+    extends:
+      service: migrate
+    profiles: ["dev"]
+    read_only: false
+    user: root
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # ---------------------------------------------------------------------------
   # test - the `test` build stage: runtime image plus the suite and pytest.
   # Behind a profile so `make up` and `make build` never touch it; `make test`
   # names it explicitly.  Runs against the separate doom_test database as the
