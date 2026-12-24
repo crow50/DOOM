@@ -10,7 +10,7 @@ start; commands are copy-pasteable.
 ## Before the room
 
 ```bash
-make init && make up && make upgrade && make seed
+make init && make up && make seed
 ```
 
 Demo account: `demo`. `make seed` prints its generated password once - copy it

@@ -96,6 +96,9 @@ services:
   # web - the application.  Reachable only through caddy.
   # ---------------------------------------------------------------------------
   web:
+    # Named so `migrate` below runs the very same image without building it a
+    # second time. This is the name Compose would have chosen anyway.
+    image: doom-web
     build:
       context: ./app
       # Named, because the Dockerfile's last stage is `test` and an unnamed
@@ -158,6 +161,11 @@ services:
       - proxy
       - internal
     depends_on:
+      # The schema is brought up to date, or the start is refused, before web
+      # exists (#41). If migrate exits non-zero Compose does not start web, so
+      # the stack never serves on a schema its code does not match.
+      migrate:
+        condition: service_completed_successfully
       db:
         condition: service_healthy
       cache:
@@ -191,6 +199,65 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+
+  # ---------------------------------------------------------------------------
+  # migrate - one-shot: bring the schema up to date, then exit (#41, #50).
+  #
+  # Runs `flask db-deploy` on every `make up` and `make upgrade`, as the schema
+  # owner. It is the ONLY long-lived-image service that holds the admin
+  # password, and it holds it as a mounted file, never in its environment or in
+  # a docker argv. `web` must not get that secret (T-35, "the application never
+  # holds admin credentials"); tools/tests/test_migrate_service.py pins it.
+  #
+  # The image is web's. DB_CONNECT_* tell config.py to sign in as the admin role
+  # while APP_DB_USER still names the application role, because the privilege
+  # rules (`flask db-grants`) revoke from that one.
+  #
+  # Exits non-zero, with a message naming which of three cases it hit, when the
+  # migration fails part-way, the database is ahead of this build, or a
+  # migration would drop or rewrite data. `web` depends on it completing
+  # successfully, so it stays down. `make upgrade` is the explicit re-run.
+  # ---------------------------------------------------------------------------
+  migrate:
+    image: doom-web
+    # No `build:` - web builds the image; Compose builds it first on `up`.
+    pull_policy: never
+    restart: "no"
+    command: ["flask", "db-deploy"]
+    secrets:
+      - doom_secret_key
+      - doom_postgres_password
+      - doom_redis_password
+      - doom_internal_ca_cert
+    environment:
+      SECRET_KEY_FILE: /run/secrets/doom_secret_key
+      # Who the application role is (REVOKE target) versus who this process
+      # signs in as (the schema owner, from a file).
+      APP_DB_USER: ${APP_DB_USER:-doom_app}
+      DB_CONNECT_USER: ${POSTGRES_ADMIN_USER:-doom_admin}
+      DB_CONNECT_PASSWORD_FILE: /run/secrets/doom_postgres_password
+      POSTGRES_DB: ${POSTGRES_DB:-doom}
+      # Not used to connect, but config.py requires it to build the app.
+      REDIS_PASSWORD_FILE: /run/secrets/doom_redis_password
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?PUBLIC_BASE_URL is required - labels bake it in permanently}
+      UPLOAD_DIR: /var/lib/doom/uploads
+      # Not a secret: lets an operator accept a migration that drops or
+      # rewrites data, after a backup (`make upgrade DOOM_ALLOW_DESTRUCTIVE_MIGRATION=1`).
+      DOOM_ALLOW_DESTRUCTIVE_MIGRATION: ${DOOM_ALLOW_DESTRUCTIVE_MIGRATION:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    networks:
+      - internal
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
 
   # ---------------------------------------------------------------------------
   # test - the `test` build stage: runtime image plus the suite and pytest.

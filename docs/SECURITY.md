@@ -288,8 +288,9 @@ or read `pg_shadow`.
 
 This has a consequence that has to be designed for rather than discovered: a
 DML-only role cannot run migrations either. Alembic therefore uses a separate
-`ADMIN_DATABASE_URL` supplied only by `make upgrade`, and the running
-application never holds those credentials.
+admin login supplied only to the one-shot `migrate` service (as a mounted
+password file, never in an environment variable), and the running application
+never holds those credentials.
 
 ### The control that is an absence
 

@@ -26,12 +26,13 @@ new `SECRET_KEY`, so cookies and tokens issued before the loss stop validating.
 ## Restore into a fresh install
 
 1. `make init` (or put your saved `secrets/` and `.env` back), then `make up`.
-   Do **not** run `make upgrade` or `make seed`: the dump contains the schema and the
-   data, and `make restore` refuses to run into a database that already has tables.
+   Do **not** run `make seed`. `make up` has already created the empty schema (the
+   `migrate` service runs before the app starts), so the restore needs `FORCE=1`: it
+   replaces that empty schema with the one in the dump, inside the same transaction.
 2. Restore both halves in one command:
 
    ```sh
-   make restore DB=backups/doom-db-<stamp>.sql.gz UPLOADS=backups/doom-uploads-<stamp>.tar.gz
+   make restore DB=backups/doom-db-<stamp>.sql.gz UPLOADS=backups/doom-uploads-<stamp>.tar.gz FORCE=1
    ```
 
    Both archives are checked first. The database is restored in a single
@@ -65,12 +66,12 @@ doom_app`. Finally sign in, and open an item that has a photo: that proves the u
 The `restore-drill` job in `.github/workflows/ci.yml` runs `tools/restore-drill.sh` on
 every push and pull request:
 
-1. `make up upgrade seed`, record the audit head hash, plant a file in the uploads
+1. `make up seed` (`make up` migrates), record the audit head hash, plant a file in the uploads
    volume and record the checksum of every uploaded file.
 2. `make backup`.
 3. `docker compose down -v` (every data volume), `make up`, and check that the
-   database and the uploads volume are empty.
-4. `make restore`, then `make audit-verify`. The head hash and the uploads checksums
+   database holds no users or audit rows and the uploads volume is empty.
+4. `make restore FORCE=1` (the empty schema is already there), then `make audit-verify`. The head hash and the uploads checksums
    must be identical to step 1, and `make verify-db-roles` must still pass.
 5. Twice more, leaving out the database leg and then the uploads leg, and requiring
    the comparison to **fail**. A drill that skipped a leg cannot go green.
