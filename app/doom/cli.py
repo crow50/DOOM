@@ -21,6 +21,7 @@ from .config import app_db_role
 from .extensions import db
 from .models import Location, User, utcnow
 from .security.revocation import end_sessions
+from .workspaces import create_personal_workspace
 from .security.passwords import (
     PasswordPolicyError,
     check_policy,
@@ -255,7 +256,7 @@ def register_cli(app: Flask) -> None:
             last_login_at=utcnow(),
         )
         db.session.add(user)
-        db.session.flush()
+        create_personal_workspace(user)
 
         # Demonstrates all four tiers, including a shelf sitting directly in a
         # zone (no intervening building) and an item parked straight in a zone -

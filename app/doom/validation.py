@@ -242,6 +242,17 @@ LOCATION_DEPTH_MAX = 12
 #: put it in.
 LOCATION_KINDS = ("site", "zone", "shelf", "bin")
 
+#: What a person may do in a workspace (#67, D-55). The names are EJ's; what each
+#: may do is fixed by the route-by-role test matrix that follows this change,
+#: deny by default. Children are ordinary members.
+WORKSPACE_ROLES = ("owner", "manager", "member", "read_only")
+WORKSPACE_NAME_MAX = 80
+
+#: The inactivity lockout is a workspace setting, off by default; this is the
+#: period when an owner switches it on (D-55). Offboarding stays an explicit
+#: admin action that revokes sessions at once.
+INACTIVITY_LOCKOUT_DAYS_DEFAULT = 90
+
 #: Shown beside each option in the form.  The distinction has to be visible at
 #: the point of choosing, or it is not really a distinction.
 LOCATION_KIND_LABELS = {
