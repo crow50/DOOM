@@ -23,14 +23,10 @@ export DOOM_BUILD_DATE   ?= $(shell git log -1 --format=%cs 2>/dev/null)
 # shares it, which is why `make clean` names it before it asks.
 COMPOSE_PROJECT := doom
 
-# Migrations run as the schema OWNER, never as the application role.
-# doom_app holds DML only and cannot ALTER TABLE or CREATE EXTENSION, so
-# pointing alembic at the app DSN would fail by design (T-35).
-#
-# sslmode=verify-full: this DSN crosses the network inside a `web` one-off
-# container (db/init/00-hba.sh refuses that hop over anything else), which
-# already has the internal CA mounted for config.py's own DSNs.
-ADMIN_DSN := postgresql+psycopg://$(POSTGRES_ADMIN_USER):$(POSTGRES_PASSWORD)@db:5432/$(POSTGRES_DB)?sslmode=verify-full&sslrootcert=/run/secrets/doom_internal_ca_cert
+# Migrations run as the schema OWNER, never as the application role (T-35):
+# doom_app holds DML only and cannot ALTER TABLE or CREATE EXTENSION. That is
+# the `migrate` service in docker-compose.yml, which mounts the admin password
+# as a file, so no recipe here holds it (#50, #51).
 
 BACKUP_DIR := backups
 STAMP      := $(shell date +%Y%m%d-%H%M%S)
@@ -223,26 +219,16 @@ init: ## Create .env and generate strong secrets (safe to re-run)
 .PHONY: migrate
 migrate: ## Generate a migration from model changes (M="message")
 	@docker rm -f doom-mig >/dev/null 2>&1 || true
-	@# Silenced with @: make echoes recipe lines, and this one carries the
-	@# admin DSN, SECRET_KEY and the redis password.  Unsilenced, all three
-	@# landed in the terminal, in scrollback, and in any CI log that ran it.
-	@# They are still passed as -e, visible in `docker inspect doom-mig` for
-	@# the seconds the throwaway container exists: the dev-only exception to
-	@# 6.4.1, because the app has no file-based path for the ADMIN role and
-	@# should not grow one.  The trap guarantees that window closes even if
-	@# `flask db migrate` itself fails, instead of leaving doom-mig stopped
-	@# and inspectable indefinitely.
+	@# Runs the migrate-dev service (a writable, root variant of `migrate`, #51),
+	@# so the admin password, SECRET_KEY and the Redis password arrive as mounted
+	@# files: nothing sensitive is in this recipe, the docker argv or `docker
+	@# inspect`. The database must already be at head, which make up does. The
+	@# trap removes the stopped container even if `flask db migrate` fails.
 	@echo "  running 'flask db migrate' as $(POSTGRES_ADMIN_USER) in a throwaway container..."
 	@set -e; \
 	trap 'docker rm -f doom-mig >/dev/null 2>&1 || true' EXIT; \
 	before=$$(ls app/migrations/versions/*.py 2>/dev/null | sort); \
-	docker run --name doom-mig --network doom_internal --user root \
-		-v "$(CURDIR)/secrets/internal_ca.crt:/run/secrets/doom_internal_ca_cert:ro" \
-		-e DATABASE_URL="$(ADMIN_DSN)" \
-		-e SECRET_KEY="$(SECRET_KEY)" \
-		-e REDIS_URL="rediss://:$(REDIS_PASSWORD)@cache:6379/0?ssl_cert_reqs=required&ssl_check_hostname=true&ssl_ca_certs=/run/secrets/doom_internal_ca_cert" \
-		-e PUBLIC_BASE_URL="$(PUBLIC_BASE_URL)" \
-		doom-web flask db migrate -m "$(or $(M),auto)"; \
+	$(COMPOSE) run -T --name doom-mig migrate-dev flask db migrate -m "$(or $(M),auto)"; \
 	docker cp doom-mig:/srv/doom/migrations/versions ./app/migrations/; \
 	after=$$(ls app/migrations/versions/*.py 2>/dev/null | sort); \
 	if [ "$$before" = "$$after" ]; then \
@@ -275,25 +261,12 @@ baseline: ## Regenerate the one baseline migration from models (DESTROYS the dat
 	$(COMPOSE) down -v
 	$(MAKE) up
 	@docker rm -f doom-mig >/dev/null 2>&1 || true
-	@# Silenced with @: make echoes recipe lines, and this one carries the
-	@# admin DSN, SECRET_KEY and the redis password.  Unsilenced, all three
-	@# landed in the terminal, in scrollback, and in any CI log that ran it.
-	@# They are still passed as -e, visible in `docker inspect doom-mig` for
-	@# the seconds the throwaway container exists: the dev-only exception to
-	@# 6.4.1, because the app has no file-based path for the ADMIN role and
-	@# should not grow one.  The trap guarantees that window closes even if
-	@# `flask db migrate` itself fails, instead of leaving doom-mig stopped
-	@# and inspectable indefinitely.
+	@# The same migrate-dev service as `make migrate` (#51): mounted secret files,
+	@# no -e. make up has just run the (empty) migration step against a new volume.
 	@echo "  running 'flask db migrate' as $(POSTGRES_ADMIN_USER) in a throwaway container..."
 	@set -e; \
 	trap 'docker rm -f doom-mig >/dev/null 2>&1 || true' EXIT; \
-	docker run --name doom-mig --network doom_internal --user root \
-		-v "$(CURDIR)/secrets/internal_ca.crt:/run/secrets/doom_internal_ca_cert:ro" \
-		-e DATABASE_URL="$(ADMIN_DSN)" \
-		-e SECRET_KEY="$(SECRET_KEY)" \
-		-e REDIS_URL="rediss://:$(REDIS_PASSWORD)@cache:6379/0?ssl_cert_reqs=required&ssl_check_hostname=true&ssl_ca_certs=/run/secrets/doom_internal_ca_cert" \
-		-e PUBLIC_BASE_URL="$(PUBLIC_BASE_URL)" \
-		doom-web flask db migrate -m "baseline schema"; \
+	$(COMPOSE) run -T --name doom-mig migrate-dev flask db migrate -m "baseline schema"; \
 	docker cp doom-mig:/srv/doom/migrations/versions ./app/migrations/
 	@echo
 	@echo "Baseline written to app/migrations/versions - read it, then:"
