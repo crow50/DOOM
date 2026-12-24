@@ -9,9 +9,11 @@
 #             file, record a checksum of every file in the uploads volume,
 #             `make backup`
 #   wipe      remove every data volume, `make up` again, and PROVE the database
-#             and the uploads volume are empty, so whatever comes back later can
-#             only have come from the backup
-#   restore   `make restore` the pair `before` wrote
+#             and the uploads volume hold no data (make up applies the
+#             migrations, so the tables exist but are empty), so whatever comes
+#             back later can only have come from the backup
+#   restore   `make restore FORCE=1` the pair `before` wrote (FORCE, because make
+#             up has already created the empty schema)
 #   after     `make audit-verify`, then compare the head hash AND the uploads
 #             checksums with what `before` recorded
 #
@@ -116,12 +118,19 @@ cmd_wipe() {
   make up
   wait_for_stack
 
+  # `make up` runs the migrate service now (#41), so the schema is back but no
+  # row is: an empty `users` and `audit_log` is the proof that whatever returns
+  # later came from the backup. Reading them also proves the migration ran.
   say "proving the stack is empty"
-  local tables files
-  tables=$(docker compose exec -T db sh -c \
-    "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -X -tA -c \"select count(*) from pg_tables where schemaname = 'public'\"") \
-    || fail "could not query the database after the wipe"
-  [ "$(echo "$tables" | tr -d '[:space:]')" = 0 ] || fail "the database still has $tables tables after the wipe"
+  local users audit files
+  users=$(docker compose exec -T db sh -c \
+    "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -X -tA -c 'select count(*) from users'") \
+    || fail "could not read the users table after the wipe: did make up run the migrations?"
+  [ "$(echo "$users" | tr -d '[:space:]')" = 0 ] || fail "the database still has $users users after the wipe"
+  audit=$(docker compose exec -T db sh -c \
+    "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -X -tA -c 'select count(*) from audit_log'") \
+    || fail "could not read the audit log after the wipe"
+  [ "$(echo "$audit" | tr -d '[:space:]')" = 0 ] || fail "the audit log still has $audit rows after the wipe"
   files=$(docker compose exec -T web sh -c "find $UPLOADS_DIR -type f | wc -l")
   [ "$(echo "$files" | tr -d '[:space:]')" = 0 ] || fail "the uploads volume still has files after the wipe"
   echo "database and uploads volume are empty"
@@ -141,11 +150,11 @@ cmd_restore() {
       ;;
     --skip=uploads)
       say "restoring ONLY the database (the uploads leg is skipped on purpose)"
-      make restore DB="$db"
+      make restore DB="$db" FORCE=1
       ;;
     *)
       say "make restore"
-      make restore DB="$db" UPLOADS="$up"
+      make restore DB="$db" UPLOADS="$up" FORCE=1
       ;;
   esac
 }

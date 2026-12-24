@@ -49,8 +49,7 @@ link was opened - or a plausible one was refused.
 ```bash
 cp .env.example .env
 make init      # generates strong secrets with openssl
-make up        # builds and starts caddy, web, db, cache
-make upgrade   # applies database migrations
+make up        # builds, migrates the database, then starts everything
 make seed      # optional: a demo account and a small site
 ```
 
@@ -207,11 +206,10 @@ Once: `docker compose rm -sf caddy && docker volume rm doom_caddy_data
 doom_caddy_config`, then `make up`. A new internal CA is generated, so
 re-run `make trust-cert` on any phone that trusted the old one.
 
-**Upgrading from a version without internal TLS.** `make up` and `make
-upgrade` now bind-mount an internal CA and per-service certificates that an
+**Upgrading from a version without internal TLS.** `make up` now bind-mounts an internal CA and per-service certificates that an
 existing deployment's `secrets/` does not have yet. Run `make init` again
 first - it leaves your existing `.env` and passwords alone and only adds the
-CA and certs that are missing - then `make up && make upgrade` as usual.
+CA and certs that are missing - then `make up` as usual: it applies the database migrations itself.
 
 **A real domain.** Point `DOOM_DOMAIN` at it and set `PUBLIC_BASE_URL` to
 match; Caddy switches from its internal CA to Let's Encrypt on its own - there
