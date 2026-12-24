@@ -2236,3 +2236,43 @@ actor, boundary 10, threats T-49 and T-50, two rows of section 6 and residual ri
 now say this. T-50 moves from Open to Planned. #72 (encrypted backups) no longer waits on
 this decision; where the private backup key lives and who holds it is its own open question.
 
+---
+
+## D-53 - Migrations run automatically before the app starts, and a conflict keeps it down
+
+**Status: Accepted, 2026-12-23, built 2026-12-24** (#41, #50). EJ's answers on #41: apply migrations
+automatically, and on a breaking conflict "stay down, all three".
+
+`make up` used to leave a schema-less database behind a web container that reported healthy, and the
+operator had to know to run `make upgrade` next. Now a one-shot `migrate` service runs `flask db-deploy` on
+every `up` and `web` has `depends_on: migrate: condition: service_completed_successfully`. If the
+migration refuses, Compose does not start `web`, and `make up` prints what the service said.
+
+**The admin credential boundary is unchanged (T-35, 6.4.1).** `migrate` is the only service on web's
+image that holds the schema owner's password, as the mounted file `doom_postgres_password`, never in an
+environment variable or a docker argv. `web` does not get that secret, and a test reads the rendered
+Compose config to keep it that way. `migrate` signs in through `DB_CONNECT_USER` and
+`DB_CONNECT_PASSWORD_FILE`, while `APP_DB_USER` still names the application role, because `flask
+db-grants` revokes UPDATE and DELETE on `audit_log` from *that* role; reusing `APP_DB_*` for the admin
+login, as #50 first suggested, would have revoked them from the schema owner.
+
+**Three cases count as a breaking conflict; each exits non-zero and says which one it was:**
+1. *A migration that fails part-way.* The migrations run in one transaction (Postgres DDL is
+   transactional), so the database is rolled back and still at its old revision. The message says so.
+2. *A database ahead of this build*, for example an older version started after a newer one ran. Detected
+   by a revision in `alembic_version` that this build's migration files do not contain. Nothing is changed.
+3. *A migration that would drop or rewrite data.* Judged before anything runs: the pending migrations are
+   rendered to SQL with Alembic's offline mode and scanned for DROP TABLE, DROP COLUMN, DROP SCHEMA,
+   TRUNCATE, DELETE, UPDATE and a column type change. The scan is deliberately over-cautious (a string
+   literal containing one of those words also trips it). It does not apply to an empty database, which has
+   nothing to lose. The operator accepts a case-3 migration on purpose: take `make backup`, then
+   `make upgrade DOOM_ALLOW_DESTRUCTIVE_MIGRATION=1`.
+
+**What "stays down" means.** Compose does not start `web` while `migrate` has failed. When the new build
+changes `web`'s image or configuration, Compose has already stopped the old container to replace it, so
+`web` is down; a refusal does not leave a half-migrated app serving. `make upgrade` stays as the explicit
+re-run.
+
+**Consequence for restore.** `make up` now creates the (empty) schema, so a restore into a fresh install
+needs `FORCE=1`, and the restore drill's "prove the database is empty" check reads the `users` and
+`audit_log` tables instead of counting tables.

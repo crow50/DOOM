@@ -41,7 +41,14 @@ up: ## Build if needed and start the whole stack
 	@# Warns, never blocks (#38): silent on localhost and on a passing check.
 	@# `|| true` is for a crash (no python3, a traceback), not for a failed check.
 	@python3 tools/verify_public_reachability.py --warn-only || true
-	$(COMPOSE) up -d --build
+	@# The one-shot `migrate` service runs first and web waits for it (#41). If it
+	@# refuses (a failed or destructive migration, or a database ahead of this
+	@# build) Compose stops here without starting web, and its message is what
+	@# the operator needs, so print it rather than leave them to find it.
+	@$(COMPOSE) up -d --build || { \
+		echo; echo "  make up stopped. The migrate service said:"; \
+		$(COMPOSE) logs --no-log-prefix --tail 40 migrate; \
+		exit 1; }
 	@echo
 	@echo "  DOOM is starting at $(PUBLIC_BASE_URL)"
 	@echo "  Follow boot with:  make logs"
@@ -293,14 +300,13 @@ baseline: ## Regenerate the one baseline migration from models (DESTROYS the dat
 	@echo "  make build && make upgrade && make verify-db-roles"
 
 .PHONY: upgrade
-upgrade: ## Apply migrations and privilege rules (ADMIN role, never the app role)
-	@# db/init/01-roles.sh creates citext once, on a fresh volume.  A volume
-	@# that predates citext and never re-ran init would otherwise fail here
-	@# on the first CITEXT column the baseline migration creates.
-	$(COMPOSE) exec -T db psql -U $(POSTGRES_ADMIN_USER) -d $(POSTGRES_DB) -c "CREATE EXTENSION IF NOT EXISTS citext;"
-	$(COMPOSE) exec -T db psql -U $(POSTGRES_ADMIN_USER) -d $(POSTGRES_DB) -c "CREATE EXTENSION IF NOT EXISTS pg_trgm;"
-	@$(COMPOSE) run --rm -e DATABASE_URL="$(ADMIN_DSN)" web flask db upgrade
-	@$(COMPOSE) run --rm -e DATABASE_URL="$(ADMIN_DSN)" web flask db-grants
+upgrade: ## Re-run the migration step by hand (make up already does this)
+	@# The one-shot migrate service (#50): extensions, migrations and the privilege
+	@# rules, as the schema owner, with the admin password mounted as a file. No
+	@# secret is passed here, so nothing sensitive is echoed or in the docker argv.
+	@# Add DOOM_ALLOW_DESTRUCTIVE_MIGRATION=1 only after make backup, to accept a
+	@# migration that drops or rewrites data.
+	$(COMPOSE) run --rm migrate
 
 .PHONY: seed
 seed: upgrade ## Load demo data (runs make upgrade first)
@@ -681,7 +687,7 @@ RESTORE_COUNT_SQL := SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oi
 # `make upgrade` applies them (the restore drill and `make verify-db-roles`
 # prove the outcome). Overridable only so the shell test, which has no
 # application image, can stand it down.
-RESTORE_GRANTS ?= $(COMPOSE) run --rm -e DATABASE_URL="$(ADMIN_DSN)" web flask db-grants
+RESTORE_GRANTS ?= $(COMPOSE) run --rm migrate flask db-grants
 
 # Nothing is touched until both archives pass a check and the target database
 # is known to be empty (or FORCE=1 was given). The dump then runs as ONE

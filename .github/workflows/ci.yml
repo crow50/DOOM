@@ -355,7 +355,7 @@ jobs:
             echo "$out"; echo "the drill passed with the database leg skipped"; exit 1
           fi
           echo "$out"
-          echo "$out" | grep -q "FAIL: audit-verify failed" || { echo "it failed, but not for the expected reason"; exit 1; }
+          echo "$out" | grep -q "FAIL: audit-verify" || { echo "it failed, but not for the expected reason"; exit 1; }
       - name: Negative test - uploads leg skipped must fail
         run: |
           tools/restore-drill.sh wipe

@@ -107,9 +107,11 @@ def app_db_role() -> str:
 def _database_url() -> str:
     """The application's DSN, assembled here so no password touches the environment.
 
-    ``DATABASE_URL`` wins when it is set: that is how ``make upgrade``,
-    ``make test`` and ``make migrate`` hand a one-off container the ADMIN
-    role's DSN.  The running application never receives one.  It gets the
+    ``DATABASE_URL`` wins when it is set: that is how ``make migrate`` and
+    ``make baseline`` still hand a throwaway container the ADMIN role's DSN
+    (#51 removes that). ``make upgrade`` and ``make up`` no longer do: the
+    ``migrate`` service reads the admin password from a mounted file, through
+    ``DB_CONNECT_USER`` and ``DB_CONNECT_PASSWORD_FILE`` (#50).  The running application never receives one.  It gets the
     parts - a role name, a database name, and a password that lives in a
     mounted file - and builds the URL in-process (ASVS 6.4.1).
 
@@ -126,7 +128,17 @@ def _database_url() -> str:
         return explicit
 
     name = os.environ.get("POSTGRES_DB", "doom").strip()
-    password = _require("APP_DB_PASSWORD", min_length=16)
+    # The one-shot ``migrate`` service signs in as the schema owner, but it must
+    # still know who the application role is: ``flask db-grants`` revokes from
+    # ``APP_DB_USER``. So the role it connects as has its own pair of variables,
+    # and ``APP_DB_USER`` keeps meaning "the application's role" everywhere.
+    # ``web`` never sets these, so it cannot be pointed at the admin password.
+    if os.environ.get("DB_CONNECT_USER", "").strip():
+        login = os.environ["DB_CONNECT_USER"].strip()
+        password = _require("DB_CONNECT_PASSWORD", min_length=16)
+    else:
+        login = app_db_role()
+        password = _require("APP_DB_PASSWORD", min_length=16)
     # URL.create rather than trusting `make init`'s hex or building a string by
     # hand: every part is data to SQLAlchemy, so a password that arrives from
     # somewhere else cannot smuggle a host or a query string into the DSN.
@@ -143,7 +155,7 @@ def _database_url() -> str:
     # all take one. hide_password=False is the point: str(URL) would mask it.
     return URL.create(
         "postgresql+psycopg",
-        username=app_db_role(),
+        username=login,
         password=password,
         host="db",
         port=5432,
