@@ -620,6 +620,15 @@ class MemberRoleForm(FlaskForm):
     submit = SubmitField("Change")
 
 
+class WorkspaceSettingsForm(FlaskForm):
+    inactivity_lockout_enabled = BooleanField("Lock out members who stay away")
+    inactivity_lockout_days = IntegerField(
+        "Days without signing in",
+        validators=[InputRequired(), NumberRange(min=1, max=v.INACTIVITY_LOCKOUT_DAYS_MAX)],
+    )
+    submit = SubmitField("Save")
+
+
 class TotpDisableForm(FlaskForm):
     """Both factors to remove a factor.
 

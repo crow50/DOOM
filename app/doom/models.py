@@ -1095,6 +1095,10 @@ class WorkspaceMember(UUIDMixin, db.Model):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    #: Set when the workspace's inactivity lockout caught this member (D-55). A locked
+    #: member keeps the row but cannot act in the workspace until an owner reactivates
+    #: them. Owners are never locked.
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     workspace: Mapped["Workspace"] = relationship(back_populates="members")
     user: Mapped["User"] = relationship()

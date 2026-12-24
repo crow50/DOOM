@@ -252,6 +252,7 @@ WORKSPACE_NAME_MAX = 80
 #: period when an owner switches it on (D-55). Offboarding stays an explicit
 #: admin action that revokes sessions at once.
 INACTIVITY_LOCKOUT_DAYS_DEFAULT = 90
+INACTIVITY_LOCKOUT_DAYS_MAX = 3650
 
 #: An invitation is a single-use code the inviter hands over in person. It expires,
 #: and only its hash is stored, so a database read cannot be turned into a way in.

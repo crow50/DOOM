@@ -2384,6 +2384,21 @@ Still to build: the inactivity lockout itself (a setting, off by default, 90 day
 the workspace. Not done on purpose: the page does not hide buttons by role beyond the member-management ones, because
 every refusal is enforced on the server; a read-only member may still see a button that answers 403.
 
+**The inactivity lockout (2026-12-24, part 5).** A workspace setting, **off by default, 90 days when an owner switches it
+on** (1 to 3,650). It is checked **at sign-in, against the previous sign-in**: a member who comes back after the period
+is locked out of that workspace on arrival, and **the lock is sticky**. Signing in again does not lift it, only an owner's
+*Reactivate* does, because a lock that the locked person's next sign-in undid would catch nobody. The period runs from the
+later of their last sign-in and the day they joined, so someone who never signed in is measured from joining. A locked
+member keeps their row, is treated as not being in the workspace (their session falls back to their own workspace), and
+the lock and the reactivation are audited. Household accounts are not special-cased.
+
+**One exception, chosen on purpose: owners are never locked.** The only owner of a workspace who is away for the period
+would otherwise lock themselves out of their own data with nobody left to reactivate them, and an owner is the person who
+offboards, so the backstop is for everyone else. The consequence is that an owner who has left and was never removed is
+not caught by it; removing owners stays a manual step (demote, then remove).
+
+Still to build: audit events that carry the workspace.
+
 ---
 
 ## D-56 - Backups are encrypted to a public key; the private key is printed, not kept

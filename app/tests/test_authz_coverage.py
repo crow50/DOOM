@@ -68,6 +68,8 @@ SCOPING: dict[str, str] = {
     "workspaces.invite_revoke": HAND_ROLLED,    # the invitation is looked up in this workspace
     "workspaces.member_role": HAND_ROLLED,      # the member is looked up in this workspace
     "workspaces.member_remove": HAND_ROLLED,
+    "workspaces.member_reactivate": HAND_ROLLED,
+    "workspaces.settings": NO_OBJECT,           # the workspace is the session's, never the request's
 
     "account.profile": HAND_ROLLED,
     "account.revoke_session": HAND_ROLLED,

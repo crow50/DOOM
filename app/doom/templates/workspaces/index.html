@@ -59,7 +59,8 @@
     <tbody>
       {% for member, person in members %}
         <tr>
-          <td>{{ person.label }}{% if person.id == current_user.id %} <span class="muted small">(you)</span>{% endif %}</td>
+          <td>{{ person.label }}{% if person.id == current_user.id %} <span class="muted small">(you)</span>{% endif %}
+            {% if member.locked_at %}<span class="badge">locked out: inactive</span>{% endif %}</td>
           <td>
             {% if can('manage_members') %}
               <form class="inline-form" method="post"
@@ -80,6 +81,13 @@
             {% endif %}
           </td>
           <td>
+            {% if can('manage_members') and member.locked_at %}
+              <form class="inline-form" method="post"
+                    action="{{ url_for('workspaces.member_reactivate', user_id=person.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="button button-small" type="submit">Reactivate</button>
+              </form>
+            {% endif %}
             {% if can('manage_members') and person.id != current_user.id %}
               <form class="inline-form" method="post"
                     action="{{ url_for('workspaces.member_remove', user_id=person.id) }}">
@@ -139,6 +147,28 @@
       {% endfor %}
     </ul>
   {% endif %}
+</section>
+{% endif %}
+
+{% if can('settings') %}
+<section class="panel">
+  <h2>Inactivity lockout</h2>
+  <p class="muted small">
+    A backstop for when nobody remembers to remove someone who has left. When it is on, a
+    member who comes back after this many days without signing in is locked out of this
+    workspace until an owner reactivates them. It is measured from their last sign-in, or
+    from the day they joined if they have not signed in since. Owners are never locked
+    out, so the person who can fix it always can. It is off unless you switch it on.
+  </p>
+  <form method="post" action="{{ url_for('workspaces.settings') }}" novalidate>
+    {{ settings_form.hidden_tag() }}
+    <div class="field">
+      {{ settings_form.inactivity_lockout_enabled() }}
+      {{ settings_form.inactivity_lockout_enabled.label }}
+    </div>
+    {{ field(settings_form.inactivity_lockout_days) }}
+    {{ submit(settings_form.submit) }}
+  </form>
 </section>
 {% endif %}
 

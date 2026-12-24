@@ -37,6 +37,7 @@ from ..forms import (
     MemberRoleForm,
     SwitchWorkspaceForm,
     WorkspaceActionForm,
+    WorkspaceSettingsForm,
 )
 from ..models import User, Workspace, WorkspaceInvite, WorkspaceMember, utcnow
 from ..security.audit import record_audit
@@ -78,7 +79,8 @@ def _member_in_this_workspace(user_id) -> WorkspaceMember:
 
 
 def _render(*, new_code: str | None = None, new_code_role: str | None = None, status: int = 200,
-            invite_form: InviteForm | None = None, join_form: JoinForm | None = None):
+            invite_form: InviteForm | None = None, join_form: JoinForm | None = None,
+            settings_form: WorkspaceSettingsForm | None = None):
     workspace_id = current_workspace_id()
     workspace = db.session.get(Workspace, workspace_id)
 
@@ -113,6 +115,7 @@ def _render(*, new_code: str | None = None, new_code_role: str | None = None, st
         invites=invites,
         owner_count=_owner_count(workspace_id),
         role_labels=v.ROLE_LABELS,
+        settings_form=settings_form or WorkspaceSettingsForm(obj=workspace),
         invite_form=invite_form or InviteForm(),
         join_form=join_form or JoinForm(),
         action_form=WorkspaceActionForm(),
@@ -340,4 +343,47 @@ def leave():
     db.session.commit()
     session.pop(SESSION_KEY, None)
     flash("You left the workspace.", "success")
+    return redirect(url_for("workspaces.index"))
+
+
+@bp.route("/settings", methods=["POST"])
+@login_required
+def settings():
+    form = WorkspaceSettingsForm()
+    if not form.validate_on_submit():
+        return _render(settings_form=form, status=400)
+
+    workspace = db.session.get(Workspace, current_workspace_id())
+    enabled = bool(form.inactivity_lockout_enabled.data)
+    days = form.inactivity_lockout_days.data
+    changed = (enabled, days) != (workspace.inactivity_lockout_enabled, workspace.inactivity_lockout_days)
+    if changed:
+        workspace.inactivity_lockout_enabled = enabled
+        workspace.inactivity_lockout_days = days
+        record_audit(
+            action="workspace_settings_changed", object_type="workspace",
+            object_id=str(workspace.id),
+            detail=f"inactivity lockout {'on' if enabled else 'off'}, {days} days",
+        )
+        db.session.commit()
+    flash("Settings saved.", "success")
+    return redirect(url_for("workspaces.index"))
+
+
+@bp.route("/members/<uuid:user_id>/reactivate", methods=["POST"])
+@login_required
+def member_reactivate(user_id):
+    if not WorkspaceActionForm().validate_on_submit():
+        abort(400)
+    member = _member_in_this_workspace(user_id)
+    if member.locked_at is None:
+        return redirect(url_for("workspaces.index"))
+
+    member.locked_at = None
+    record_audit(
+        action="workspace_member_reactivated", object_type="workspace",
+        object_id=str(member.workspace_id), detail=member.user.username[:200],
+    )
+    db.session.commit()
+    flash(f"{member.user.username} can use the workspace again.", "success")
     return redirect(url_for("workspaces.index"))
