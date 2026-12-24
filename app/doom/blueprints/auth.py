@@ -27,6 +27,7 @@ from ..security import totp
 from ..security.passwords import hash_password, needs_rehash, verify_password
 from ..security.reauth import reauthenticate
 from ..security.redirects import safe_redirect_target
+from ..workspaces import lock_inactive_memberships
 
 logger = logging.getLogger(__name__)
 
@@ -412,6 +413,8 @@ def _finish_login(user: User) -> None:
 
     user.failed_login_count = 0
     user.locked_until = None
+    # Before the time below is overwritten: the lockout asks how long they were away.
+    lock_inactive_memberships(user, user.last_login_at)
     user.last_login_at = utcnow()
 
     _enforce_session_cap(user)

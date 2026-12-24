@@ -89,6 +89,9 @@ AUDIT_LABELS: dict[str, str] = {  # nosec B105 - action names that happen to con
     "workspace_member_removed": "Removed a member from a workspace",
     "workspace_member_sessions_ended": "Ended a removed member's sessions",
     "workspace_role_changed": "Changed a member's role",
+    "workspace_settings_changed": "Changed the workspace settings",
+    "workspace_member_locked": "A member was locked out for inactivity",
+    "workspace_member_reactivated": "Reactivated a locked-out member",
     "workspace_role_denied": "Role change refused (password check failed)",
 }
 
