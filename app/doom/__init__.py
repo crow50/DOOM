@@ -43,6 +43,10 @@ def create_app(config_object: type[Config] = Config) -> Flask:
     _init_extensions(app)
     security_headers.init_app(app)
     _register_blueprints(app)
+    # Deny by default: no route runs unless the role table allows it (#67).
+    from .security import roles
+    app.before_request(roles.enforce_route_access)
+    app.add_template_global(roles.can, "can")
     _register_template_globals(app)
     _register_cli(app)
 

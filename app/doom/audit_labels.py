@@ -77,6 +77,7 @@ AUDIT_LABELS: dict[str, str] = {  # nosec B105 - action names that happen to con
     "nfc_tag_reassigned": "Reassigned an NFC tag",
     # Refusals
     "access_denied": "Blocked access attempt",
+    "permission_denied": "Refused: the role does not allow it",
 }
 
 
