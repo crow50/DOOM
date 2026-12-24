@@ -36,7 +36,7 @@
     {% for ws, my_role in mine %}
       <li>
         <strong>{{ ws.name }}</strong>
-        <span class="muted small">{{ role_labels[my_role] }}{% if ws.personal %}, yours alone to start with{% endif %}</span>
+        <span class="muted small">{{ role_labels[my_role] }}{% if ws.personal and my_role == 'owner' %}, your own{% endif %}</span>
         {% if ws.id == workspace.id %}
           <span class="badge badge-shared">acting in this one</span>
         {% else %}
