@@ -2236,3 +2236,24 @@ actor, boundary 10, threats T-49 and T-50, two rows of section 6 and residual ri
 now say this. T-50 moves from Open to Planned. #72 (encrypted backups) no longer waits on
 this decision; where the private backup key lives and who holds it is its own open question.
 
+
+---
+
+## D-54 - Registering signs you in
+
+**Status: Accepted, 2026-12-23, built 2026-12-24** (#90). EJ's answer: "Yes, sign in".
+
+After a successful registration the new user is signed in and lands in the app, instead of being sent
+to the sign-in page to type the password they just chose. The old redirect had no recorded reason (it is
+in the first commit, with no comment or decision), so this is a behaviour change, not a missing comment.
+
+**The session is rotated, not extended.** Registration calls the same step sign-in uses, which discards
+everything in the pre-registration session before writing the new identity. A session value planted
+before the form was submitted does not survive (T-04), and a test pins it. The new session is recorded
+server-side like any other, so it can be revoked and counts against the session cap.
+
+**What does not change.** A taken username is still reported and signs nobody in (D-05). A new account
+has no second factor, so there is no enrolment to skip today. If enrolment becomes mandatory at first
+sign-in (#71), registration must land on it; if registration ever needs approval, an invite or email
+verification, the automatic sign-in becomes conditional on it. The line that signs in carries a comment
+saying so.
