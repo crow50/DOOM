@@ -293,8 +293,8 @@ applicable.
 | Caddy | an ACME directory | HTTPS | ACME account key | **only** when `DOOM_DOMAIN` is a public name |
 | `clamav` | database.clamav.net | HTTPS | ClamAV's own CVD signature verification | signature updates, periodic |
 | `web` | `clamav:3310` | clamd `INSTREAM` protocol over an internal-only Docker network | — | every upload |
-| `web` | the operator's GlitchTip (`sentry-glitchtip:8000`) | HTTP, on an internal-only Docker network (`doom-telemetry`) | a public ingest key in the DSN | **only** when `SENTRY_DSN` is set **and** the operator has attached `web` to `doom-telemetry` (D-50) |
-| `web` | the operator's Umami (`umami:3000`) | HTTP, same network | the site id | **only** when `UMAMI_URL` and `UMAMI_WEBSITE_ID` are set **and** `web` is on `doom-telemetry` (D-50) |
+| `web` | the operator's GlitchTip (`sentry-glitchtip:8000`) | HTTP, on an internal-only Docker network (`doom-telemetry`) | a public ingest key in the DSN | **only** when `SENTRY_DSN` is set **and** the operator has attached `web` to `doom-telemetry` (D-57) |
+| `web` | the operator's Umami (`umami:3000`) | HTTP, same network | the site id | **only** when `UMAMI_URL` and `UMAMI_WEBSITE_ID` are set **and** `web` is on `doom-telemetry` (D-57) |
 
 The second row is optional and operator-chosen: a homelab that already runs
 Traefik or its own Caddy as the thing holding certificates can put it in front
@@ -309,7 +309,7 @@ ignores a forged chain.
 By default there is no telemetry, no analytics, no error-reporting service, no
 CDN, no webfont and no third-party script. The two rows above are the
 exception, opt-in by the operator, to the operator's own services on the same
-host (D-50): error reports carry an exception type and a stack, and usage
+host (D-57): error reports carry an exception type and a stack, and usage
 counts carry a fixed feature name, with no request, user, IP address or
 content (`app/doom/telemetry.py`, `docs/TELEMETRY.md`). A page this application serves makes
 requests to its own origin and nowhere else, which is what `connect-src 'self'`
@@ -337,7 +337,7 @@ The only things on it are `web`, GlitchTip and Umami, so `web` still reaches
 no address off the host. It does reach those two services' full web interfaces
 and APIs, both behind their own logins, which is the price of not building a
 relay; the traffic is plain HTTP inside that network, an exception to the
-internal-TLS rule recorded in D-50.
+internal-TLS rule recorded in D-57.
 
 Enabling `BARCODE_LOOKUP_PROVIDER` requires adding the `edge` network back to
 the `web` service in `docker-compose.yml`. That is deliberately a change an

@@ -1,4 +1,4 @@
-# Opt-in telemetry route (D-50, docs/TELEMETRY.md). Copy to docker-compose.override.yml to use it.
+# Opt-in telemetry route (D-57, docs/TELEMETRY.md). Copy to docker-compose.override.yml to use it.
 #
 # docker compose loads docker-compose.override.yml on its own, so `make up` picks it up. The base
 # docker-compose.yml is untouched: without this file `web` has no route off the host.

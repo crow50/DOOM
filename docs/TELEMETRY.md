@@ -1,5 +1,7 @@
 # Telemetry (opt-in): error reports and feature-use counts
 
+*For: an operator who wants error reports or feature counts. Read first: the README's quick start. Covers: what is sent and what never is, how to turn it on, and the internal-only network that carries it (D-57).*
+
 Off by default. Nothing is sent, and no thread or SDK is started, until an
 operator sets the variables below. The code is `app/doom/telemetry.py`; its
 tests are `app/tests/test_telemetry.py`.
@@ -29,7 +31,7 @@ A slow or unreachable receiver costs a request nothing: counts go through a
 bounded queue to a background thread (2 s timeout, dropped on failure), and
 reporting an exception never raises.
 
-## Egress: an internal-only network (D-50)
+## Egress: an internal-only network (D-57)
 
 `web` has no route off the host on purpose (`docker-compose.yml`: networks `proxy` and `internal`, both
 `internal: true`; ASVS 5.0.0-13.2.4 and 13.2.5; an SSRF has nowhere to go). Telemetry is sent over a third
@@ -39,7 +41,7 @@ network instead of giving `web` general outbound access:
   the internet or the LAN. Only `web`, GlitchTip and Umami are on it.
 - `web` joins it through the operator's own `docker-compose.override.yml`, copied from
   `docker-compose.override.example.yml`. The base `docker-compose.yml` is unchanged, so a default install has no such route.
-- The cost, and why it was accepted, are in D-50: `web` can reach the two services' full interfaces (behind their
+- The cost, and why it was accepted, are in D-57: `web` can reach the two services' full interfaces (behind their
   logins), and the traffic is plain HTTP inside that network.
 
 Setting the variables without the network does nothing: the sends fail quietly and the app is unaffected.
