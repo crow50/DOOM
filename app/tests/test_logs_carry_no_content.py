@@ -7,8 +7,8 @@ logs, formatted exactly as in production. The test fails if a marker appears in
 any record.
 
 The markers are long and unusual so that a hit cannot be an accident. The proxy's
-access log is covered by a check on the Caddyfile: it has none, and one that
-appears must be reviewed against this test. Gunicorn's access log is driven
+access log has no log directive to test: tools/tests/test_caddy_no_access_log.py
+fails if one is added. Gunicorn's access log is driven
 directly with a request carrying markers in its path and query.
 """
 
@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import io
 import logging
-import pathlib
 
 import pytest
 from PIL import Image
@@ -201,17 +200,3 @@ def test_the_checker_catches_a_deliberate_leak(logs):
     logging.getLogger("doom.test").warning("item named %s was edited", mark("leaked"))
     with pytest.raises(AssertionError, match="content reached the log"):
         _assert_no_markers(logs)
-
-
-def test_the_proxy_has_no_access_log_to_leak_a_path():
-    """Caddy writes no access log unless a log directive asks for one. If one is
-    added, it has to be reviewed against this test before it ships."""
-    caddyfile = pathlib.Path(__file__).resolve().parents[2] / "caddy" / "Caddyfile"
-    directives = [
-        line.strip() for line in caddyfile.read_text().splitlines()
-        if line.strip() and not line.strip().startswith("#")
-    ]
-    assert not any(d == "log" or d.startswith("log ") or d.startswith("log{") for d in directives), (
-        "the Caddyfile now has a log directive: make sure it records no path or query "
-        "string, then extend this test to cover it"
-    )
