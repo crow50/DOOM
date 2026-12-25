@@ -262,7 +262,7 @@ jobs:
       # Not .python-version: the test runs on the host, and Playwright's
       # dependencies (greenlet) ship wheels for released Pythons first.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with: { python-version: "3.13" }
+        with: { python-version: "3.15" }
       - run: pip install --require-hashes -r smoke/requirements.txt
       # The browser build is fixed by the Playwright version in the lockfile, so the
       # key is that file's hash: a new Playwright is a new key and downloads once.
