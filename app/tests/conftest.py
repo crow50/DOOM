@@ -17,6 +17,7 @@ from flask.testing import FlaskClient
 from sqlalchemy import text
 
 os.environ.setdefault("SECRET_KEY", "x" * 64)
+os.environ.setdefault("TOTP_KEY", "a" * 64)
 os.environ.setdefault("PUBLIC_BASE_URL", "https://test.invalid")
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379/9")
 

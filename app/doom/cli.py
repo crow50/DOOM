@@ -197,6 +197,55 @@ def register_cli(app: Flask) -> None:
             raise SystemExit(1) from None
         click.echo(result.summary())
         _apply_db_grants()
+        # Seal any second-factor seed still in plain text (#65). A no-op once
+        # every seed is sealed; runs here because this is the one place that
+        # holds both the new schema and the key.
+        _reencrypt_totp(only_unsealed=True)
+
+    @app.cli.command("totp-reencrypt")
+    def totp_reencrypt() -> None:
+        """Seal every second-factor seed with the current TOTP key (#65).
+
+        Seals seeds still in plain text, and, after a key rotation, moves seeds
+        sealed with TOTP_KEY_PREVIOUS to TOTP_KEY. Idempotent. A seed that cannot
+        be opened with the keys held is reported and left alone, never dropped.
+        Rotating the key: keep the old file as secrets/totp_key_previous and
+        point TOTP_KEY_PREVIOUS_FILE at it, put the new key in secrets/totp_key,
+        run this, then remove the previous key once it prints nothing to fix.
+        """
+        if not _reencrypt_totp(only_unsealed=False):
+            raise SystemExit(1)
+
+    @app.cli.command("reset-totp")
+    @click.argument("username")
+    def reset_totp(username: str) -> None:
+        """Switch an account's second factor off, so the person can enrol again.
+
+        For the account whose seed cannot be opened (the TOTP key was lost), or
+        who has lost the authenticator and every recovery code. Needs the host,
+        like set-password; the person's password still protects the account
+        until they enrol again. Ends their sessions, and says so in the audit
+        trail.
+        """
+        from .security.audit import record_audit
+
+        user = _user_or_fail(username)
+        user.totp_secret = None
+        user.totp_confirmed_at = None
+        user.totp_last_step = None
+        for code in list(user.recovery_codes):
+            db.session.delete(code)
+        user.session_version += 1
+        end_sessions(user, action="sessions_revoked_by_operator")
+        record_audit(
+            action="totp_reset_by_operator", object_type="user",
+            object_id=str(user.id),
+        )
+        db.session.commit()
+        click.echo(
+            f"Second factor cleared for {user.username}. Sessions ended. "
+            f"They can enrol again from the account page."
+        )
 
     @app.cli.command("purge-trash")
     def purge_trash() -> None:
@@ -353,6 +402,42 @@ def register_cli(app: Flask) -> None:
         click.echo("plaintext. Run `flask set-password demo` if you lose it.")
 
 
+
+
+def _reencrypt_totp(*, only_unsealed: bool) -> bool:
+    """Seal seeds with the current key. Returns False when any could not be opened.
+
+    ``only_unsealed`` touches just the rows still in plain text (what a deploy
+    needs); otherwise rows under another key are moved to the current one too.
+    """
+    from .security import secretbox, totp_seed
+
+    sealed = moved = 0
+    unreadable: list[str] = []
+    users = db.session.execute(select(User)).scalars().all()
+    for user in users:
+        legacy = user._totp_secret_legacy
+        if user.totp_secret_enc:
+            if only_unsealed or totp_seed.sealed_with_current_key(user.totp_secret_enc):
+                continue
+            try:
+                seed = secretbox.open_(user.totp_secret_enc, user.id, keys=totp_seed.keys())
+            except secretbox.SecretBoxError:
+                unreadable.append(str(user.id))
+                continue
+            user.totp_secret = seed
+            moved += 1
+        elif legacy:
+            user.totp_secret = legacy   # the setter seals it and empties the plain column
+            sealed += 1
+    db.session.commit()
+    click.echo(f"totp seeds: {sealed} sealed, {moved} moved to the current key, "
+               f"{len(unreadable)} unreadable.")
+    for uid in unreadable:
+        click.echo(f"  cannot open the seed of user {uid}: its key is not configured. "
+                   f"Restore that key as TOTP_KEY_PREVIOUS, or run reset-totp for them.",
+                   err=True)
+    return not unreadable
 
 
 def _apply_db_grants() -> None:

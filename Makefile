@@ -97,6 +97,7 @@ preview: ## Throwaway instance of the working tree at https://localhost:8443, be
 	@# container user (10001) reads them through a bind mount, and they guard
 	@# nothing but this instance.
 	@test -s $(PREVIEW_RUN)/secret_key || openssl rand -hex 32 > $(PREVIEW_RUN)/secret_key
+	@test -s $(PREVIEW_RUN)/totp_key || openssl rand -hex 32 > $(PREVIEW_RUN)/totp_key
 	@test -s $(PREVIEW_RUN)/web_tls.key || openssl req -x509 -newkey rsa:2048 -nodes -days 7 \
 		-subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
 		-keyout $(PREVIEW_RUN)/web_tls.key -out $(PREVIEW_RUN)/web_tls.crt 2>/dev/null
@@ -183,6 +184,12 @@ init: ## Create .env and generate strong secrets (safe to re-run)
 			echo "  generated secrets/$${svc}_tls.{key,crt} (signed for CN=$${svc})"; \
 		}; \
 	done
+	@# The key that seals each account's second-factor seed (#65). Generated once and
+	@# never rewritten: replacing it would make every stored seed unreadable.
+	@test -s secrets/totp_key || { \
+		openssl rand -hex 32 | tr -d '\n' > secrets/totp_key; \
+		echo "  generated secrets/totp_key (seals the second-factor seeds; keep it with the other secrets)"; \
+	}
 	@rm -f secrets/internal_ca.srl
 	@# Mode 0444, not 0400.
 	@#
@@ -376,7 +383,7 @@ verify-secrets: check-secret-env ## Prove no secret value is in any container's 
 		inspected=$$(docker inspect $$($(COMPOSE) ps -q $$svc) --format '{{range .Config.Env}}{{println .}}{{end}}{{json .Config.Cmd}} {{json .Config.Entrypoint}}'); \
 		environs=$$($(COMPOSE) exec -T $$svc sh -c 'for p in /proc/[0-9]*; do cat $$p/environ 2>/dev/null; echo; done | tr "\\0" "\\n"') \
 			|| { echo "FAIL: could not read the process environments inside $$svc"; exit 1; }; \
-		for f in secret_key postgres_password app_db_password redis_password; do \
+		for f in secret_key totp_key postgres_password app_db_password redis_password; do \
 			val=$$(cat secrets/$$f); \
 			if printf '%s' "$$inspected" | grep -qF -- "$$val"; then \
 				echo "FAIL: the value of secrets/$$f appears in docker inspect of $$svc"; exit 1; fi; \
@@ -386,7 +393,7 @@ verify-secrets: check-secret-env ## Prove no secret value is in any container's 
 		echo "  ok: $$svc"; \
 	done; \
 	echo "  ok: no secret value in docker inspect or any process environment, in any service"; \
-	if $(COMPOSE) exec -T web sh -c "tr '\\0' '\\n' < /proc/1/environ" | grep -qE '^(DATABASE_URL|REDIS_URL|SECRET_KEY|APP_DB_PASSWORD|REDIS_PASSWORD)='; then \
+	if $(COMPOSE) exec -T web sh -c "tr '\\0' '\\n' < /proc/1/environ" | grep -qE '^(DATABASE_URL|REDIS_URL|SECRET_KEY|TOTP_KEY|APP_DB_PASSWORD|REDIS_PASSWORD)='; then \
 		echo "FAIL: a DSN or raw secret variable is set in PID 1's environment"; exit 1; fi; \
 	echo "  ok: only *_FILE paths reach the process; the DSNs are assembled in-process"; \
 	echo "  clean: secrets are files, and stay files"
