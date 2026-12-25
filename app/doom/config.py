@@ -182,6 +182,20 @@ def _redis_url() -> str:
     )
 
 
+def _bounded_int(name: str, default: int, low: int, high: int) -> int:
+    """An integer setting that must sit in ``low..high``; refuses to start otherwise."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ConfigError(f"{name} must be a whole number, got {raw!r}.") from None
+    if not low <= value <= high:
+        raise ConfigError(f"{name} must be between {low} and {high}, got {value}.")
+    return value
+
+
 def _flag(name: str, default: bool = False) -> bool:
     return os.environ.get(name, str(default)).strip().lower() in {"1", "true", "yes", "on"}
 
@@ -245,6 +259,11 @@ class Config:
     # UPLOAD_REQUEST_MAX_BYTES instead, through doom.wrappers.DoomRequest.
     MAX_CONTENT_LENGTH = v.UPLOAD_MAX_BYTES
     UPLOAD_DIR = os.environ.get("UPLOAD_DIR", "/var/lib/doom/uploads")
+
+    #: Days a trashed item can be restored before it may be purged (#75, D-58).
+    TRASH_RETENTION_DAYS = _bounded_int(
+        "TRASH_RETENTION_DAYS", v.TRASH_RETENTION_DAYS_DEFAULT, 1, v.TRASH_RETENTION_DAYS_MAX
+    )
 
     # --- antivirus scanning (ASVS 5.0.0-5.4.3) -------------------------------
     # Same trust model as db and cache: clamd sits on the internal,

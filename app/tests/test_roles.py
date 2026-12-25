@@ -58,6 +58,9 @@ MINIMUM_ROLE = {
     ("items.barcode_lookup", "GET"): "member",
     ("items.delete", "GET"): "manager",
     ("items.delete", "POST"): "manager",
+    ("items.trash_view", "GET"): "read_only",
+    ("items.restore", "POST"): "member",
+    ("items.trash_empty", "POST"): "manager",
 
     ("files.download", "GET"): "read_only",
     ("files.thumbnail", "GET"): "read_only",
@@ -247,7 +250,11 @@ def test_a_member_cannot_delete_but_a_manager_can(app, client, world):
     sign_in_as(client, world, "manager")
     assert client.post(delete_url).status_code != 403
     db.session.expire_all()
-    assert db.session.get(Item, item_id) is None
+    # Deleting is moving to the trash (#75): the row is flagged, not gone.
+    trashed = db.session.execute(
+        select(Item).where(Item.id == item_id).execution_options(include_trashed=True)
+    ).scalar_one()
+    assert trashed.deleted_at is not None
 
 
 def test_a_member_cannot_decide_what_is_shared(app, client, world):

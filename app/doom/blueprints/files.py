@@ -24,6 +24,7 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required
+from sqlalchemy import select
 
 from .. import item_identity, nodes
 from .. import validation as v
@@ -128,6 +129,7 @@ def download(attachment_id: uuid.UUID):
     indistinguishable from one that does not exist.
     """
     attachment = get_owned_or_404(Attachment, attachment_id)
+    _refuse_if_item_trashed(attachment)
     return _send(attachment, attachment.stored_name, attachment.content_type)
 
 
@@ -137,9 +139,23 @@ def download(attachment_id: uuid.UUID):
 @login_required
 def thumbnail(attachment_id: uuid.UUID):
     attachment = get_owned_or_404(Attachment, attachment_id)
+    _refuse_if_item_trashed(attachment)
     if not attachment.thumbnail_name:
         abort(404)
     return _send(attachment, attachment.thumbnail_name, "image/jpeg", inline=True)
+
+
+def _refuse_if_item_trashed(attachment: Attachment) -> None:
+    """404 for a file whose item is in the trash (#75).
+
+    A trashed item's photos stay on disk until purge and still count toward the quota,
+    but they are not served: the item is gone as far as anyone browsing is concerned.
+    The item lookup goes through the ordinary query, which skips trashed items.
+    """
+    if attachment.item_id is not None and db.session.scalar(
+        select(Item.id).where(Item.id == attachment.item_id)
+    ) is None:
+        abort(404)
 
 
 def _send(attachment: Attachment, stored_name: str, content_type: str, *, inline: bool | None = None):

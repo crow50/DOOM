@@ -528,6 +528,11 @@ class Item(UUIDMixin, TimestampMixin, ShareableMixin, db.Model):
     description: Mapped[str | None] = mapped_column(Text)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
+    #: When the item was moved to the trash, or None (#75, D-58). Every ordinary query
+    #: skips a trashed item (see the listener at the end of this file); only the trash
+    #: page, restore and purge ask for them. Its photos and files stay until purge.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     #: GS1 GTIN-8/12/13/14. Digits only, enforced at every entry point.
     #: A barcode is attacker-controlled input arriving through a camera
     #: (T-43) - anyone can print one.
@@ -571,6 +576,9 @@ class Item(UUIDMixin, TimestampMixin, ShareableMixin, db.Model):
             name="ck_items_quantity_range",
         ),
         Index("ix_items_workspace_location", "workspace_id", "location_id"),
+        # The trash page and the purge look only at trashed rows.
+        Index("ix_items_trashed", "workspace_id", "deleted_at",
+              postgresql_where=text("deleted_at IS NOT NULL")),
         # Search (#128): see doom/searchindex.py and blueprints/search.py.
         fts_index("ix_items_fts", ITEM_VECTOR),
         trgm_index("ix_items_name_trgm", "name"),
@@ -1197,3 +1205,35 @@ def _fill_workspace_from_creator(mapper, connection, row):
 
 for _model in (Location, Item, Attachment, NfcTag):
     event.listen(_model, "before_insert", _fill_workspace_from_creator)
+
+
+# ---------------------------------------------------------------------------
+# A trashed item is invisible to every ordinary query (#75, D-58)
+# ---------------------------------------------------------------------------
+
+from sqlalchemy import event as _event  # noqa: E402
+from sqlalchemy.orm import Session as _Session, with_loader_criteria  # noqa: E402
+
+
+@_event.listens_for(_Session, "do_orm_execute")
+def _hide_trashed_items(state):
+    """Add ``deleted_at IS NULL`` to every SELECT that touches Item.
+
+    One rule here instead of a filter in each of the dozens of places that read items
+    (lists, search, locations, labels, share links, movements, the account counts):
+    a filter someone forgets would show a deleted item, or let a share link outlive
+    the delete. A query that needs trashed rows says so with the execution option
+    ``include_trashed=True``; only the trash page, restore and purge do.
+
+    Relationship loads are left alone on purpose, so deleting a location still sees
+    every item under it, trashed or not, and cascades work on the whole set.
+    """
+    if (
+        state.is_select
+        and not state.is_column_load
+        and not state.is_relationship_load
+        and not state.execution_options.get("include_trashed", False)
+    ):
+        state.statement = state.statement.options(
+            with_loader_criteria(Item, lambda cls: cls.deleted_at.is_(None), include_aliases=True)
+        )
