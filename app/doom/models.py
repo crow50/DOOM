@@ -148,7 +148,14 @@ class User(UUIDMixin, TimestampMixin, db.Model):
     # produce a code must not be locked out of its own login. Until
     # totp_confirmed_at is set this account is still single-factor and the
     # pending secret is simply unused.
-    totp_secret: Mapped[str | None] = mapped_column(String(64))
+    #: The seed, sealed with the TOTP key and the user's id (#65). Read and written
+    #: through the ``totp_secret`` property below, never directly.
+    totp_secret_enc: Mapped[str | None] = mapped_column(String(160))
+    #: The seed as it was stored before #65. Only ever read, so an account enrolled
+    #: before the upgrade keeps working until ``flask db-deploy`` seals it (right
+    #: after the migration), and then it is NULL. Dropped in a later release, once
+    #: no rollback is expected to need it.
+    _totp_secret_legacy: Mapped[str | None] = mapped_column("totp_secret", String(64))
     totp_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # The last time step a code was accepted for. A drift tolerance is also a
@@ -176,8 +183,45 @@ class User(UUIDMixin, TimestampMixin, db.Model):
 
     @property
     def has_totp(self) -> bool:
-        """True when a second factor is enrolled *and* proven."""
-        return bool(self.totp_secret) and self.totp_confirmed_at is not None
+        """True when a second factor is enrolled *and* proven.
+
+        Asks whether a seed is stored, not whether it can be opened: an account
+        whose seed cannot be read (the key was lost) must still be asked for its
+        second factor. Treating it as "no factor" would switch the factor off.
+        """
+        stored = bool(self.totp_secret_enc or self._totp_secret_legacy)
+        return stored and self.totp_confirmed_at is not None
+
+    @property
+    def totp_secret(self) -> str | None:
+        """The seed in the clear, or None when there is none or it cannot be opened.
+
+        Opens ``totp_secret_enc`` with the configured key and this user's id
+        (#65). Falls back to the legacy plain column until it has been sealed.
+        An unreadable seed is logged and reads as None, so the account can only
+        sign in with a recovery code; it is never read as "no second factor"
+        (see ``has_totp``).
+        """
+        if self.totp_secret_enc:
+            from .security import totp_seed
+
+            return totp_seed.read(self)
+        return self._totp_secret_legacy
+
+    @totp_secret.setter
+    def totp_secret(self, value: str | None) -> None:
+        """Seal the seed (or clear it). The plain column is always emptied."""
+        self._totp_secret_legacy = None
+        if value is None:
+            self.totp_secret_enc = None
+            return
+        from .security import totp_seed
+
+        if self.id is None:
+            # The id is bound into the ciphertext, and a new row has none until
+            # it is flushed, so give it one now.
+            self.id = _uuid()
+        self.totp_secret_enc = totp_seed.seal(value, self.id)
 
     # --- Flask-Login interface ---------------------------------------------
     @property

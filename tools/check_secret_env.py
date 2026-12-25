@@ -42,9 +42,9 @@ ROOT = Path(__file__).resolve().parents[1]
 ALLOWLIST = ROOT / "tools" / "secret-env-allowlist.txt"
 
 # The files under secrets/ that hold a value an attacker could use. The TLS
-# material and the CA are public or per-hostname; these four are the
+# material and the CA are public or per-hostname; these five are the
 # application's credentials.
-SECRET_FILES = ("secret_key", "postgres_password", "app_db_password", "redis_password")
+SECRET_FILES = ("secret_key", "totp_key", "postgres_password", "app_db_password", "redis_password")
 
 # A profile a later fix adds (e.g. `migrate`) goes here, so its service is
 # rendered and checked too.
@@ -100,7 +100,7 @@ _PGPASSWORD = re.compile(r"\bPGPASSWORD=(\"\$\$\(cat /run/secrets/[\w.-]+\)\"|\S
 _PGPASSWORD_FROM_FILE = re.compile(r'"\$\$\(cat /run/secrets/[\w.-]+\)"')
 # Whole words only, so SECRET_KEY_FILE (a path) does not match SECRET_KEY.
 _SECRET_REF = re.compile(
-    r"\b(?:SECRET_KEY|\w*_PASSWORD|ADMIN_DSN|DATABASE_URL|REDIS_URL)\b")
+    r"\b(?:SECRET_KEY|TOTP_KEY|\w*_PASSWORD|ADMIN_DSN|DATABASE_URL|REDIS_URL)\b")
 
 
 def _logical_lines(text):

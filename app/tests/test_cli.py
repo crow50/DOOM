@@ -14,6 +14,7 @@ MISSING_USER_COMMANDS = [
     pytest.param(["set-password", "ghost"], "a-long-enough-passphrase\na-long-enough-passphrase\n",
                  id="set-password"),
     pytest.param(["revoke-sessions", "ghost"], None, id="revoke-sessions"),
+    pytest.param(["reset-totp", "ghost"], None, id="reset-totp"),
 ]
 
 

@@ -73,6 +73,7 @@ services:
     pull_policy: never
     environment: &web-env
       SECRET_KEY_FILE: /run/secrets/doom_secret_key
+      TOTP_KEY_FILE: /run/secrets/doom_totp_key
       DATABASE_URL: postgresql+psycopg://doom_preview@db:5432/doom
       REDIS_URL: redis://cache:6379/0
       PUBLIC_BASE_URL: https://localhost:${PREVIEW_PORT:-8443}
@@ -82,7 +83,7 @@ services:
     # citext and pg_trgm come from initdb/; seed creates the demo account and
     # prints its password once.
     command: ["sh", "-c", "flask db upgrade && flask seed"]
-    secrets: [doom_secret_key]
+    secrets: [doom_secret_key, doom_totp_key]
     volumes: &working-tree
       # The working tree over the image, so a preview shows what is checked
       # out, not what was last built.
@@ -101,7 +102,7 @@ services:
     image: doom-preview-web
     pull_policy: never
     environment: *web-env
-    secrets: [doom_secret_key, doom_web_tls_cert, doom_web_tls_key]
+    secrets: [doom_secret_key, doom_totp_key, doom_web_tls_cert, doom_web_tls_key]
     volumes: *working-tree
     ports:
       - "127.0.0.1:${PREVIEW_PORT:-8443}:8000"
@@ -131,6 +132,8 @@ networks:
 secrets:
   doom_secret_key:
     file: ./.run/secret_key
+  doom_totp_key:
+    file: ./.run/totp_key
   doom_web_tls_cert:
     file: ./.run/web_tls.crt
   doom_web_tls_key:
