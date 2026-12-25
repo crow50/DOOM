@@ -56,7 +56,6 @@ FEATURES: dict[str, tuple[str, str, str]] = {
     "items.create": ("POST", "redirect", "item_created"),
     "items.quick": ("POST", "redirect", "quick_capture"),
     "items.move": ("POST", "redirect", "item_moved"),
-    "items.file_item": ("POST", "redirect", "item_filed"),
     "items.adjust": ("POST", "redirect", "count_adjusted"),
     "items.checkout": ("POST", "redirect", "item_checked_out"),
     "items.check_in": ("POST", "redirect", "item_returned"),
