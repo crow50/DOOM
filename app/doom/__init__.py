@@ -7,6 +7,7 @@ import logging
 from flask import Flask
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+from . import telemetry
 from . import validation as v
 from .build_info import build_info
 from .config import Config, ConfigError
@@ -49,6 +50,7 @@ def create_app(config_object: type[Config] = Config) -> Flask:
     app.add_template_global(roles.can, "can")
     _register_template_globals(app)
     _register_cli(app)
+    telemetry.init_app(app, version=__version__)
 
     build = build_info()
     logger.info(

@@ -266,6 +266,16 @@ class Config:
     # a barcode (a parameter), never a destination (T-40).
     BARCODE_LOOKUP_PROVIDER = os.environ.get("BARCODE_LOOKUP_PROVIDER", "").strip() or None
 
+    # --- telemetry (opt-in, off by default) ---------------------------------
+    # Empty means nothing is sent. See doom/telemetry.py for what is and is
+    # never sent, and docs/TELEMETRY.md for the egress decision it needs. The
+    # DSN's key is a public ingest key, not a credential, but it can still be
+    # read from a file like every other setting here (SENTRY_DSN_FILE).
+    SENTRY_DSN = _read_secret("SENTRY_DSN")
+    SENTRY_ENVIRONMENT = os.environ.get("SENTRY_ENVIRONMENT", "production").strip() or "production"
+    UMAMI_URL = os.environ.get("UMAMI_URL", "").strip()
+    UMAMI_WEBSITE_ID = os.environ.get("UMAMI_WEBSITE_ID", "").strip()
+
     # --- logging ------------------------------------------------------------
     LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
 

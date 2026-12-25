@@ -38,6 +38,7 @@ Each one opens with a line saying who it is for, what to read first and what it 
 | [PIPELINE-NOTES](PIPELINE-NOTES.md) | What CI runs, and what it does not |
 | [RESTORE](RESTORE.md) | Restoring from a backup, and what CI proves about it |
 | [PRIVATE-ACCESS](PRIVATE-ACCESS.md) | Reaching DOOM by a private name with nothing made public |
+| [TELEMETRY](TELEMETRY.md) | Opt-in error reports and feature counts, and the internal-only network that carries them |
 | [DEMO](DEMO.md) | A twelve-minute run-of-show |
 | [screenshots](screenshots.md) | Taking the same phone and desktop pictures every time, for a UI review |
 | [INSPIRATION](INSPIRATION.md) | What other inventory tools do, and what DOOM takes |
