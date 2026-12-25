@@ -160,3 +160,13 @@ def test_the_page_still_works_without_javascript(client, alice, alice_item):
     html = client.get(f"/items/{item_id}").get_data(as_text=True)
     assert 'enctype="multipart/form-data"' in html
     assert "<noscript><button" in html
+
+
+def test_the_item_page_button_reloads_the_page_but_list_rows_do_not(client, alice, alice_item):
+    """The script reloads after a "page" adder and updates in place for a "row" one."""
+    item_id = alice_item.id
+    login(client, "alice")
+    page = client.get(f"/items/{item_id}").get_data(as_text=True)
+    assert 'data-photo-add="page"' in page and 'data-photo-add="row"' not in page
+    listing = client.get("/items/").get_data(as_text=True)
+    assert 'data-photo-add="row"' in listing and 'data-photo-add="page"' not in listing

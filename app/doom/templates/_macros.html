@@ -84,7 +84,7 @@
    a list row: camera only, since a row is where you found the thing. #}
 {% macro photo_adder(node_type, node, compact=False, show_label=False) %}
   <form class="photo-add{% if compact %} photo-add-compact{% endif %}" method="post"
-        enctype="multipart/form-data" data-photo-add="{{ 'row' if compact else 'page' }}"
+        enctype="multipart/form-data" data-photo-add="{{ 'row' if compact and not show_label else 'page' }}"
         data-max-files="10" data-max-bytes="{{ upload_max_mb * 1024 * 1024 }}"
         action="{{ url_for('files.upload', node_type=node_type, node_id=node.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
