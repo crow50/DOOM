@@ -46,6 +46,7 @@ Each one opens with a line saying who it is for, what to read first and what it 
 | [security/SUMMARY](security/SUMMARY.md) | The ASVS scoreboard (generated) |
 | [security/RELEASE-ASSESSMENT](security/RELEASE-ASSESSMENT.md) | The release recommendation and what is open |
 | [security/POLICIES](security/POLICIES.md) | The policies ASVS asks for by name |
+| [security/KEYS](security/KEYS.md) | Every key and secret: what it protects, where it lives, rotation, and what losing it costs |
 | [security/REMEDIATION](security/REMEDIATION.md) | The remediation queue and its acceptance criteria |
 | [security/HOSTED-READINESS](security/HOSTED-READINESS.md) | What running for other people would have to prove |
 | [agents/](agents/domain.md) | How coding agents are set up for this repo: [domain](agents/domain.md), [issue tracker](agents/issue-tracker.md), [triage labels](agents/triage-labels.md) |
