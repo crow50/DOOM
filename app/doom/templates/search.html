@@ -1,8 +1,9 @@
 {% extends "base.html" %}
-{% from "_macros.html" import kind_badge, empty_state, count_of, photo_adder %}
+{% from "_macros.html" import kind_badge, empty_state, count_of, photo_adder, quick_checkout, holder_datalist %}
 {% block title %}{{ ('Search: ' ~ term) if term else 'Search' }} — DOOM{% endblock %}
 
 {% block content %}
+{{ holder_datalist(holders) }}
 <h1>Search</h1>
 
 <section class="panel">
@@ -59,7 +60,8 @@
             {% else %}
               <span class="badge badge-unfiled">unfiled</span>
             {% endif %}
-            {{ photo_adder("item", item, compact=True) }}
+            {{ quick_checkout(item, request.full_path.rstrip("?")) }}
+          {{ photo_adder("item", item, compact=True) }}
           </li>
         {% endfor %}
       </ul>

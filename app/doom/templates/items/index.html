@@ -1,8 +1,9 @@
 {% extends "base.html" %}
-{% from "_macros.html" import empty_state, count_of, photo_adder %}
+{% from "_macros.html" import empty_state, count_of, photo_adder, quick_checkout, holder_datalist %}
 {% block title %}Items - DOOM{% endblock %}
 
 {% block content %}
+{{ holder_datalist(holders) }}
 <div class="page-head">
   <h1>Items</h1>
   <span>
@@ -59,6 +60,7 @@
             <span class="badge badge-unfiled">unfiled</span>
           {% endif %}
           {% if item.is_live %}<span class="badge badge-shared">shared</span>{% elif item.is_shared %}<span class="badge">expired</span>{% endif %}
+          {{ quick_checkout(item, request.full_path.rstrip("?")) }}
           {{ photo_adder("item", item, compact=True) }}
         </li>
       {% endfor %}

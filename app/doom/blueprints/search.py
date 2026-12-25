@@ -22,6 +22,7 @@ from sqlalchemy.dialects.postgresql import TSVECTOR
 from .. import searchindex as si
 from .. import validation as v
 from ..capped import fetch_capped
+from .. import checkout_ops
 from ..extensions import db, limiter
 from ..location_tree import LocationTree
 from ..models import Attachment, DocLink, Item, Location
@@ -170,6 +171,7 @@ def index():
 
     return render_template(
         "search.html", term=term,
+        holders=checkout_ops.recent_holders(),
         items=items, item_total=item_total,
         locations=locations, location_total=location_total,
         location_path=tree.path_label if tree else (lambda location_id: ""),

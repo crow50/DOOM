@@ -12,13 +12,14 @@ from flask import (
 from flask_login import current_user, login_required
 from sqlalchemy import func, or_, select
 
-from .. import item_identity, movements, validation as v
+from .. import checkout_ops, item_identity, movements, validation as v
 from ..capped import dropped_notice, fetch_capped
 from .. import trash
 from ..extensions import db, limiter
 from ..forms import (
     CheckoutForm,
     QuickCaptureForm,
+    QuickCheckoutForm,
     ConfirmForm,
     DocLinkForm,
     ItemForm,
@@ -27,11 +28,11 @@ from ..forms import (
     ReturnForm,
     SearchForm,
 )
-from ..localtime import end_of_local_day
 from ..location_tree import LocationTree
 from ..models import Attachment, Checkout, DocLink, Item, Location, utcnow
 from ..workspaces import current_workspace_id
 from ..security.audit import record_audit
+from ..security.redirects import is_safe_redirect
 from ..security.authz import (
     get_owned_for_update,
     get_owned_or_404,
@@ -158,6 +159,7 @@ def index():
     items, total = fetch_capped(query.order_by(Item.name), ITEMS_LIST_LIMIT)
     return render_template(
         "items/index.html",
+        holders=checkout_ops.recent_holders(),
         items=items,
         total=total,
         location_path=_path_labeller(items),
@@ -210,6 +212,7 @@ def detail(item_id: uuid.UUID):
         links=links,
         events=events,
         open_checkouts=open_checkouts,
+        holders=checkout_ops.recent_holders(),
         attachments=attachments,
         adjust_form=QuantityAdjustForm(),
         move_form=move_form,
@@ -559,43 +562,55 @@ def checkout(item_id: uuid.UUID):
                 flash(error, "error")
         return redirect(url_for("items.detail", item_id=item_id))
 
-    outstanding = db.session.scalar(
-        select(func.coalesce(func.sum(Checkout.quantity), 0)).where(
-            Checkout.item_id == locked.id, Checkout.returned_at.is_(None)
+    try:
+        record = checkout_ops.check_out(
+            locked, current_user,
+            holder_name=form.holder_name.data, quantity=form.quantity.data,
+            due_back_at=form.due_back_at.data, note=form.note.data,
         )
-    )
-    available = locked.quantity - int(outstanding or 0)
-
-    if form.quantity.data > available:
+    except checkout_ops.CheckoutRefused as refused:
         db.session.rollback()
-        flash(
-            f"Only {available} of {locked.quantity} available - "
-            f"{outstanding} already checked out.",
-            "error",
-        )
+        flash(str(refused), "error")
         return redirect(url_for("items.detail", item_id=item_id))
-
-    due = form.due_back_at.data
-    record = Checkout(
-        item_id=locked.id,
-        actor_id=current_user.id,
-        holder_name=form.holder_name.data,
-        quantity=form.quantity.data,
-        from_location_id=locked.location_id,
-        # End of that day where the user is, not 23:59 UTC (#129).
-        due_back_at=end_of_local_day(due, current_user.timezone) if due else None,
-        note=form.note.data,
-    )
-    db.session.add(record)
-
-    record_audit(
-        action="item_checked_out", object_type="item", object_id=str(locked.id),
-        detail=f"{form.quantity.data} to {record.holder_name}",
-    )
     db.session.commit()
 
     flash(f"Checked out {form.quantity.data} to {record.holder_name}.", "success")
     return redirect(url_for("items.detail", item_id=item_id))
+
+
+@bp.route("/<uuid:item_id>/quick-checkout", methods=["POST"])
+@login_required
+@limiter.limit(v.WRITE_RATE_LIMIT)
+def quick_checkout(item_id: uuid.UUID):
+    """One-step checkout from a list row (#276): a holder and nothing else.
+
+    Quantity is one; a due date or a note, or more than one, is the item page's
+    form. It is the same operation as ``checkout`` above (``checkout_ops``): the
+    same row lock, availability check, audit record and rate limit. ``next`` is a
+    path on this site (checked by ``is_safe_redirect``) so the person lands back
+    on the list they were on.
+    """
+    locked = get_owned_for_update(Item, item_id)
+    form = QuickCheckoutForm()
+    back = request.form.get("next")
+    destination = back if is_safe_redirect(back) else url_for("items.detail", item_id=item_id)
+
+    if not form.validate_on_submit():
+        db.session.rollback()
+        flash("Who has it? Enter a name.", "error")
+        return redirect(destination)
+
+    try:
+        record = checkout_ops.check_out(
+            locked, current_user, holder_name=form.holder_name.data, quantity=1,
+        )
+    except checkout_ops.CheckoutRefused as refused:
+        db.session.rollback()
+        flash(str(refused), "error")
+        return redirect(destination)
+    db.session.commit()
+    flash(f"Checked out {locked.display_name} to {record.holder_name}.", "success")
+    return redirect(destination)
 
 
 @bp.route("/<uuid:item_id>/return/<uuid:checkout_id>", methods=["POST"])

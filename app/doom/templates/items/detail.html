@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import field, empty_state, photo_adder, attachments_panel, history_panel, custody_panel, links_panel %}
+{% from "_macros.html" import field, empty_state, photo_adder, attachments_panel, history_panel, custody_panel, links_panel, holder_datalist %}
 {% block title %}{{ item.display_name }} - DOOM{% endblock %}
 
 {% block content %}
@@ -66,6 +66,7 @@
 
 {{ attachments_panel("item", item, attachments, confirm_form) }}
 
+{{ holder_datalist(holders) }}
 {{ custody_panel(item, open_checkouts, checkout_form, return_form) }}
 
 {{ links_panel("item", item, links, confirm_form, link_form) }}
