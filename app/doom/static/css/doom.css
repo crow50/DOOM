@@ -145,8 +145,10 @@ code {
 
 /* ---------- nav ---------- */
 .masthead { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-.nav { display: flex; align-items: center; gap: 1rem; font-size: 0.9rem; }
-.nav a { color: var(--ink-muted); text-decoration: none; }
+/* Wraps rather than running off the right edge of a phone: the nav has six
+ * entries now, and one that overflows widens the page and shifts every tap. */
+.nav { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 1rem; font-size: 0.9rem; max-width: 100%; }
+.nav a { color: var(--ink-muted); text-decoration: none; white-space: nowrap; }
 .nav a:hover { color: var(--ink); }
 /* .nav a is more specific than .button, so it was painting the muted grey
  * over the orange + Capture button: 1.01:1 (#207). Dark text is 7.2:1. */
