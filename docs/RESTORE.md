@@ -38,6 +38,13 @@ stored apart from the archives. A host rebuilt without them gets new generated
 passwords (the database roles are re-created from the new ones, so that works) and a
 new `SECRET_KEY`, so cookies and tokens issued before the loss stop validating.
 
+`secrets/totp_key` needs the same care as the archives' key: it seals every account's
+second-factor seed, and the database dump holds only the sealed values. A host rebuilt
+**without** it can sign in with a password and a recovery code, but not with an
+authenticator code, until the operator clears each affected account with
+`flask reset-totp USERNAME` and the person enrols again. Keep a copy of it apart from
+the archives (D-59).
+
 ## Before you start
 
 - Record the audit head hash **before** anything goes wrong, somewhere outside this

@@ -92,6 +92,7 @@ SCOPING: dict[str, str] = {
     "items.adjust": VETTED,
     "items.move": VETTED,                       # both ends checked
     "items.checkout": VETTED,                   # get_owned_for_update
+    "items.quick_checkout": VETTED,             # get_owned_for_update
     "items.check_in": VETTED,
     "items.delete": VETTED,
     "items.restore": VETTED,                    # get_owned_or_404(..., include_trashed=True)

@@ -2523,3 +2523,43 @@ location.
 **Not done, on purpose:** trash for locations, bulk undo, a per-user retention, and a way to purge something *before*
 it is eligible (a person who needs an item gone now has no button for it; the shortest wait is one day, by setting
 `TRASH_RETENTION_DAYS=1`).
+
+---
+
+## D-59 - The second factor's seed is sealed with a key that is not in the database
+
+**Status: Accepted, built 2026-12-25** (#65, part of #55).
+
+`users.totp_secret` held the TOTP seed in plain text. Anyone who could read the table, or a dump (`make backup`
+writes one), could generate valid codes for every enrolled account, and the password hash next to it is the
+harder half to steal. Recovery codes were already hashed; the seed was the outlier.
+
+**What changed.** The seed is sealed with AES-256-GCM before it is stored, in `users.totp_secret_enc`. The key is
+`secrets/totp_key`, a file secret read like `SECRET_KEY` (`TOTP_KEY_FILE`), generated once by `make init` and never
+rewritten. The user's id is the associated data, so a sealed seed copied onto another account's row does not open.
+`User.totp_secret` is still the way to read and write it (a property), so no route changed. A new dependency,
+`cryptography`, is the only way: there is no authenticated encryption in the standard library, and hand-rolling it
+is the one thing this repository's "no library for thirty lines" rule does not cover.
+
+**A separate key, not one derived from `SECRET_KEY`.** Rotating `SECRET_KEY` ends sessions; it must not also lock
+everyone out of their second factor.
+
+**Upgrade.** The migration only adds the column (it has no key). `flask db-deploy`, which the one-shot `migrate`
+service runs, then seals every seed still in plain text and empties the old column; until that has run the app
+reads the plain column. The plain column stays, empty, so a rollback finds the schema it expects, and a later
+migration drops it. Rolling back the code does not bring the seeds back (they exist only sealed): restore the
+`make backup` taken before the upgrade, or have people enrol again.
+
+**Losing the key.** Every seed becomes unreadable. This is deliberately *not* read as "no second factor": an account
+with an unreadable seed is still asked for one, accepts only a recovery code, and the operator clears it with
+`flask reset-totp USERNAME` (audited as `totp_reset_by_operator`, ends sessions). The key is not inside `make backup`
+archives, so a rebuilt host needs a copy of it kept apart from them (RESTORE.md).
+
+**Rotating the key.** Keep the old key as `TOTP_KEY_PREVIOUS`, put the new one in `secrets/totp_key`, run
+`flask totp-reencrypt`; it prints how many it moved and how many it could not open, and exits non-zero if any. Each
+sealed value carries the first eight hex digits of SHA-256 of its key, which says which key it needs.
+
+**What this does not do.** It does not defend against a compromised `web` process, which holds the key. It narrows a
+dump, a backup, a read-only SQL account and SQL injection that reads but does not run code. Column-level `REVOKE` for
+a future admin database role is not built (#69 does it, and is why #65 had to come first). Recovery codes and
+password hashes were already hashed and are unchanged.

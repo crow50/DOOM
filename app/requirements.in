@@ -18,6 +18,7 @@ email-validator
 Flask-Limiter
 redis
 argon2-cffi
+cryptography
 
 # --- content handling ---
 Pillow

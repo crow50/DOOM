@@ -190,6 +190,7 @@ both to SHA-256 and explains why there is no accept-either fallback.
 | Key | Created | Stored | Rotated | Effect of rotation |
 |---|---|---|---|---|
 | `SECRET_KEY` | `make init`, 32 bytes from `openssl rand` | file, mode 0400, mounted read-only | operator, on suspicion of exposure | every session cookie and CSRF token is invalidated; everyone signs in again |
+| `TOTP_KEY` | `make init` (once, never rewritten), 32 bytes from `openssl rand` | file `secrets/totp_key`, as above | operator: keep the old key as `TOTP_KEY_PREVIOUS`, run `flask totp-reencrypt`, then drop it | nothing, if the re-encrypt ran. **Lost with no copy: every stored second-factor seed is unreadable** (see D-59 and the recovery steps below) |
 | `APP_DB_PASSWORD` | `make init` | file, as above | operator | the application reconnects; no data effect |
 | `REDIS_PASSWORD` | `make init` | file, as above | operator | rate-limit counters reset |
 | Share tokens | per label, `secrets.token_urlsafe(32)` | database column | owner, from the label screen | the printed label stops working immediately |
@@ -522,6 +523,7 @@ and the reason this section is short.
 | Password hashes | Argon2id, 64 MiB / t=3 / p=4, 32-byte output, 16-byte salt | verifying passwords, share PINs, recovery codes | not a KDF for any other key |
 | Session / CSRF MAC | HMAC-SHA256 | integrity of self-contained tokens | not for storing anything |
 | TOTP secrets | 160-bit random, HMAC-SHA1 per RFC 6238 | second-factor verification only | nothing else; see section 6 |
+| TOTP secrets at rest | AES-256-GCM, 96-bit random nonce, the user id as associated data, key `TOTP_KEY` (`doom/security/secretbox.py`) | sealing the stored second-factor seed | not a general-purpose encryption layer; not for passwords or recovery codes (hashed) |
 | Share tokens | 256-bit random (`token_urlsafe(32)`) | addressing a shared node | not an account credential |
 | Share handles | 128-bit random (`token_urlsafe(16)`) | naming an entry in one visitor's signed session | confers nothing on its own |
 | Attachment digests | SHA-256 | content addressing, per-owner deduplication | not an integrity guarantee against an attacker with database write access |

@@ -423,6 +423,16 @@ class CheckoutForm(FlaskForm):
             raise ValidationError("That due date is too far in the future.")
 
 
+class QuickCheckoutForm(FlaskForm):
+    """The one-field checkout on list rows (#276): who has it."""
+
+    holder_name = StringField(
+        "Checked out to",
+        filters=REQUIRED_TEXT,
+        validators=[DataRequired(), Length(min=1, max=v.HOLDER_NAME_MAX)],
+    )
+
+
 class ReturnForm(FlaskForm):
     """Check an item back in."""
 
