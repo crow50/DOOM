@@ -107,6 +107,7 @@ ROUTE_ACCESS: dict[str, str | dict[str, str]] = {
     "items.adjust": "edit",
     "items.checkout": "edit",
     "items.quick_checkout": "edit",
+    "items.batch_checkout": "edit",
     "items.check_in": "edit",
     "checkouts.index": "view",
     "items.barcode_lookup": "edit",

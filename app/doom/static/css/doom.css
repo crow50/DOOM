@@ -547,3 +547,8 @@ input[type="date"] { color-scheme: dark; }
 .list > li .photo-add-compact .photo-add-results { flex: 0 0 100%; margin: 0; }
 .list > li .photo-add-compact .photo-add-results:not(:empty) { margin-top: 0.25rem; }
 .document-add { margin-top: 1rem; }
+
+/* ---------- batch checkout (#277) ---------- */
+.batch-select { width: 1.25rem; height: 1.25rem; flex: none; }
+.batch-bar { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
+.batch-bar .input { flex: 1 1 10rem; min-width: 0; }

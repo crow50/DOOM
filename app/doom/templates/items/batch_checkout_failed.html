@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Nothing checked out - DOOM{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Nothing was checked out</h1>
+</div>
+
+<section class="panel">
+  <p>
+    {{ count }} {{ 'item' if count == 1 else 'items' }} for {{ holder }} could not all be checked
+    out, so none were. Fix these and try again:
+  </p>
+  <ul class="list">
+    {% for f in failures %}
+      <li>
+        <strong>
+          {% if f.id %}<a href="{{ url_for('items.detail', item_id=f.id) }}">{{ f.name }}</a>{% else %}{{ f.name }}{% endif %}
+        </strong>
+        <span class="muted">{{ f.reason }}</span>
+      </li>
+    {% endfor %}
+  </ul>
+  <p><a class="button button-small" href="{{ back }}">Back to the list</a></p>
+</section>
+{% endblock %}

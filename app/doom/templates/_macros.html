@@ -73,6 +73,28 @@
 {% endmacro %}
 
 
+{# Pick items for a batch checkout (#277). The checkbox belongs to the form below the
+   list by its form attribute, because a row already holds forms of its own and
+   forms cannot nest. #}
+{% macro batch_select(item) %}
+  <input class="batch-select" type="checkbox" name="item_id" value="{{ item.id }}"
+         form="batch-checkout" aria-label="Select {{ item.display_name }} for checkout">
+{% endmacro %}
+
+
+{% macro batch_bar(next_url) %}
+  <form id="batch-checkout" class="batch-bar" method="post"
+        action="{{ url_for('items.batch_checkout') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ next_url }}">
+    <label for="batch-holder">Check out the ticked items to</label>
+    <input class="input" id="batch-holder" type="text" name="holder_name" required
+           maxlength="120" list="holder-suggestions" autocomplete="off" placeholder="Who has them?">
+    <button class="button button-small" type="submit">Check out ticked</button>
+  </form>
+{% endmacro %}
+
+
 {# Holder names this workspace has used before, for the checkout inputs that name
    list="holder-suggestions" (#276). A plain datalist: the browser suggests as the
    person types, and without it the field is an ordinary text box. #}
