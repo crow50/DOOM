@@ -120,6 +120,7 @@ services:
     # a mount change rather than a code change.
     secrets:
       - doom_secret_key
+      - doom_totp_key
       - doom_app_db_password
       - doom_redis_password
       - doom_internal_ca_cert
@@ -127,6 +128,8 @@ services:
       - doom_web_tls_key
     environment:
       SECRET_KEY_FILE: /run/secrets/doom_secret_key
+      # Opens the second-factor seeds stored in the database (#65).
+      TOTP_KEY_FILE: /run/secrets/doom_totp_key
       # The app gets the RESTRICTED role.  It never holds admin credentials,
       # so a successful injection still cannot ALTER or DROP anything (T-35).
       # Assembled by the entrypoint from the mounted secret files, so no
@@ -233,11 +236,14 @@ services:
     command: ["flask", "db-deploy"]
     secrets:
       - doom_secret_key
+      - doom_totp_key
       - doom_postgres_password
       - doom_redis_password
       - doom_internal_ca_cert
     environment:
       SECRET_KEY_FILE: /run/secrets/doom_secret_key
+      # db-deploy seals any second-factor seed still in plain text (#65).
+      TOTP_KEY_FILE: /run/secrets/doom_totp_key
       # Who the application role is (REVOKE target) versus who this process
       # signs in as (the schema owner, from a file).
       APP_DB_USER: ${APP_DB_USER:-doom_app}
@@ -533,6 +539,8 @@ networks:
 secrets:
   doom_secret_key:
     file: ./secrets/secret_key
+  doom_totp_key:
+    file: ./secrets/totp_key
   doom_postgres_password:
     file: ./secrets/postgres_password
   doom_app_db_password:
