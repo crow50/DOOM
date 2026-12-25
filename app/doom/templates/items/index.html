@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import empty_state, count_of, photo_adder, quick_checkout, holder_datalist %}
+{% from "_macros.html" import empty_state, count_of, photo_adder, quick_checkout, holder_datalist, batch_select, batch_bar %}
 {% block title %}Items - DOOM{% endblock %}
 
 {% block content %}
@@ -47,6 +47,7 @@
     <ul class="list">
       {% for item in items %}
         <li>
+          {{ batch_select(item) }}
           {% if item.primary_photo %}
             <img class="result-thumb"
                  src="{{ url_for('files.thumbnail', attachment_id=item.primary_photo.id) }}"
@@ -65,6 +66,7 @@
         </li>
       {% endfor %}
     </ul>
+    {{ batch_bar(request.full_path.rstrip("?")) }}
   {% else %}
     {{ empty_state("Nothing found.") }}
   {% endif %}

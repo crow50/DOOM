@@ -12,7 +12,7 @@ This assessment adds no hosted architecture or application APIs.
 
 | Area | Self-hosting assumption that stops holding | Evidence required before hosting |
 |---|---|---|
-| Tenant isolation | A trusted household/operator controls one database and runtime | Full route and background-task tenant matrix; negative tests through the real proxy and restricted role; isolation for exports, blobs, dedup, queues and caches; concurrency tests |
+| Tenant isolation | A trusted household/operator controls one database and runtime | Each customer has a stack of their own ([D-60](../DECISIONS.md)): isolation between customers is the stack boundary, so nothing is shared between them (database, volumes, secrets, queues, caches, backups). Inside a stack: the route and background-task matrix between accounts and workspaces, negative tests through the real proxy and restricted role, isolation for exports, blobs and dedup, concurrency tests |
 | Operator access | Host administrator is trusted with all inventory, location and credentials | Named operator identities, least privilege, MFA, approvals for data access, tamper-resistant audit and break-glass drill |
 | Account takeover and recovery | Local operator can assist; no recovery delivery service | Verified recovery channel, identity proofing, anti-enumeration and abuse controls, factor enrollment/recovery, token expiry and session revocation tests |
 | Abuse and availability | Trusted registration and a small population | Registration abuse controls, per-tenant and global quotas, race-safe quota enforcement, upload isolation/scanning, sustained load and rate-limit tests, incident response |
