@@ -83,7 +83,7 @@
    picker and are not controls (T-12). `compact` is the one-button version for
    a list row: camera only, since a row is where you found the thing. #}
 {% macro photo_adder(node_type, node, compact=False, show_label=False) %}
-  <form class="photo-add{% if compact %} photo-add-compact{% endif %}" method="post"
+  <form class="photo-add{% if compact %} photo-add-compact{% endif %}{% if show_label %} photo-add-head{% endif %}" method="post"
         enctype="multipart/form-data" data-photo-add="{{ 'row' if compact and not show_label else 'page' }}"
         data-max-files="10" data-max-bytes="{{ upload_max_mb * 1024 * 1024 }}"
         action="{{ url_for('files.upload', node_type=node_type, node_id=node.id) }}">
