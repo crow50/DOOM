@@ -644,17 +644,16 @@ class Item(UUIDMixin, TimestampMixin, ShareableMixin, db.Model):
 
     @property
     def primary_photo(self) -> "Attachment | None":
-        """First photo, used as the item's visual identity.
+        """The cover photo if one was chosen, else the oldest; the item's visual identity.
 
         Photographs are how an item is recognised when it has no name - the
         Sortly lesson. See docs/INSPIRATION.md.
         """
-        for attachment in sorted(
-            (a for a in self.attachments if a.kind == "photo"),
-            key=lambda a: a.created_at,
-        ):
-            return attachment
-        return None
+        photos = [a for a in self.attachments if a.kind == "photo"]
+        for photo in photos:
+            if photo.is_cover:
+                return photo
+        return min(photos, key=lambda a: a.created_at, default=None)
 
     @property
     def open_checkouts(self) -> list["Checkout"]:
@@ -891,6 +890,12 @@ class Attachment(UUIDMixin, db.Model):
     byte_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     sha256: Mapped[str] = mapped_column(String(64), nullable=False)
 
+    #: The photo chosen as its Item's cover (#47). At most one per item (a partial
+    #: unique index below); none means the oldest photo is the cover, as before.
+    is_cover: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -905,6 +910,8 @@ class Attachment(UUIDMixin, db.Model):
             name="ck_attachments_size",
         ),
         Index("ix_attachments_item", "item_id"),
+        Index("uq_attachments_item_cover", "item_id", unique=True,
+              postgresql_where=text("is_cover")),
         Index("ix_attachments_location", "location_id"),
         # Dedup lookup: "has this owner already stored these exact bytes?"
         Index("ix_attachments_workspace_sha", "workspace_id", "sha256"),
