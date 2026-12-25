@@ -69,6 +69,7 @@ AUDIT_LABELS: dict[str, str] = {  # nosec B105 - action names that happen to con
     "upload_stored": "Uploaded a file",
     "upload_rejected": "Upload rejected",
     "upload_deleted": "Deleted a file",
+    "photo_cover_set": "Chose a cover photo",
     "link_added": "Added a documentation link",
     # Sharing
     "share_updated": "Changed sharing settings",

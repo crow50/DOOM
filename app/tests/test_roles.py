@@ -56,6 +56,7 @@ MINIMUM_ROLE = {
     ("items.adjust", "POST"): "member",
     ("items.checkout", "POST"): "member",
     ("items.quick_checkout", "POST"): "member",
+    ("items.batch_checkout", "POST"): "member",
     ("items.check_in", "POST"): "member",
     ("items.barcode_lookup", "GET"): "member",
     ("items.delete", "GET"): "manager",
@@ -68,6 +69,7 @@ MINIMUM_ROLE = {
     ("files.thumbnail", "GET"): "read_only",
     ("files.upload", "POST"): "member",
     ("files.delete", "POST"): "manager",
+    ("files.set_cover", "POST"): "member",
 
     ("links.add", "POST"): "member",
     ("links.delete", "POST"): "manager",

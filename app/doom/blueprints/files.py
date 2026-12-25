@@ -25,7 +25,7 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from .. import item_identity, nodes
 from .. import validation as v
@@ -243,6 +243,39 @@ def _send(attachment: Attachment, stored_name: str, content_type: str, *, inline
     response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
     response.headers["Cache-Control"] = "private, max-age=300"
     return response
+
+
+@bp.route("/<uuid:attachment_id>/cover", methods=["POST"])
+@login_required
+@limiter.limit(v.WRITE_RATE_LIMIT)
+def set_cover(attachment_id: uuid.UUID):
+    """Make a photo its item's cover, the one shown in lists and on the item (#47).
+
+    Until one is chosen the oldest photo is the cover, so nothing changes for an
+    item nobody touches. Only a photo on an item can be a cover. The item row is
+    locked first, so two requests choosing different covers run one after the
+    other and the unique index never sees two.
+    """
+    attachment = get_owned_or_404(Attachment, attachment_id)
+    form = ConfirmForm()
+    if not form.validate_on_submit():
+        flash("That request could not be verified.", "error")
+        return redirect(url_for("items.index"))
+    if attachment.item_id is None or attachment.kind != "photo":
+        abort(404)
+
+    item = get_owned_for_update(Item, attachment.item_id)
+    db.session.execute(
+        update(Attachment)
+        .where(Attachment.item_id == item.id, Attachment.id != attachment.id,
+               Attachment.is_cover.is_(True))
+        .values(is_cover=False)
+    )
+    attachment.is_cover = True
+    record_audit(action="photo_cover_set", object_type="item", object_id=str(item.id))
+    db.session.commit()
+    flash("That photo is now the cover.", "success")
+    return redirect(_back("item", item.id))
 
 
 @bp.route("/<uuid:attachment_id>/delete", methods=["POST"])

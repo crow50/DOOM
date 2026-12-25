@@ -2323,7 +2323,7 @@ confirmed on #67 as "confirm 67".
    an explicit admin action that revokes sessions immediately. A workspace owner can switch the lockout on;
    household accounts are not special-cased.
 
-This sits inside the "a stack each" decision (#68): a workspace is the household or organisation one stack
+This sits inside the "a stack each" decision (D-60, #68): a workspace is the household or organisation one stack
 serves, and no cross-customer row-level security is involved.
 
 **What is built.** The `workspaces` and `workspace_members` tables, the role names as a database enum, the
@@ -2411,7 +2411,7 @@ column and its index are there for it.
 
 With this, #67 is built as D-55 decided it: roles, the workspace owning the data, invitations, offboarding and
 switching, the inactivity lockout, and audit events with the workspace. What it does not do, so it is not claimed:
-row-level security across tenants (#68), the admin and user mode split (#69) and SSO (#73), which build on this.
+the admin and user mode split (#69) and SSO (#73), which build on this. (Row-level security across tenants, #68, is parked: D-60.)
 
 ---
 
@@ -2563,3 +2563,27 @@ sealed value carries the first eight hex digits of SHA-256 of its key, which say
 dump, a backup, a read-only SQL account and SQL injection that reads but does not run code. Column-level `REVOKE` for
 a future admin database role is not built (#69 does it, and is why #65 had to come first). Recovery codes and
 password hashes were already hashed and are unchanged.
+
+## D-60 - A stack each: no shared hosted tenancy, and row-level security is parked
+
+**Status: Accepted, 2026-12-23 (EJ), recorded 2026-12-25** (#68, #284). **Revisit when:** a shared hosted mode with
+unrelated customers in one database is ever chosen. Not before.
+
+Every customer gets **one set of containers and one database of their own**. Individual users do not share a hosted
+database, so DOOM does not plan the shared hosted mode the threat model used to list as a possibility.
+
+- **Between customers, the boundary is the stack.** Separate containers, database, secrets, volumes and backups.
+  Nothing about isolation between customers depends on a query filter.
+- **Inside a stack, the ownership filter, workspaces and roles isolate accounts** (T-18, T-44, #67, D-55). A household
+  or an organisation is one workspace on one stack. This is the only isolation inside DOOM, and it is the filter
+  alone: there is no second layer.
+- **Postgres row-level security is parked, not rejected on its merits.** It was proposed as a second layer under the
+  `WHERE` filter for a shared mode, and without a shared mode its main use goes. It is also a weaker guarantee than it
+  looks: the tenant setting is set by the application, so row-level security would catch a **forgotten filter**, not a
+  **compromised `web` process**, which can set any tenant. The record is `.out-of-scope/shared-tenancy-rls.md`, with the
+  design to start from (a role without `BYPASSRLS`, the tenant set per transaction with `SET LOCAL`, a fail-closed test
+  of a missing setting in `verify-db-roles`, and a route-by-tenant matrix through the real proxy).
+
+**What changed in the documents:** the threat model no longer lists the cross-tenant threat (T-48), the
+tenant boundary (11) or residual risk 10 as Planned for a shared mode; they now say what is true inside one stack. The
+hosted-readiness table describes tenant isolation as the stack boundary. Nothing here claims a control that is not built.

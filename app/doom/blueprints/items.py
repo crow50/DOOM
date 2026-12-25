@@ -10,6 +10,7 @@ from flask import (
     request, url_for,
 )
 from flask_login import current_user, login_required
+from werkzeug.exceptions import NotFound
 from sqlalchemy import func, or_, select
 
 from .. import checkout_ops, item_identity, movements, validation as v
@@ -610,6 +611,83 @@ def quick_checkout(item_id: uuid.UUID):
         return redirect(destination)
     db.session.commit()
     flash(f"Checked out {locked.display_name} to {record.holder_name}.", "success")
+    return redirect(destination)
+
+
+#: Most items one batch may name. The write rate limit counts the request, not the
+#: items in it, so this is what keeps one request from standing in for hundreds.
+BATCH_CHECKOUT_MAX = 50
+
+
+@bp.route("/batch-checkout", methods=["POST"])
+@login_required
+@limiter.limit(v.WRITE_RATE_LIMIT)
+def batch_checkout():
+    """Sign several items out to one holder, all or nothing (#277).
+
+    Every item goes through ``checkout_ops.check_out`` exactly as a single checkout
+    does: the same row lock, availability check and one ``item_checked_out`` audit
+    record per item. Locks are taken in ascending id order, so two batches that
+    overlap wait for each other instead of deadlocking. If any item cannot be
+    checked out, or is not the person's to check out, the transaction is rolled
+    back and the reply names each one with the reason. An id that belongs to
+    someone else is reported exactly as one that does not exist.
+
+    Rate limit: this counts as one write request however many items it names, capped
+    at ``BATCH_CHECKOUT_MAX``. Quantity is one per item.
+    """
+    form = QuickCheckoutForm()
+    back = request.form.get("next")
+    destination = back if is_safe_redirect(back) else url_for("items.index")
+
+    if not form.validate_on_submit():
+        flash("Who has them? Enter a name.", "error")
+        return redirect(destination)
+
+    wanted = {raw.strip() for raw in request.form.getlist("item_id") if raw.strip()}
+    if not wanted:
+        flash("Select at least one item.", "error")
+        return redirect(destination)
+    if len(wanted) > BATCH_CHECKOUT_MAX:
+        flash(f"Select at most {BATCH_CHECKOUT_MAX} items at a time.", "error")
+        return redirect(destination)
+
+    failures: list[dict] = []
+    parsed: list[uuid.UUID] = []
+    for raw in wanted:
+        try:
+            parsed.append(uuid.UUID(raw))
+        except ValueError:
+            failures.append({"name": "An item that is no longer there", "reason": "Not found."})
+
+    locked: list[Item] = []
+    for item_id in sorted(parsed):
+        try:
+            locked.append(get_owned_for_update(Item, item_id))
+        except NotFound:
+            # Someone else's and missing look the same, here and in the audit trail.
+            failures.append({"name": "An item that is no longer there", "reason": "Not found."})
+
+    if not failures:
+        for item in locked:
+            try:
+                checkout_ops.check_out(
+                    item, current_user, holder_name=form.holder_name.data, quantity=1,
+                )
+            except checkout_ops.CheckoutRefused as refused:
+                failures.append({"name": item.display_name, "id": item.id, "reason": str(refused)})
+
+    if failures:
+        db.session.rollback()
+        return render_template(
+            "items/batch_checkout_failed.html",
+            failures=failures, holder=form.holder_name.data, count=len(wanted),
+            back=destination,
+        ), 409
+
+    db.session.commit()
+    flash(f"Checked out {len(locked)} {'item' if len(locked) == 1 else 'items'} "
+          f"to {form.holder_name.data}.", "success")
     return redirect(destination)
 
 

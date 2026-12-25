@@ -93,6 +93,7 @@ SCOPING: dict[str, str] = {
     "items.move": VETTED,                       # both ends checked
     "items.checkout": VETTED,                   # get_owned_for_update
     "items.quick_checkout": VETTED,             # get_owned_for_update
+    "items.batch_checkout": VETTED,             # get_owned_for_update, per item
     "items.check_in": VETTED,
     "items.delete": VETTED,
     "items.restore": VETTED,                    # get_owned_or_404(..., include_trashed=True)
@@ -110,6 +111,7 @@ SCOPING: dict[str, str] = {
     "files.download": VETTED,
     "files.thumbnail": VETTED,
     "files.delete": VETTED,
+    "files.set_cover": VETTED,
 
     # Listing is scoped inline; registration goes through the helper.
     "nfc.index": HAND_ROLLED,
