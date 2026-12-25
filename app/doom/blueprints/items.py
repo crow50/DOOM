@@ -663,6 +663,10 @@ def check_in(item_id: uuid.UUID, checkout_id: uuid.UUID):
     db.session.commit()
 
     flash(f"Returned {record.quantity} from {record.holder_name}.", "success")
+    # The checkouts page posts here too, and asks to come back to itself. A fixed
+    # word, never a URL, so this cannot be made to redirect anywhere else.
+    if request.form.get("next") == "checkouts":
+        return redirect(url_for("checkouts.index"))
     return redirect(url_for("items.detail", item_id=item.id))
 
 
