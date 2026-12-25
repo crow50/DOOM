@@ -516,3 +516,32 @@ input[type="date"] { color-scheme: dark; }
 .plain-list li { padding: 0.35rem 0; border-bottom: 1px solid var(--line); display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
 
 .thumb { border-radius: 4px; object-fit: cover; vertical-align: middle; }
+
+
+/* ---------- photo adder (#47) ---------- */
+.photo-add { margin: 0 0 1rem; }
+.photo-add-buttons { display: inline-flex; gap: 0.5rem; flex-wrap: wrap; }
+/* The file input sits inside its label, which is the visible button. The
+   input is visually hidden but stays focusable, so the label shows the focus. */
+.photo-add-button { position: relative; cursor: pointer; display: inline-flex; gap: 0.4rem; align-items: center; }
+.photo-add-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.photo-add-button:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.photo-add-results { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+.photo-add-results:empty { display: none; }
+.photo-add-tile { display: flex; gap: 0.6rem; align-items: flex-start; }
+.photo-add-preview:not([src]) { display: none; }
+.photo-add-preview { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2); flex: none; }
+.photo-add-body { display: grid; gap: 0.15rem; min-width: 0; flex: 1; }
+.photo-add-name { overflow-wrap: anywhere; font-size: 0.9rem; }
+.photo-add-body progress { width: 100%; height: 6px; }
+.photo-add-done .photo-add-status { color: var(--ok); }
+.photo-add-failed .photo-add-status { color: var(--danger); }
+.photo-add-compact { margin: 0; display: inline-block; }
+.photo-add-head { display: block; margin: 0 0 1rem; }
+/* In a list row the form steps aside so the button sits at the row's right edge
+   and the per-file result takes a full line under the row. */
+.list > li .photo-add-compact { display: contents; }
+.list > li .photo-add-compact .photo-add-buttons { margin-left: auto; }
+.list > li .photo-add-compact .photo-add-results { flex: 0 0 100%; margin: 0; }
+.list > li .photo-add-compact .photo-add-results:not(:empty) { margin-top: 0.25rem; }
+.document-add { margin-top: 1rem; }

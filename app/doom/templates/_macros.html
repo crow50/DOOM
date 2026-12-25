@@ -72,6 +72,55 @@
 {% endmacro %}
 
 
+{# Add photos to an Item or a Location (#47).
+
+   One macro for the item page, the location page and the rows of the lists.
+   Without JavaScript it is an ordinary form post: pick a file, press Upload,
+   and the page reloads. With photo-add.js the picker fires the upload as soon
+   as files are chosen, shows a thumbnail and progress for each, and puts a
+   rejection next to the file that caused it. Either way every file goes
+   through store_upload() on the server; accept= and capture= only steer the
+   picker and are not controls (T-12). `compact` is the one-button version for
+   a list row: camera only, since a row is where you found the thing. #}
+{% macro photo_adder(node_type, node, compact=False, show_label=False) %}
+  <form class="photo-add{% if compact %} photo-add-compact{% endif %}{% if show_label %} photo-add-head{% endif %}" method="post"
+        enctype="multipart/form-data" data-photo-add="{{ 'row' if compact and not show_label else 'page' }}"
+        data-max-files="10" data-max-bytes="{{ upload_max_mb * 1024 * 1024 }}"
+        action="{{ url_for('files.upload', node_type=node_type, node_id=node.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <span class="photo-add-buttons">
+      {# The camera button. capture= opens the rear camera on a phone and is
+         ignored on a desktop, where it is a plain picker. #}
+      <label class="button button-small photo-add-button">
+        <span aria-hidden="true">&#128247;</span>
+        <span{% if compact and not show_label %} class="visually-hidden"{% endif %}>Add photo{% if compact and not show_label %} to {{ node.display_name }}{% endif %}</span>
+        <input class="photo-add-input" type="file" name="file" multiple
+               accept="image/jpeg,image/png,image/webp" capture="environment"
+               data-photo-input>
+      </label>
+      {% if not compact %}
+        {# The same picker without capture=, because capture= hides the photo
+           library on most phones. #}
+        <label class="button button-small button-quiet photo-add-button">
+          <span>Choose from library</span>
+          <input class="photo-add-input" type="file" name="file" multiple
+                 accept="image/jpeg,image/png,image/webp" data-photo-input>
+        </label>
+      {% endif %}
+    </span>
+    <noscript><button class="button button-small" type="submit">Upload</button></noscript>
+    {% if not compact %}
+      <p class="field-hint">
+        JPEG, PNG or WebP, up to {{ upload_max_mb }} MB each. Photos are
+        re-encoded on upload, which strips EXIF, including GPS coordinates that
+        would otherwise reveal where the picture was taken.
+      </p>
+    {% endif %}
+    <ul class="photo-add-results" data-photo-results aria-live="polite"></ul>
+  </form>
+{% endmacro %}
+
+
 {% macro attachments_panel(node_type, node, attachments, confirm_form) %}
   <section class="panel">
     <h2>Photos &amp; documents</h2>
@@ -105,21 +154,21 @@
       <p class="empty">No photos or documents yet.</p>
     {% endif %}
 
-    <form method="post" enctype="multipart/form-data"
+    {{ photo_adder(node_type, node) }}
+
+    <form method="post" enctype="multipart/form-data" class="document-add"
           action="{{ url_for('files.upload', node_type=node_type, node_id=node.id) }}">
       {{ confirm_form.hidden_tag() }}
       {# accept= is a convenience for the file picker only. The server decides
          what a file actually is by reading its magic bytes, so renaming a
          script to .jpg gets it no further than the picker (T-12). #}
       <input class="input" type="file" name="file" multiple
-             aria-label="Choose photos or documents to upload"
-             accept="image/jpeg,image/png,image/webp,application/pdf,text/plain,.md">
+             aria-label="Choose documents to upload"
+             accept="application/pdf,text/plain,.md">
       <p class="field-hint">
-        JPEG, PNG, WebP, PDF, text or Markdown. Up to {{ upload_max_mb }} MB each, {{ upload_request_max_mb }} MB in one upload.
-        Photos are re-encoded on upload, which strips EXIF - including GPS
-        coordinates that would otherwise reveal where the picture was taken.
+        PDF, text or Markdown. Up to {{ upload_max_mb }} MB each.
       </p>
-      <button class="button button-small" type="submit">Upload</button>
+      <button class="button button-small" type="submit">Upload document</button>
     </form>
   </section>
 {% endmacro %}

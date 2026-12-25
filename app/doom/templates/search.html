@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import kind_badge, empty_state, count_of %}
+{% from "_macros.html" import kind_badge, empty_state, count_of, photo_adder %}
 {% block title %}{{ ('Search: ' ~ term) if term else 'Search' }} — DOOM{% endblock %}
 
 {% block content %}
@@ -59,6 +59,7 @@
             {% else %}
               <span class="badge badge-unfiled">unfiled</span>
             {% endif %}
+            {{ photo_adder("item", item, compact=True) }}
           </li>
         {% endfor %}
       </ul>
@@ -69,4 +70,8 @@
     <section class="panel">{{ empty_state("Nothing matched.") }}</section>
   {% endif %}
 {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/photo-add.js') }}"></script>
 {% endblock %}

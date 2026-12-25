@@ -148,6 +148,15 @@ def test_capture_share_and_open(browser, owner, size):
     page.get_by_role("link", name=thing).first.click()
     page.wait_for_url(re.compile(r"/items/[0-9a-f-]{36}$"))
     assert_readable(owner, "item page")
+
+    # Add a second photo from the item page. It uploads the moment it is
+    # chosen, with no Upload click, and the page reloads with both (#47).
+    page.locator("form[data-photo-add] input[data-photo-input]").first.set_input_files(
+        files=[{"name": "front.png", "mimeType": "image/png", "buffer": tiny_png()}],
+    )
+    page.locator(".gallery-item").nth(1).wait_for()
+    assert page.locator(".gallery-item").count() == 2
+
     page.get_by_role("link", name="Label & share").click()
     page.check("#enabled")
     page.get_by_role("button", name="Save sharing").click()
