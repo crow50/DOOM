@@ -43,7 +43,7 @@ Never list these as present. The issue is where the design lives.
 | Item | Meant for | Issue |
 |---|---|---|
 | Per-tenant data keys | Envelope encryption of a customer's data, if hosted tenancy ever exists (it is out of scope: D-58 and the #68 decision say each customer gets a stack of their own) | #66 |
-| Release signing identity | Signing images and releases so an operator can verify what they run | #84 |
+| Release signing identity | Signing images and releases so an operator can verify what they run | #85 |
 | Column-level `REVOKE` on `users.totp_secret_enc` | Keeps a future admin database role from selecting the sealed seed at all | #69 |
 | Encrypted uploads at rest | The uploads volume | #66 |
 
