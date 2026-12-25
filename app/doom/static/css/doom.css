@@ -514,3 +514,5 @@ input[type="date"] { color-scheme: dark; }
 
 .plain-list { list-style: none; margin: 0.5rem 0; padding: 0; }
 .plain-list li { padding: 0.35rem 0; border-bottom: 1px solid var(--line); display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+
+.thumb { border-radius: 4px; object-fit: cover; vertical-align: middle; }

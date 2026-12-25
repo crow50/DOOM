@@ -180,13 +180,13 @@ def saved_address(name: str) -> str | None:
 
 
 class TestRedirects:
-    def test_authenticated_root_goes_to_the_app_not_the_signup_page(
+    def test_authenticated_root_is_the_home_page_not_the_signup_page(
         self, client, alice
     ):
         login(client, "alice")
         response = client.get("/")
-        assert response.status_code == 302
-        assert "/locations/" in response.headers["Location"]
+        assert response.status_code == 200          # the dashboard (#46), not a redirect
+        assert b"Create an account" not in response.data and b"Home" in response.data
 
     def test_anonymous_root_still_shows_the_landing_page(self, client):
         assert client.get("/").status_code == 200
