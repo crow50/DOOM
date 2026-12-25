@@ -293,6 +293,8 @@ applicable.
 | Caddy | an ACME directory | HTTPS | ACME account key | **only** when `DOOM_DOMAIN` is a public name |
 | `clamav` | database.clamav.net | HTTPS | ClamAV's own CVD signature verification | signature updates, periodic |
 | `web` | `clamav:3310` | clamd `INSTREAM` protocol over an internal-only Docker network | — | every upload |
+| `web` | the operator's GlitchTip (`sentry-glitchtip:8000`) | HTTP, on an internal-only Docker network (`doom-telemetry`) | a public ingest key in the DSN | **only** when `SENTRY_DSN` is set **and** the operator has attached `web` to `doom-telemetry` (D-57) |
+| `web` | the operator's Umami (`umami:3000`) | HTTP, same network | the site id | **only** when `UMAMI_URL` and `UMAMI_WEBSITE_ID` are set **and** `web` is on `doom-telemetry` (D-57) |
 
 The second row is optional and operator-chosen: a homelab that already runs
 Traefik or its own Caddy as the thing holding certificates can put it in front
@@ -304,8 +306,12 @@ to a publicly trusted certificate, and `evidence/proxy-client-ip.txt` records
 that declaring a proxy is what changes the behaviour and that the default
 ignores a forged chain.
 
-There is no telemetry, no analytics, no error-reporting service, no CDN, no
-webfont and no third-party script. A page this application serves makes
+By default there is no telemetry, no analytics, no error-reporting service, no
+CDN, no webfont and no third-party script. The two rows above are the
+exception, opt-in by the operator, to the operator's own services on the same
+host (D-57): error reports carry an exception type and a stack, and usage
+counts carry a fixed feature name, with no request, user, IP address or
+content (`app/doom/telemetry.py`, `docs/TELEMETRY.md`). A page this application serves makes
 requests to its own origin and nowhere else, which is what `connect-src 'self'`
 in the CSP states and what the absence of any external `<script>` or `<link>`
 in the templates enforces.
@@ -323,6 +329,15 @@ reach it, and `internal`, which carries the database and the cache. It has no
 route off the host. An SSRF in the application therefore has nowhere to go,
 which is worth more than the validation in `security/lookup.py` because it
 holds even when that validation is wrong.
+
+**The telemetry route keeps the deny-all.** It is a third network, `doom-telemetry`,
+created with `--internal` (no route to the internet or the LAN) and attached by
+the operator through `docker-compose.override.yml` (`docker-compose.override.example.yml`).
+The only things on it are `web`, GlitchTip and Umami, so `web` still reaches
+no address off the host. It does reach those two services' full web interfaces
+and APIs, both behind their own logins, which is the price of not building a
+relay; the traffic is plain HTTP inside that network, an exception to the
+internal-TLS rule recorded in D-57.
 
 Enabling `BARCODE_LOOKUP_PROVIDER` requires adding the `edge` network back to
 the `web` service in `docker-compose.yml`. That is deliberately a change an

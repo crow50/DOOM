@@ -252,6 +252,25 @@ WORKSPACE_NAME_MAX = 80
 #: period when an owner switches it on (D-55). Offboarding stays an explicit
 #: admin action that revokes sessions at once.
 INACTIVITY_LOCKOUT_DAYS_DEFAULT = 90
+INACTIVITY_LOCKOUT_DAYS_MAX = 3650
+
+#: How long a trashed item can be restored before it becomes eligible to be purged for
+#: good (#75, D-58). A setting with this default; there is no scheduler, so eligible is
+#: not purged until someone empties the trash or runs ``flask purge-trash``.
+TRASH_RETENTION_DAYS_DEFAULT = 30
+TRASH_RETENTION_DAYS_MAX = 3650
+
+#: An invitation is a single-use code the inviter hands over in person. It expires,
+#: and only its hash is stored, so a database read cannot be turned into a way in.
+INVITE_LIFETIME_DAYS = 7
+INVITE_CODE_BYTES = 18
+JOIN_RATE_LIMIT = "10 per hour"
+#: The roles an invitation can grant. Owner is reached by promoting a member, which
+#: asks for the password again, never by an invitation.
+INVITE_ROLES = ("manager", "member", "read_only")
+ROLE_LABELS = {
+    "owner": "Owner", "manager": "Manager", "member": "Member", "read_only": "Read-only",
+}
 
 #: Shown beside each option in the form.  The distinction has to be visible at
 #: the point of choosing, or it is not really a distinction.

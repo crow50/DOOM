@@ -76,6 +76,7 @@ def record_audit(
     object_id: str | None = None,
     detail: str | None = None,
     actor_id=None,
+    workspace_id=None,
     commit: bool = False,
     session=None,
     strict: bool = False,
@@ -94,6 +95,11 @@ def record_audit(
     (D-45): the failure is raised as :class:`AuditFailed` and the caller's
     session is left alone, so the caller - not this function - decides to roll
     back, and no success is reported over a lost row.
+
+    ``workspace_id`` names the workspace the event belongs to. Left out, it is the
+    workspace the signed-in person is acting in, when there is one; an event with no
+    signed-in person (a failed sign-in) has none. Pass it when the event is about a
+    different workspace than the one being acted in (switching, joining, leaving).
     """
     from ..models import GENESIS_HASH, AuditLog, utcnow
 
@@ -107,6 +113,9 @@ def record_audit(
                 actor_username = current_user.username
         elif actor_id is not None:
             actor_username = _username_for(actor_id, sess)
+
+        if workspace_id is None:
+            workspace_id = _acting_workspace()
 
         # Serialise appends. Two concurrent writers would otherwise read the
         # same head and produce two rows claiming the same predecessor, forking
@@ -132,6 +141,7 @@ def record_audit(
             # Trustworthy only because ProxyFix rewrites remote_addr from the
             # single X-Forwarded-For hop Caddy overwrites (T-07).
             ip=request.remote_addr if has_request_context() else None,
+            workspace_id=workspace_id,
             seq=next_seq,
             prev_hash=prev_hash,
             created_at=utcnow(),
@@ -157,6 +167,22 @@ def record_audit(
             sess.rollback()
         except Exception:
             pass
+
+
+def _acting_workspace():
+    """The workspace the signed-in person is acting in, or None.
+
+    Never raises: working out which workspace an event belongs to must not be able to
+    stop the event being recorded.
+    """
+    try:
+        if has_request_context() and getattr(current_user, "is_authenticated", False):
+            from ..workspaces import current_workspace_id
+
+            return current_workspace_id()
+    except Exception:  # noqa: BLE001
+        logger.warning("audit_workspace_lookup_failed")
+    return None
 
 
 def _username_for(actor_id, session=None) -> str | None:

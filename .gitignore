@@ -42,3 +42,5 @@ smoke/artifacts/
 
 # Review screenshots (python tools/screenshots.py)
 /screenshots/
+# The operator's own compose overrides (see docker-compose.override.example.yml).
+docker-compose.override.yml

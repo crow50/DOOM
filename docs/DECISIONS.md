@@ -2326,14 +2326,92 @@ confirmed on #67 as "confirm 67".
 This sits inside the "a stack each" decision (#68): a workspace is the household or organisation one stack
 serves, and no cross-customer row-level security is involved.
 
-**What is built (Planned, not enforced).** The `workspaces` and `workspace_members` tables, the role names as
-a database enum, the two lockout settings with their defaults, a personal workspace for every user made by
-the migration, by registering and by `flask seed`. Nothing reads them: who can see what is exactly as before.
-The threat model's controls for roles stay **Planned** until the route-by-role matrix passes.
+**What is built.** The `workspaces` and `workspace_members` tables, the role names as a database enum, the
+two lockout settings with their defaults, and **the workspace owns the data**: `workspace_id` on locations,
+items, attachments and NFC tags, every read scoped by it (the single `authz` helpers, movements, uploads,
+the location tree and the NFC and account pages), and `owner_id` kept as "created by". Every user gets a
+personal workspace from the model layer the moment the user exists, and a row made without a workspace is
+filed under its creator's, so no creation path can forget either. The migration puts every existing row in
+its creator's workspace. Each user is the only member of their own workspace, so **who can see what is
+exactly as before**. The threat model's controls for roles stay **Planned** until the route-by-role matrix
+passes.
 
-**Still to build, in order:** the role checks and route-by-role matrix; moving `owner_id` to the workspace on
-locations, items, attachments and NFC tags; inviting and offboarding members; the inactivity lockout itself;
-audit events carrying the workspace.
+Two things to know. A bulk `insert()` skips the model hook, so it must name the workspace (one test did).
+And `owner_id` still has `ON DELETE CASCADE` to the user: deleting a user would delete what they created. No
+route deletes users today; when one is built, `owner_id` must become nullable first so a leaving member does
+not take the inventory with them.
+
+The migration guard (D-53) learned one thing for this: an `UPDATE` whose every assigned column is guarded by
+its own top-level `IS NULL` only fills empty cells, so it is additive and needs no confirmation.
+
+**Still to build, in order:** the role checks and route-by-role matrix; inviting, offboarding and switching
+between workspaces; the inactivity lockout itself; audit events carrying the workspace.
+
+**Roles are enforced (2026-12-24, part 3).** `app/doom/security/roles.py` holds one table of every endpoint and the
+permission it needs, and a request hook refuses before any view runs. Deny by default: a route that is not in the
+table, or a method it does not list, is a 403, so a new route is unusable until someone classifies it, and a test
+fails until they do. A role below the minimum gets 403 (not 404: the object is already visible to them, so there is
+nothing to hide) and leaves a `permission_denied` audit row. What each role may do:
+
+| Role | May |
+|---|---|
+| read-only | look at everything in the workspace |
+| member | also create, edit, move, check out, upload, link, tag and capture |
+| manager | also delete, and turn sharing on or rotate a share link (what leaves the workspace) |
+| owner | also manage the workspace itself: members and settings (nothing to manage yet) |
+
+The session may carry a workspace to act in, but it is only a request: it is checked against the memberships the
+database holds, so a forged id falls back to the person's own workspace. `tests/test_roles.py` writes the expected
+minimum role for every route and method by hand, apart from the table, so loosening one has to be done in both.
+Still no way to give anyone a role other than owner of their own workspace: inviting, offboarding and switching are
+next, then the inactivity lockout and audit events carrying the workspace.
+
+**Members, invitations and offboarding (2026-12-24, part 4).** There is no email in DOOM, so a person is added by
+**a single-use invitation code**: an owner picks a role (manager, member or read-only; never owner), confirms with
+their password, and is shown a code **once**. Only its SHA-256 is stored (144 bits from the CSPRNG, so a fast hash is
+enough), it expires after 7 days, and an owner can revoke it. The invitee signs in, pastes it under *Join a
+workspace*, and gets exactly that role. Unknown, used, revoked and expired codes all give one answer, joining is rate
+limited, and redeeming takes a row lock so two people cannot spend one code. Owners are made by promoting a member,
+which asks for the password again.
+
+**Removing a member ends their sessions straight away**, not when a cookie runs out, and keeps what they added: the
+workspace owns the inventory. A workspace always keeps at least one owner: the last owner cannot be demoted, removed
+or leave. Anyone can leave a workspace they are in, and a person who belongs to several chooses which one they are
+acting in; the choice is only a request and is checked against the memberships in the database. Members and
+invitations are looked up inside the workspace being acted in, so an id from another workspace is a 404.
+
+Still to build: the inactivity lockout itself (a setting, off by default, 90 days when on) and audit events that carry
+the workspace. Not done on purpose: the page does not hide buttons by role beyond the member-management ones, because
+every refusal is enforced on the server; a read-only member may still see a button that answers 403.
+
+**The inactivity lockout (2026-12-24, part 5).** A workspace setting, **off by default, 90 days when an owner switches it
+on** (1 to 3,650). It is checked **at sign-in, against the previous sign-in**: a member who comes back after the period
+is locked out of that workspace on arrival, and **the lock is sticky**. Signing in again does not lift it, only an owner's
+*Reactivate* does, because a lock that the locked person's next sign-in undid would catch nobody. The period runs from the
+later of their last sign-in and the day they joined, so someone who never signed in is measured from joining. A locked
+member keeps their row, is treated as not being in the workspace (their session falls back to their own workspace), and
+the lock and the reactivation are audited. Household accounts are not special-cased.
+
+**One exception, chosen on purpose: owners are never locked.** The only owner of a workspace who is away for the period
+would otherwise lock themselves out of their own data with nobody left to reactivate them, and an owner is the person who
+offboards, so the backstop is for everyone else. The consequence is that an owner who has left and was never removed is
+not caught by it; removing owners stays a manual step (demote, then remove).
+
+Still to build: audit events that carry the workspace.
+
+**Audit events carry the workspace (2026-12-24, part 6, the last).** `audit_log` has a nullable `workspace_id`, set to
+the workspace the signed-in person is acting in (or named explicitly when the event is about a different one:
+switching, joining, leaving, a lockout). An event with nobody signed in, such as a failed sign-in, has none. Like
+`actor_user_id` it has no foreign key, so the trail outlives the workspace. **It is inside the hash chain**, so
+rewriting which workspace an event belongs to is detected. **Rows written before it existed still verify**: a row without
+a workspace serialises exactly as it always did, and one with a workspace appends a `ws:<id>` part, so no earlier hash
+changed and `make audit-verify` passes across both shapes. Working out the workspace cannot stop an event being
+recorded: a failed lookup records the event without one. There is no page that reads a workspace's trail yet; the
+column and its index are there for it.
+
+With this, #67 is built as D-55 decided it: roles, the workspace owning the data, invitations, offboarding and
+switching, the inactivity lockout, and audit events with the workspace. What it does not do, so it is not claimed:
+row-level security across tenants (#68), the admin and user mode split (#69) and SSO (#73), which build on this.
 
 ---
 
@@ -2366,3 +2444,82 @@ backs up in the clear, with a loud message, so a person who has not saved a key 
 backups. The key is not made by `make init`, because `init` is non-interactive and a key nobody saw is worse than
 none. Splitting the key between two people, and the key inventory (#61), are not built. The private key is not
 passphrase-protected: it is meant to live on paper.
+
+---
+
+## D-57 — Optional error reports and feature counts, over an internal-only network
+
+DOOM can report errors to a Sentry-compatible receiver (GlitchTip) and count which
+features are used (Umami). Both are **off** until the operator sets
+`SENTRY_DSN`, or `UMAMI_URL` and `UMAMI_WEBSITE_ID`, and neither carries
+identity, request data or content (`app/doom/telemetry.py`, `docs/TELEMETRY.md`).
+
+**The question** was how an application with no route off the host may reach two
+services on that same host without losing the deny-all of ASVS 5.0.0-13.2.4 and
+13.2.5.
+
+**Decided: a shared, internal-only Docker network.** The operator creates
+`doom-telemetry` with `--internal` and attaches `web`, GlitchTip and Umami to it
+(`docker-compose.override.example.yml`). Nothing on it has a route to the
+internet or the LAN, so `web` still reaches no address off the host.
+
+**Why not the alternatives.**
+
+- *A forwarding container* would show `web` only the two paths it needs, which is
+  tighter. It is also one more component to write, update and scan. The
+  receivers are the operator's own and sit behind logins, so the saving was not
+  worth the part.
+- *Adding `edge` to `web`* gives the application full outbound access, including
+  the LAN, which is what this stack avoids and what an SSRF would use.
+
+**What it costs.** `web` can now reach GlitchTip's and Umami's full interfaces
+and APIs, behind their own logins, and the traffic is plain HTTP, since both are
+off-the-shelf images without the stack's internal CA. That is an exception to
+the internal-TLS rule (ASVS 5.0.0-12.3.1), accepted because the network has no
+other member, the payload carries nothing sensitive, and the ingest key is a
+public one. If either receiver ever holds something the application should not
+be able to reach, use the forwarding container instead.
+
+**The base file is unchanged.** `docker-compose.yml` still puts `web` on `proxy`
+and `internal` only. The telemetry network lives in the operator's own
+`docker-compose.override.yml`, so a reviewer sees it and a default install never
+has it.
+
+---
+
+## D-58 - Deleting an item moves it to the trash; purging is the only real deletion
+
+**Status: Accepted, 2026-12-24, built 2026-12-25** (#75). EJ accepted: retention **30 days**, and **purge is an audit
+event**.
+
+Deleting an item used to erase it, its history and its photos at once, with nothing to undo. The audit trail is
+hash-chained and never rewritten (T-45), so "forgiving delete" and "never erase history" had to be reconciled.
+Now **delete flags the item** (`items.deleted_at`) and moves it to a trash; **undo** clears the flag; **purge** is a
+real deletion. All three are audit events (`item_trashed`, `item_restored`, `item_purged`) and `make audit-verify`
+passes across them. The audit trail is the one place a purged item's name survives.
+
+**One rule hides it everywhere.** A listener adds `deleted_at IS NULL` to every SELECT that touches Item, so lists,
+search, locations and their counts, labels, share links, movements and checkouts all skip a trashed item without each
+having to remember. A share link to a trashed item stops working. Only the trash page, restore and purge ask for
+trashed rows (`include_trashed=True`). Relationship loads are deliberately not filtered, so deleting a location still
+sees every item under it. A trashed item's photos stay on disk but are not served.
+
+**The quota still counts them.** Storage is counted from attachments, which a trashed item keeps, so trashing frees
+nothing and is not a way round the quota (T-46). Purging releases it.
+
+**Retention is a setting, 30 days by default** (`TRASH_RETENTION_DAYS`, 1 to 3,650). After that an item is *eligible*;
+nothing purges it by itself. **There is no scheduler in DOOM**, so purging is manual: an owner or manager uses
+*Empty trash* (which purges only eligible items, never the newer ones) or the operator runs `flask purge-trash` (every
+workspace). An automatic purge would need something to run that command on a schedule: a cron entry on the host, or a
+small container beside the stack. That is left out on purpose.
+
+**Roles.** Anyone who can view the workspace can see its trash; putting an item back is an edit (member and up); emptying
+the trash is a delete (manager and up), as deleting already was.
+
+**What it does to a location.** Deleting a location sets the location of the items in it to none (the database does this),
+and that includes trashed items: they survive, unfiled, and come back unfiled if restored. They are not deleted with the
+location.
+
+**Not done, on purpose:** trash for locations, bulk undo, a per-user retention, and a way to purge something *before*
+it is eligible (a person who needs an item gone now has no button for it; the shortest wait is one day, by setting
+`TRASH_RETENTION_DAYS=1`).

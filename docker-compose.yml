@@ -140,6 +140,13 @@ services:
       GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
       GUNICORN_THREADS: ${GUNICORN_THREADS:-4}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # Telemetry is off while these are empty. Setting them is not enough on
+      # its own: this service has no route off the host, so a receiver must be
+      # reachable from `internal` or `proxy` - see docs/TELEMETRY.md.
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+      UMAMI_URL: ${UMAMI_URL:-}
+      UMAMI_WEBSITE_ID: ${UMAMI_WEBSITE_ID:-}
     volumes:
       # Writable island in an otherwise read-only filesystem.
       - uploads:/var/lib/doom/uploads:rw

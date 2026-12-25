@@ -577,6 +577,58 @@ class TotpConfirmForm(FlaskForm):
     submit = SubmitField("Turn on two-factor sign-in")
 
 
+class WorkspaceActionForm(FlaskForm):
+    """Nothing but the CSRF token: for a button that acts on an id taken from the URL."""
+
+
+class SwitchWorkspaceForm(FlaskForm):
+    workspace_id = HiddenField(validators=[InputRequired()])
+
+
+class InviteForm(FlaskForm):
+    """Create an invitation. The password again, because the code is a way into the data."""
+
+    role = SelectField(
+        "Role", choices=[(r, v.ROLE_LABELS[r]) for r in v.INVITE_ROLES], default="member",
+        validators=[InputRequired()],
+    )
+    current_password = PasswordField(
+        "Your password", validators=[InputRequired()],
+        render_kw={"autocomplete": "current-password"},
+    )
+    submit = SubmitField("Create invitation")
+
+
+class JoinForm(FlaskForm):
+    code = StringField(
+        "Invitation code", validators=[InputRequired(), Length(max=128)], filters=[strip],
+        render_kw={"autocomplete": "off", "autocapitalize": "off", "spellcheck": "false"},
+    )
+    submit = SubmitField("Join")
+
+
+class MemberRoleForm(FlaskForm):
+    role = SelectField(
+        "Role", choices=[(r, v.ROLE_LABELS[r]) for r in v.WORKSPACE_ROLES],
+        validators=[InputRequired()],
+    )
+    #: Asked only when promoting to owner.
+    current_password = PasswordField(
+        "Your password", validators=[Optional()],
+        render_kw={"autocomplete": "current-password"},
+    )
+    submit = SubmitField("Change")
+
+
+class WorkspaceSettingsForm(FlaskForm):
+    inactivity_lockout_enabled = BooleanField("Lock out members who stay away")
+    inactivity_lockout_days = IntegerField(
+        "Days without signing in",
+        validators=[InputRequired(), NumberRange(min=1, max=v.INACTIVITY_LOCKOUT_DAYS_MAX)],
+    )
+    submit = SubmitField("Save")
+
+
 class TotpDisableForm(FlaskForm):
     """Both factors to remove a factor.
 

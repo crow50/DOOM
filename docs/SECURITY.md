@@ -214,7 +214,7 @@ reasoning in D-43.
 | T-40 SSRF via lookup | Provider from a dict in code; `allow_redirects=False`; non-global ranges blocked | `security/lookup.py` |
 | T-41 Hostile upstream | Timeouts, 256 KB cap, expected keys only, own length limits | `security/lookup.py` |
 | T-42 Third-party disclosure | Off by default; opt-in; every call audited | `config.py`, `blueprints/items.py` |
-| T-46 Disk exhaustion | Per-account quota checked before write | `security/uploads.py` |
+| T-46 Disk exhaustion | Per-account quota checked before write; a trashed item's files keep counting until purge | `security/uploads.py`, `trash.py` |
 | T-47 Shared-blob inference | Dedup scoped per owner, never global | `security/uploads.py` |
 | T-45 Audit tampering | Hash chain + `UPDATE`/`DELETE` revoked from the app role | `security/audit.py`, `db/init/01-roles.sh` |
 | T-44 Search scope | Both halves built on `owned_query()` | `blueprints/search.py` |

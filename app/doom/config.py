@@ -182,6 +182,20 @@ def _redis_url() -> str:
     )
 
 
+def _bounded_int(name: str, default: int, low: int, high: int) -> int:
+    """An integer setting that must sit in ``low..high``; refuses to start otherwise."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ConfigError(f"{name} must be a whole number, got {raw!r}.") from None
+    if not low <= value <= high:
+        raise ConfigError(f"{name} must be between {low} and {high}, got {value}.")
+    return value
+
+
 def _flag(name: str, default: bool = False) -> bool:
     return os.environ.get(name, str(default)).strip().lower() in {"1", "true", "yes", "on"}
 
@@ -246,6 +260,11 @@ class Config:
     MAX_CONTENT_LENGTH = v.UPLOAD_MAX_BYTES
     UPLOAD_DIR = os.environ.get("UPLOAD_DIR", "/var/lib/doom/uploads")
 
+    #: Days a trashed item can be restored before it may be purged (#75, D-58).
+    TRASH_RETENTION_DAYS = _bounded_int(
+        "TRASH_RETENTION_DAYS", v.TRASH_RETENTION_DAYS_DEFAULT, 1, v.TRASH_RETENTION_DAYS_MAX
+    )
+
     # --- antivirus scanning (ASVS 5.0.0-5.4.3) -------------------------------
     # Same trust model as db and cache: clamd sits on the internal,
     # no-route-off-host network, so its hostname is fixed by
@@ -265,6 +284,16 @@ class Config:
     # code. It is not a URL, and no request can make it one: the user supplies
     # a barcode (a parameter), never a destination (T-40).
     BARCODE_LOOKUP_PROVIDER = os.environ.get("BARCODE_LOOKUP_PROVIDER", "").strip() or None
+
+    # --- telemetry (opt-in, off by default) ---------------------------------
+    # Empty means nothing is sent. See doom/telemetry.py for what is and is
+    # never sent, and docs/TELEMETRY.md for the egress decision it needs. The
+    # DSN's key is a public ingest key, not a credential, but it can still be
+    # read from a file like every other setting here (SENTRY_DSN_FILE).
+    SENTRY_DSN = _read_secret("SENTRY_DSN")
+    SENTRY_ENVIRONMENT = os.environ.get("SENTRY_ENVIRONMENT", "production").strip() or "production"
+    UMAMI_URL = os.environ.get("UMAMI_URL", "").strip()
+    UMAMI_WEBSITE_ID = os.environ.get("UMAMI_WEBSITE_ID", "").strip()
 
     # --- logging ------------------------------------------------------------
     LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()

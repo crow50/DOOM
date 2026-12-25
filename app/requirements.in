@@ -26,3 +26,6 @@ qrcode
 
 requests
 python-dotenv
+
+# --- telemetry (opt-in; see doom/telemetry.py) ---
+sentry-sdk

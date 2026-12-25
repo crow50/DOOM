@@ -21,7 +21,6 @@ from .config import app_db_role
 from .extensions import db
 from .models import Location, User, utcnow
 from .security.revocation import end_sessions
-from .workspaces import create_personal_workspace
 from .security.passwords import (
     PasswordPolicyError,
     check_policy,
@@ -199,6 +198,20 @@ def register_cli(app: Flask) -> None:
         click.echo(result.summary())
         _apply_db_grants()
 
+    @app.cli.command("purge-trash")
+    def purge_trash() -> None:
+        """Permanently delete trashed items that are past retention, in every workspace.
+
+        There is no scheduler (D-58), so nothing purges by itself: the "Empty trash"
+        button does it for one workspace, and this does it for all of them. Run it from
+        cron or by hand. Items trashed less than ``TRASH_RETENTION_DAYS`` ago are never
+        touched. Each purge is an audit event.
+        """
+        from . import trash
+
+        purged = trash.purge_eligible(None)
+        click.echo(f"Purged {purged} item(s) past {app.config['TRASH_RETENTION_DAYS']} days.")
+
     @app.cli.command("seed")
     def seed() -> None:
         """Create a demo account and a small warehouse tree.
@@ -256,7 +269,7 @@ def register_cli(app: Flask) -> None:
             last_login_at=utcnow(),
         )
         db.session.add(user)
-        create_personal_workspace(user)
+        db.session.flush()
 
         # Demonstrates all four tiers, including a shelf sitting directly in a
         # zone (no intervening building) and an item parked straight in a zone -

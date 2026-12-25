@@ -7,6 +7,7 @@ import logging
 from flask import Flask
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+from . import telemetry
 from . import validation as v
 from .build_info import build_info
 from .config import Config, ConfigError
@@ -43,8 +44,13 @@ def create_app(config_object: type[Config] = Config) -> Flask:
     _init_extensions(app)
     security_headers.init_app(app)
     _register_blueprints(app)
+    # Deny by default: no route runs unless the role table allows it (#67).
+    from .security import roles
+    app.before_request(roles.enforce_route_access)
+    app.add_template_global(roles.can, "can")
     _register_template_globals(app)
     _register_cli(app)
+    telemetry.init_app(app, version=__version__)
 
     build = build_info()
     logger.info(
@@ -90,7 +96,7 @@ def _init_extensions(app: Flask) -> None:
 def _register_blueprints(app: Flask) -> None:
     from .blueprints import (
         account, auth, errors, files, items, labels, links, locations, main, nfc,
-        search, share,
+        search, share, workspaces,
     )
 
     errors.init_app(app)
@@ -105,6 +111,7 @@ def _register_blueprints(app: Flask) -> None:
     app.register_blueprint(nfc.bp)
     app.register_blueprint(account.bp)
     app.register_blueprint(search.bp)
+    app.register_blueprint(workspaces.bp)
 
 
 def _register_template_globals(app: Flask) -> None:

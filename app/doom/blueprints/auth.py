@@ -27,7 +27,7 @@ from ..security import totp
 from ..security.passwords import hash_password, needs_rehash, verify_password
 from ..security.reauth import reauthenticate
 from ..security.redirects import safe_redirect_target
-from ..workspaces import create_personal_workspace
+from ..workspaces import lock_inactive_memberships
 
 logger = logging.getLogger(__name__)
 
@@ -209,8 +209,6 @@ def register():
                 password_hash=hash_password(form.password.data),
             )
             db.session.add(user)
-            # Every account starts as the owner of a workspace of its own (#67).
-            create_personal_workspace(user)
             record_audit(
                 action="register", object_type="user", actor_id=None,
                 detail=f"created {username}",
@@ -415,6 +413,8 @@ def _finish_login(user: User) -> None:
 
     user.failed_login_count = 0
     user.locked_until = None
+    # Before the time below is overwritten: the lockout asks how long they were away.
+    lock_inactive_memberships(user, user.last_login_at)
     user.last_login_at = utcnow()
 
     _enforce_session_cap(user)

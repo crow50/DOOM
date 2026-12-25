@@ -18,6 +18,7 @@ from ..extensions import db, limiter
 from ..forms import ConfirmForm, DocLinkForm, LocationForm
 from ..location_tree import LocationTree, TreeError, child_depth
 from ..models import Attachment, DocLink, Item, Location
+from ..workspaces import current_workspace_id
 from ..security.audit import record_audit
 from ..security.authz import get_owned_or_404, owned_query
 from ..security.uploads import blobs_of, delete_orphaned
@@ -61,7 +62,7 @@ def index():
     # and belongs on the Items screen, which is where it is now surfaced.
     unassigned_count = db.session.scalar(
         select(func.count()).select_from(Item).where(
-            Item.owner_id == current_user.id, Item.location_id.is_(None)
+            Item.workspace_id == current_workspace_id(), Item.location_id.is_(None)
         )
     )
 
@@ -89,7 +90,7 @@ def _contents_previews(limit_per_node: int = 4) -> dict:
 
     rows = db.session.execute(
         select(Item.id, Item.location_id)
-        .where(Item.owner_id == current_user.id, Item.location_id.is_not(None))
+        .where(Item.workspace_id == current_workspace_id(), Item.location_id.is_not(None))
     ).all()
 
     # Roll counts up the tree so a site shows everything beneath it.
@@ -101,7 +102,7 @@ def _contents_previews(limit_per_node: int = 4) -> dict:
         select(Attachment.id, Item.location_id)
         .join(Item, Item.id == Attachment.item_id)
         .where(
-            Attachment.owner_id == current_user.id,
+            Attachment.workspace_id == current_workspace_id(),
             Attachment.kind == "photo",
             Item.location_id.is_not(None),
         )
@@ -198,6 +199,7 @@ def create():
         # visibility simply has nothing to bind to (T-10).
         location = Location(
             owner_id=current_user.id,
+            workspace_id=current_workspace_id(),
             parent_id=parent.id if parent else None,
             kind=form.kind.data,
             name=form.name.data,

@@ -3055,7 +3055,7 @@
       "level": 2,
       "requirement": "Verify that all communication needs for the application are documented. This must include external services which the application relies upon and cases where an end user might be able to provide an external location to which the application will then connect.",
       "status": "Met",
-      "rationale": "POLICIES.md section 9 tabulates every connection the application makes, in both directions, with the protocol, what authenticates it and when it happens. It states that there is no telemetry, no analytics, no error-reporting service, no CDN, no webfont and no third-party script, and it answers the requirement's specific question about user-supplied destinations: there is one external service, the user supplies a barcode rather than a destination, and the provider comes from a dict in code selected by an operator-set value.",
+      "rationale": "POLICIES.md section 9 tabulates every connection the application makes, in both directions, with the protocol, what authenticates it and when it happens. It states that by default there is no telemetry, no analytics, no error-reporting service, no CDN, no webfont and no third-party script, and tabulates the two opt-in exceptions (error reports to the operator's own GlitchTip, feature counts to the operator's own Umami, over an internal-only network, D-57), and it answers the requirement's specific question about user-supplied destinations: there is one external service, the user supplies a barcode rather than a destination, and the provider comes from a dict in code selected by an operator-set value.",
       "evidence": [
         "docs/security/POLICIES.md",
         "docker-compose.yml",
@@ -3121,7 +3121,7 @@
       "level": 2,
       "requirement": "Verify that an allowlist is used to define the external resources or systems with which the application is permitted to communicate (e.g., for outbound requests, data loads, or file access). This allowlist can be implemented at the application layer, web server, firewall, or a combination of different layers.",
       "status": "Met",
-      "rationale": "Expressed as a deny-all, which is the only version of an allowlist that cannot be incomplete. The application container sits on two internal-only Docker networks and has no route off the host: it can reach the database and the cache, Caddy can reach it, and that is the entire set of destinations that exist. At the application layer there is additionally an allowlist of barcode providers in code, but that is now the inner of two layers rather than the only one. Enabling outbound access means adding the edge network back to the service in docker-compose.yml, which is a reviewable change rather than a default.",
+      "rationale": "Expressed as a deny-all, which is the only version of an allowlist that cannot be incomplete. The application container sits on two internal-only Docker networks and has no route off the host: it can reach the database and the cache, Caddy can reach it, and that is the entire set of destinations that exist. At the application layer there is additionally an allowlist of barcode providers in code, but that is now the inner of two layers rather than the only one. Enabling outbound access means adding the edge network back to the service in docker-compose.yml, which is a reviewable change rather than a default. The optional telemetry route (D-57) adds only a second internal-only network that holds the operator's GlitchTip and Umami, so it adds no route off the host.",
       "evidence": [
         "docker-compose.yml",
         "docs/security/POLICIES.md",
@@ -3137,7 +3137,7 @@
       "level": 2,
       "requirement": "Verify that the web or application server is configured with an allowlist of resources or systems to which the server can send requests or load data or files from.",
       "status": "Met",
-      "rationale": "Same control as 13.2.4, read from the server's side: the web container has no egress route, so there is no destination it can send a request to or load a file from beyond the two services on its internal networks. This is the layer the requirement asks for - configured at the infrastructure rather than in the application - and it is what makes an SSRF in the lookup path reach nothing, which matters because the DNS-rebinding defect in that path is not closed.",
+      "rationale": "Same control as 13.2.4, read from the server's side: the web container has no egress route, so there is no destination it can send a request to or load a file from beyond the two services on its internal networks (and, if the operator enables the optional telemetry network of D-57, the operator's GlitchTip and Umami on a network with no route off the host). This is the layer the requirement asks for - configured at the infrastructure rather than in the application - and it is what makes an SSRF in the lookup path reach nothing, which matters because the DNS-rebinding defect in that path is not closed.",
       "evidence": [
         "docker-compose.yml",
         "docs/security/POLICIES.md"
@@ -3327,7 +3327,7 @@
       "level": 2,
       "requirement": "Verify that defined sensitive data is not sent to untrusted parties (e.g., user trackers) to prevent unwanted collection of data outside of the application's control.",
       "status": "Met",
-      "rationale": "No data is sent to any third party, because there is no third party: no analytics, no trackers, no error-reporting service, no CDN, no webfont, no third-party script or stylesheet. The CSP states it - connect-src 'self', script-src 'self', style-src 'self', form-action 'self' - and the deny-all network position enforces it, since the application container has no route off the host at all. Referrer-Policy: same-origin additionally means a URL is not disclosed to a site a user clicks through to.",
+      "rationale": "No data is sent to any third party, because there is no third party: no third-party analytics, no trackers, no third-party error-reporting service (the optional, off-by-default reports and counts go to the operator's own GlitchTip and Umami over an internal-only network and carry no identity, request or content, D-57), no CDN, no webfont, no third-party script or stylesheet. The CSP states it - connect-src 'self', script-src 'self', style-src 'self', form-action 'self' - and the deny-all network position enforces it, since the application container has no route off the host at all. Referrer-Policy: same-origin additionally means a URL is not disclosed to a site a user clicks through to.",
       "evidence": [
         "app/doom/security/headers.py",
         "docker-compose.yml",
