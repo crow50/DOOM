@@ -192,6 +192,17 @@
             {% endif %}
             <figcaption>
               <span class="filename">{{ a.original_name }}</span>
+              {% if node_type == 'item' and a.kind == 'photo' %}
+                {% if node.primary_photo and node.primary_photo.id == a.id %}
+                  <span class="badge">cover</span>
+                {% else %}
+                  <form class="inline-form" method="post"
+                        action="{{ url_for('files.set_cover', attachment_id=a.id) }}">
+                    {{ confirm_form.hidden_tag() }}
+                    <button class="linkish" type="submit">make cover</button>
+                  </form>
+                {% endif %}
+              {% endif %}
               <form class="inline-form" method="post"
                     action="{{ url_for('files.delete', attachment_id=a.id) }}">
                 {{ confirm_form.hidden_tag() }}

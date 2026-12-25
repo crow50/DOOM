@@ -122,6 +122,7 @@ ROUTE_ACCESS: dict[str, str | dict[str, str]] = {
     "files.thumbnail": "view",
     "files.upload": "edit",
     "files.delete": "delete",
+    "files.set_cover": "edit",
 
     "links.add": "edit",
     "links.delete": "delete",

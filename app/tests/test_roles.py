@@ -69,6 +69,7 @@ MINIMUM_ROLE = {
     ("files.thumbnail", "GET"): "read_only",
     ("files.upload", "POST"): "member",
     ("files.delete", "POST"): "manager",
+    ("files.set_cover", "POST"): "member",
 
     ("links.add", "POST"): "member",
     ("links.delete", "POST"): "manager",

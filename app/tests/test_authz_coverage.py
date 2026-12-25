@@ -111,6 +111,7 @@ SCOPING: dict[str, str] = {
     "files.download": VETTED,
     "files.thumbnail": VETTED,
     "files.delete": VETTED,
+    "files.set_cover": VETTED,
 
     # Listing is scoped inline; registration goes through the helper.
     "nfc.index": HAND_ROLLED,
