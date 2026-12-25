@@ -109,6 +109,11 @@ ROUTE_ACCESS: dict[str, str | dict[str, str]] = {
     "items.check_in": "edit",
     "items.barcode_lookup": "edit",
     "items.delete": "delete",
+    # The trash: anyone who can see the workspace can see what is in it; putting an item
+    # back is an edit; making a deletion permanent is a delete.
+    "items.trash_view": "view",
+    "items.restore": "edit",
+    "items.trash_empty": "delete",
 
     "files.download": "view",
     "files.thumbnail": "view",

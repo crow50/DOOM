@@ -14,6 +14,7 @@ from sqlalchemy import func, or_, select
 
 from .. import item_identity, movements, validation as v
 from ..capped import dropped_notice, fetch_capped
+from .. import trash
 from ..extensions import db, limiter
 from ..forms import (
     CheckoutForm,
@@ -37,7 +38,7 @@ from ..security.authz import (
     owned_query,
 )
 from ..security.lookup import LookupUnavailable, lookup_barcode
-from ..security.uploads import UploadRejected, blobs_of, delete_orphaned, store_upload
+from ..security.uploads import UploadRejected, store_upload
 from ..timeline import item_timeline
 
 logger = logging.getLogger(__name__)
@@ -653,6 +654,7 @@ def check_in(item_id: uuid.UUID, checkout_id: uuid.UUID):
 @bp.route("/<uuid:item_id>/delete", methods=["GET", "POST"])
 @login_required
 def delete(item_id: uuid.UUID):
+    """Move an item to the trash (#75, D-58). Nothing is erased: it can be restored."""
     item = get_owned_or_404(Item, item_id)
     form = ConfirmForm()
 
@@ -661,13 +663,19 @@ def delete(item_id: uuid.UUID):
         files = db.session.scalar(
             select(func.count()).select_from(Attachment).where(Attachment.item_id == item.id)
         )
-        consequences = [f"{item.display_name} and its history are deleted."]
+        days = current_app.config["TRASH_RETENTION_DAYS"]
+        consequences = [
+            f"{item.display_name} goes to the trash. You can restore it for {days} days.",
+            f"After that it can be purged, which deletes it and its history for good.",
+        ]
         if files:
-            consequences.append(f"Its {files} photo(s) and document(s) are deleted with it.")
-        consequences.append("This cannot be undone.")
+            consequences.append(
+                f"Its {files} photo(s) and document(s) stay until then, and still count toward your storage."
+            )
         return render_template(
             "confirm.html", form=form,
-            verb="Delete", subject=item.display_name,
+            verb="Trash", subject=item.display_name,
+            confirm_label="Move to trash",
             consequences=consequences,
             action=url_for("items.delete", item_id=item.id),
             cancel_url=url_for("items.detail", item_id=item.id),
@@ -679,16 +687,57 @@ def delete(item_id: uuid.UUID):
 
     location_id = item.location_id
     name = item.display_name
-    blobs = blobs_of(Attachment.item_id == item.id)
-
-    record_audit(
-        action="item_deleted", object_type="item", object_id=str(item.id), detail=name
-    )
-    db.session.delete(item)
+    trash.trash_item(item)
     db.session.commit()
-    delete_orphaned(current_app.config["UPLOAD_DIR"], blobs)
 
-    flash(f"Deleted {name}.", "info")
+    flash(f"Moved {name} to the trash. You can restore it from the trash.", "info")
     if location_id:
         return redirect(url_for("locations.detail", location_id=location_id))
     return redirect(url_for("items.index"))
+
+
+@bp.route("/trash")
+@login_required
+def trash_view():
+    """What is in the trash, and when each item may be purged."""
+    items = trash.trashed_items(current_workspace_id())
+    now = utcnow()
+    rows = [(item, trash.eligible_after(item), trash.is_eligible(item, now=now)) for item in items]
+    return render_template(
+        "items/trash.html",
+        rows=rows,
+        eligible_count=sum(1 for _, _, due in rows if due),
+        days=current_app.config["TRASH_RETENTION_DAYS"],
+        form=ConfirmForm(),
+    )
+
+
+@bp.route("/<uuid:item_id>/restore", methods=["POST"])
+@login_required
+def restore(item_id: uuid.UUID):
+    if not ConfirmForm().validate_on_submit():
+        flash("That request could not be verified.", "error")
+        return redirect(url_for("items.trash_view"))
+    item = get_owned_or_404(Item, item_id, include_trashed=True)
+    if item.deleted_at is None:
+        return redirect(url_for("items.detail", item_id=item.id))
+    trash.restore_item(item)
+    db.session.commit()
+    flash(f"Restored {item.display_name}.", "success")
+    return redirect(url_for("items.detail", item_id=item.id))
+
+
+@bp.route("/trash/empty", methods=["POST"])
+@login_required
+def trash_empty():
+    """Purge what is past retention. Anything newer is left alone."""
+    if not ConfirmForm().validate_on_submit():
+        flash("That request could not be verified.", "error")
+        return redirect(url_for("items.trash_view"))
+    purged = trash.purge_eligible(current_workspace_id())
+    flash(
+        f"Permanently deleted {purged} item(s)." if purged
+        else "Nothing is old enough to purge yet.",
+        "info",
+    )
+    return redirect(url_for("items.trash_view"))

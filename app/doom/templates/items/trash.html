@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty_state %}
+{% block title %}Trash - DOOM{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Trash</h1>
+  <a class="button button-quiet" href="{{ url_for('items.index') }}">Back to items</a>
+</div>
+
+<section class="panel">
+  <p class="muted small">
+    Deleted items wait here for {{ days }} days. Until then they can be restored, their photos
+    stay, and they still count toward your storage. After {{ days }} days an item can be purged,
+    which deletes it, its history and its files for good. Nothing purges by itself: an owner
+    or manager empties the trash, or the operator runs <code>flask purge-trash</code>.
+  </p>
+
+  {% if rows %}
+    <table class="table">
+      <thead>
+        <tr><th>Item</th><th>Deleted ({{ local_zone() }})</th><th>Can be purged</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for item, eligible_on, due in rows %}
+          <tr>
+            <td>{{ item.display_name }}</td>
+            <td class="mono">{{ item.deleted_at|local_time('%Y-%m-%d %H:%M') }}</td>
+            <td>
+              {% if due %}<span class="badge">ready to purge</span>
+              {% else %}{{ eligible_on|local_time('%Y-%m-%d') }}{% endif %}
+            </td>
+            <td>
+              {% if can('edit') %}
+                <form class="inline-form" method="post"
+                      action="{{ url_for('items.restore', item_id=item.id) }}">
+                  {{ form.hidden_tag() }}
+                  <button class="button button-small" type="submit">Restore</button>
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    {% if can('delete') %}
+      <form method="post" action="{{ url_for('items.trash_empty') }}">
+        {{ form.hidden_tag() }}
+        <button class="button button-danger" type="submit" {% if not eligible_count %}disabled{% endif %}>
+          Permanently delete {{ eligible_count }} item{{ '' if eligible_count == 1 else 's' }} past {{ days }} days
+        </button>
+        <span class="muted small">Only items past {{ days }} days are purged; the rest stay.</span>
+      </form>
+    {% endif %}
+  {% else %}
+    {{ empty_state("The trash is empty.") }}
+  {% endif %}
+</section>
+{% endblock %}

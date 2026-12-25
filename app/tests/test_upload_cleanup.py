@@ -72,14 +72,32 @@ def test_setup_actually_stores_files(client, alice, alice_item, uploads):
     assert _files(uploads)
 
 
-def test_deleting_an_item_removes_its_files(client, alice, alice_item, uploads):
+def _purge_everything_trashed(app_client):
+    """Make every trashed item eligible, then purge: what emptying the trash does after 30 days."""
+    from datetime import timedelta
+
+    from doom import trash
+    from doom.models import Item, utcnow
+
+    db.session.expire_all()
+    for row in db.session.execute(
+        db.select(Item).where(Item.deleted_at.is_not(None)).execution_options(include_trashed=True)
+    ).scalars():
+        row.deleted_at = utcnow() - timedelta(days=45)
+    db.session.commit()
+    return trash.purge_eligible(None)
+
+
+def test_deleting_an_item_keeps_its_files_until_it_is_purged(client, alice, alice_item, uploads):
     item_id = alice_item.id          # read first: the instance expires with the row
     login(client, "alice")
     _upload(client, "item", item_id)
     assert _files(uploads)
 
     client.post(f"/items/{item_id}/delete")
+    assert _files(uploads), "a trashed item's files must stay so that undo works"
 
+    _purge_everything_trashed(client)
     assert _files(uploads) == []
 
 
@@ -95,9 +113,11 @@ def test_a_blob_shared_by_two_items_survives_until_the_last(
     assert stored
 
     client.post(f"/items/{first_id}/delete")
+    _purge_everything_trashed(client)
     assert _files(uploads) == stored         # the other item still points at it
 
     client.post(f"/items/{second_id}/delete")
+    _purge_everything_trashed(client)
     assert _files(uploads) == []
 
 

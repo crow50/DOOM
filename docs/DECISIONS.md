@@ -2484,3 +2484,42 @@ be able to reach, use the forwarding container instead.
 and `internal` only. The telemetry network lives in the operator's own
 `docker-compose.override.yml`, so a reviewer sees it and a default install never
 has it.
+
+---
+
+## D-58 - Deleting an item moves it to the trash; purging is the only real deletion
+
+**Status: Accepted, 2026-12-24, built 2026-12-25** (#75). EJ accepted: retention **30 days**, and **purge is an audit
+event**.
+
+Deleting an item used to erase it, its history and its photos at once, with nothing to undo. The audit trail is
+hash-chained and never rewritten (T-45), so "forgiving delete" and "never erase history" had to be reconciled.
+Now **delete flags the item** (`items.deleted_at`) and moves it to a trash; **undo** clears the flag; **purge** is a
+real deletion. All three are audit events (`item_trashed`, `item_restored`, `item_purged`) and `make audit-verify`
+passes across them. The audit trail is the one place a purged item's name survives.
+
+**One rule hides it everywhere.** A listener adds `deleted_at IS NULL` to every SELECT that touches Item, so lists,
+search, locations and their counts, labels, share links, movements and checkouts all skip a trashed item without each
+having to remember. A share link to a trashed item stops working. Only the trash page, restore and purge ask for
+trashed rows (`include_trashed=True`). Relationship loads are deliberately not filtered, so deleting a location still
+sees every item under it. A trashed item's photos stay on disk but are not served.
+
+**The quota still counts them.** Storage is counted from attachments, which a trashed item keeps, so trashing frees
+nothing and is not a way round the quota (T-46). Purging releases it.
+
+**Retention is a setting, 30 days by default** (`TRASH_RETENTION_DAYS`, 1 to 3,650). After that an item is *eligible*;
+nothing purges it by itself. **There is no scheduler in DOOM**, so purging is manual: an owner or manager uses
+*Empty trash* (which purges only eligible items, never the newer ones) or the operator runs `flask purge-trash` (every
+workspace). An automatic purge would need something to run that command on a schedule: a cron entry on the host, or a
+small container beside the stack. That is left out on purpose.
+
+**Roles.** Anyone who can view the workspace can see its trash; putting an item back is an edit (member and up); emptying
+the trash is a delete (manager and up), as deleting already was.
+
+**What it does to a location.** Deleting a location sets the location of the items in it to none (the database does this),
+and that includes trashed items: they survive, unfiled, and come back unfiled if restored. They are not deleted with the
+location.
+
+**Not done, on purpose:** trash for locations, bulk undo, a per-user retention, and a way to purge something *before*
+it is eligible (a person who needs an item gone now has no button for it; the shortest wait is one day, by setting
+`TRASH_RETENTION_DAYS=1`).

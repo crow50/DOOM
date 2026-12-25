@@ -93,6 +93,9 @@ SCOPING: dict[str, str] = {
     "items.checkout": VETTED,                   # get_owned_for_update
     "items.check_in": VETTED,
     "items.delete": VETTED,
+    "items.restore": VETTED,                    # get_owned_or_404(..., include_trashed=True)
+    "items.trash_view": HAND_ROLLED,            # trash.trashed_items(current_workspace_id())
+    "items.trash_empty": HAND_ROLLED,           # trash.purge_eligible(current_workspace_id())
 
     "labels.label": NODE,
     "labels.sheet": VETTED,
@@ -240,6 +243,7 @@ class TestCrossAccountAccess:
             ("POST", f"/items/{item_id}/checkout"),
             ("POST", f"/items/{item_id}/return/{checkout_id}"),
             ("POST", f"/items/{item_id}/delete"),
+            ("POST", f"/items/{item_id}/restore"),
             ("POST", f"/links/item/{item_id}"),
             ("POST", f"/links/item/{item_id}/{link_id}/delete"),
             ("GET", f"/locations/{location_id}"),

@@ -254,6 +254,12 @@ WORKSPACE_NAME_MAX = 80
 INACTIVITY_LOCKOUT_DAYS_DEFAULT = 90
 INACTIVITY_LOCKOUT_DAYS_MAX = 3650
 
+#: How long a trashed item can be restored before it becomes eligible to be purged for
+#: good (#75, D-58). A setting with this default; there is no scheduler, so eligible is
+#: not purged until someone empties the trash or runs ``flask purge-trash``.
+TRASH_RETENTION_DAYS_DEFAULT = 30
+TRASH_RETENTION_DAYS_MAX = 3650
+
 #: An invitation is a single-use code the inviter hands over in person. It expires,
 #: and only its hash is stored, so a database read cannot be turned into a way in.
 INVITE_LIFETIME_DAYS = 7

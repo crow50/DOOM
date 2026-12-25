@@ -186,7 +186,7 @@ Each threat carries the control that answers it. `T-##` identifiers are cited by
 | T-43 | **A printed barcode as an injection vector** | A barcode is arbitrary bytes anyone can print, arriving with the authority of a physical object. Single choke point `^[0-9]{8,14}$` (GS1 GTIN) before any use — form, database CHECK, and browser. A failing code is rejected, never stored. A scanned value is never navigated to (CWE-20, 89, 22) |
 | T-44 | Search widening scope across accounts | Items and locations both start from `owned_query()`; ranking never relaxes the filter. Site addresses make this the worst case (CWE-639) |
 | T-45 | Silent tampering with the audit trail | Rows hash-chained; `UPDATE` and `DELETE` revoked from the application role, so injection can append but never rewrite (CWE-117, 778) |
-| T-46 | Disk exhaustion through uploads | Per-account quota checked before any write; identical files deduplicated (CWE-770) |
+| T-46 | Disk exhaustion through uploads | Per-account quota checked before any write; identical files deduplicated (CWE-770). A deleted item goes to the trash and its files stay and **keep counting** until it is purged, so deleting is not a way round the quota (D-58) |
 | T-47 | Cross-account inference through shared blobs | Deduplication scoped per owner, never globally — a shared blob would make deletion behaviour an oracle for who else holds the same file (CWE-200) |
 
 ### Repudiation

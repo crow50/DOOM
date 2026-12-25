@@ -24,16 +24,23 @@ class TestDeleteItem:
     def test_the_confirmation_names_the_item_and_deletes_nothing(self, client, alice, alice_item):
         login(client, "alice")
         html = client.get(f"/items/{alice_item.id}/delete").get_data(as_text=True)
-        assert "Delete Cordless drill?" in html
-        assert "cannot be undone" in html
+        # Deleting an item moves it to the trash (#75): the page says so, and offers no
+        # "cannot be undone" because it can be.
+        assert "Trash Cordless drill?" in html
+        assert "restore it for 30 days" in html
+        assert "cannot be undone" not in html
         assert db.session.get(Item, alice_item.id) is not None
 
-    def test_confirming_deletes(self, client, alice, alice_item):
+    def test_confirming_moves_it_to_the_trash(self, client, alice, alice_item):
         item_id = alice_item.id
         login(client, "alice")
         client.post(f"/items/{item_id}/delete")
         db.session.expunge_all()
-        assert db.session.get(Item, item_id) is None
+        assert db.session.get(Item, item_id) is None          # gone from every ordinary query
+        row = db.session.execute(
+            db.select(Item).where(Item.id == item_id).execution_options(include_trashed=True)
+        ).scalar_one()
+        assert row.deleted_at is not None                     # but kept, and restorable
 
     def test_another_accounts_item_has_no_confirmation(self, client, alice, bob, alice_item):
         login(client, "bob")

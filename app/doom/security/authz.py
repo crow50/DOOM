@@ -80,7 +80,7 @@ def record_access_denied(model: type, obj_id, detail: str) -> None:
     )
 
 
-def _owned_row(model: type[T], obj_id, *, for_update: bool):
+def _owned_row(model: type[T], obj_id, *, for_update: bool, include_trashed: bool = False):
     """Shared body of the two fetch helpers - one predicate, one denial path."""
     parsed = coerce_uuid(obj_id)
     if parsed is None:
@@ -97,6 +97,8 @@ def _owned_row(model: type[T], obj_id, *, for_update: bool):
     )
     if for_update:
         statement = statement.with_for_update()
+    if include_trashed:
+        statement = statement.execution_options(include_trashed=True)
 
     row = db.session.execute(statement).scalar_one_or_none()
 
@@ -109,14 +111,14 @@ def _owned_row(model: type[T], obj_id, *, for_update: bool):
     return row
 
 
-def get_owned_or_404(model: type[T], obj_id: str | uuid.UUID) -> T:
+def get_owned_or_404(model: type[T], obj_id: str | uuid.UUID, *, include_trashed: bool = False) -> T:
     """Fetch a row owned by the current user, or abort with 404.
 
     The ownership predicate is part of the SELECT.  There is no window between
     loading and checking, and no code path that reaches an object belonging to
     another account.
     """
-    return _owned_row(model, obj_id, for_update=False)
+    return _owned_row(model, obj_id, for_update=False, include_trashed=include_trashed)
 
 
 def get_owned_for_update(model: type[T], obj_id: str | uuid.UUID) -> T:
