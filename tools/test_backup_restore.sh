@@ -52,16 +52,34 @@ sql() { docker exec -i "$PG" psql -U postgres -d "${DBNAME:-postgres}" -X -qtA -
 items() { sql "select string_agg(id || ':' || name, ',' order by id) from items"; }
 mode() { stat -c %a "$1"; }
 files() { find "$B" -type f 2>/dev/null | wc -l | tr -d ' '; }
+# Wait until the REAL server answers a query, and has stayed up.
+#
+# `pg_isready`, or a query over the unix socket, is not enough on a first start. The
+# image's entrypoint runs a temporary server to set the database up, stops it, then
+# starts the real one. The temporary server listens on the unix socket only; both
+# answer there, so a check that passes in the temporary phase is followed by a gap
+# with no server at all, and the next psql fails with "No such file or directory" on
+# the socket. Only the real server listens on TCP, so a query over 127.0.0.1 can
+# only succeed against it; two passes a second apart show it stayed up.
+wait_for_postgres() {
+  local ok=0 tries=0
+  while [ "$ok" -lt 2 ]; do
+    if docker exec "$PG" psql -h 127.0.0.1 -U postgres -qtAc 'select 1' >/dev/null 2>&1
+    then ok=$((ok + 1)); else ok=0; fi
+    tries=$((tries + 1))
+    [ "$tries" -le 120 ] || fail "postgres did not come up within two minutes"
+    [ "$ok" -ge 2 ] || sleep 1
+  done
+}
 no_postgres() {  # stop the container, run $@, start it again, report the exit code
   docker stop "$PG" >/dev/null
   local rc=0; "$@" || rc=$?
   docker start "$PG" >/dev/null
-  until docker exec "$PG" pg_isready -q; do sleep 1; done
+  wait_for_postgres
   return $rc
 }
 
-until docker exec "$PG" pg_isready -q; do sleep 1; done
-until docker exec "$PG" psql -U postgres -qtAc 'select 1' >/dev/null 2>&1; do sleep 1; done
+wait_for_postgres
 # An enum type, as the real schema has (location_kind and friends): FORCE=1 must drop those too.
 sql "create type size_level as enum ('small','large'); create table items(id int primary key, name text, size size_level default 'small'); insert into items values (1,'drill'),(2,'saw');"
 docker exec "$WEB" sh -c 'mkdir -p /var/lib/doom/uploads && echo hello > /var/lib/doom/uploads/a.txt'
