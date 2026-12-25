@@ -3,7 +3,7 @@
 # why the private key cannot be handled as a plain bind-mounted secret the
 # way every other credential in this stack is.
 # ---------------------------------------------------------------------------
-FROM postgres:18.7-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
+FROM postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
 
 # db/init/*.sh (including 00-hba.sh) arrives via docker-compose.yml's own
 # bind mount at /docker-entrypoint-initdb.d, not a COPY here - a build-time
