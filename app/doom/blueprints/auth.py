@@ -181,7 +181,7 @@ def _touch(record) -> None:
 @limiter.limit(v.REGISTER_RATE_LIMIT, methods=["POST"])
 def register():
     if current_user.is_authenticated:
-        return redirect(url_for("locations.index"))
+        return redirect(url_for("main.index"))
 
     form = RegisterForm()
 
@@ -227,7 +227,7 @@ def register():
             # or email verification, this is the line that becomes conditional.
             _finish_login(user)
             flash("Account created. You are signed in.", "success")
-            return redirect(url_for("locations.index"))
+            return redirect(url_for("main.index"))
 
     return render_template("auth/register.html", form=form)
 
@@ -236,7 +236,7 @@ def register():
 @limiter.limit(v.LOGIN_RATE_LIMIT, methods=["POST"])
 def login():
     if current_user.is_authenticated:
-        return redirect(url_for("locations.index"))
+        return redirect(url_for("main.index"))
 
     form = LoginForm()
 
@@ -269,7 +269,7 @@ def login():
             if user.has_totp:
                 return _begin_second_factor(user)
             _finish_login(user)
-            return redirect(safe_redirect_target("locations.index"))
+            return redirect(safe_redirect_target("main.index"))
 
         if user is not None:
             _record_failure(user)
@@ -305,7 +305,7 @@ def _begin_second_factor(user: User):
     session[PENDING_KEY] = {
         "uid": str(user.id),
         "at": utcnow().timestamp(),
-        "next": safe_redirect_target("locations.index"),
+        "next": safe_redirect_target("main.index"),
     }
     record_audit(
         action="login_password_accepted", object_type="user",
@@ -351,7 +351,7 @@ def verify():
     attacker could grind at a million guesses without consequence.
     """
     if current_user.is_authenticated:
-        return redirect(url_for("locations.index"))
+        return redirect(url_for("main.index"))
 
     user = _pending_user()
     if user is None:
@@ -378,7 +378,7 @@ def verify():
                     f"generate a new set from your account page.",
                     "warning" if remaining <= 2 else "info",
                 )
-                return redirect(destination or url_for("locations.index"))
+                return redirect(destination or url_for("main.index"))
         else:
             step = totp.verify(
                 user.totp_secret, form.code.data or "",
@@ -389,7 +389,7 @@ def verify():
                 # replayed into a second session even in the same time step.
                 user.totp_last_step = step
                 _finish_login(user)
-                return redirect(destination or url_for("locations.index"))
+                return redirect(destination or url_for("main.index"))
 
         _record_failure(user)
         record_audit(
@@ -556,6 +556,6 @@ def change_password():
             session[SESSION_VERSION_KEY] = current_user.session_version
 
             flash("Password changed. Other devices have been signed out.", "success")
-            return redirect(url_for("locations.index"))
+            return redirect(url_for("main.index"))
 
     return render_template("auth/change_password.html", form=form)

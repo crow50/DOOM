@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty_state %}
+{% block title %}Home - DOOM{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Home</h1>
+  <span>
+    <a class="button" href="{{ url_for('items.quick') }}">+ Capture</a>
+    <a class="button button-quiet" href="{{ url_for('search.index') }}">Search</a>
+    <a class="button button-quiet" href="{{ url_for('nfc.index') }}">Scan a tag</a>
+  </span>
+</div>
+
+{% if dash.is_new %}
+<section class="panel">
+  <h2>Start here</h2>
+  <ol class="list">
+    <li><a href="{{ url_for('locations.create') }}">Create a location</a>: a site, a shelf or a bin.</li>
+    <li><a href="{{ url_for('items.quick') }}">Capture a first item</a>: a photo is enough, naming it can wait.</li>
+    <li>Print a label from the item or location page and stick it on.</li>
+  </ol>
+</section>
+{% else %}
+
+<section class="panel">
+  <div class="stat-row">
+    <div class="stat"><span class="stat-num">{{ dash.location_count }}</span><span class="stat-label">Locations</span></div>
+    <div class="stat"><span class="stat-num">{{ dash.item_count }}</span><span class="stat-label">Items</span></div>
+    <div class="stat"><span class="stat-num">{{ dash.shared_count }}</span><span class="stat-label">Shared by link</span></div>
+  </div>
+  <p class="muted small">
+    <a href="{{ url_for('locations.index') }}">Locations</a> ·
+    <a href="{{ url_for('items.index') }}">Items</a> ·
+    <a href="{{ url_for('items.trash_view') }}">Trash</a>
+  </p>
+</section>
+
+<section class="panel">
+  <h2>Needs attention</h2>
+  {% if not dash.needs_attention %}
+    <p class="muted">Nothing is overdue, unfiled or out of stock.</p>
+  {% endif %}
+
+  {% if dash.overdue %}
+    <h3>Overdue</h3>
+    <ul class="plain-list">
+      {% for checkout, item in dash.overdue %}
+        <li><a href="{{ url_for('items.detail', item_id=item.id) }}">{{ item.display_name }}</a>
+          <span class="muted small">with {{ checkout.holder_name }}, due {{ checkout.due_back_at|local_time('%Y-%m-%d') }}</span></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
+  {% if dash.unfiled_count %}
+    <h3>Not filed anywhere ({{ dash.unfiled_count }})</h3>
+    <ul class="plain-list">
+      {% for item in dash.unfiled %}
+        <li><a href="{{ url_for('items.detail', item_id=item.id) }}">{{ item.display_name }}</a></li>
+      {% endfor %}
+    </ul>
+    {% if dash.unfiled_count > dash.unfiled|length %}
+      <p class="small"><a href="{{ url_for('items.index', unassigned='1') }}">See all {{ dash.unfiled_count }}</a></p>
+    {% endif %}
+  {% endif %}
+
+  {% if dash.empty_count %}
+    <h3>Out of stock ({{ dash.empty_count }})</h3>
+    <ul class="plain-list">
+      {% for item in dash.empty %}
+        <li><a href="{{ url_for('items.detail', item_id=item.id) }}">{{ item.display_name }}</a></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>Recent activity</h2>
+  {% if dash.activity %}
+    <ul class="plain-list">
+      {% for event in dash.activity %}
+        <li><span class="mono small">{{ event.when|local_time('%Y-%m-%d %H:%M') }}</span>
+          {% if event.item_id %}<a href="{{ url_for('items.detail', item_id=event.item_id) }}">{{ event.text }}</a>{% else %}{{ event.text }}{% endif %}</li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="muted">Nothing yet.</p>
+  {% endif %}
+  <p class="small"><a href="{{ url_for('account.activity') }}">Your full activity</a></p>
+</section>
+
+{% if dash.recent %}
+<section class="panel">
+  <h2>Recently added</h2>
+  <ul class="plain-list">
+    {% for item, photo in dash.recent %}
+      <li>
+        {% if photo %}<img class="thumb" src="{{ url_for('files.thumbnail', attachment_id=photo.id) }}" alt="" width="48" height="48" loading="lazy">{% endif %}
+        <a href="{{ url_for('items.detail', item_id=item.id) }}">{{ item.display_name }}</a>
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

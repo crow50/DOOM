@@ -16,7 +16,7 @@ def test_login_rejects_control_backslash_redirect(client, alice):
     response = client.post("/login", query_string={"next": "/\t\\evil.example"},
                            data={"username": "alice", "password": "a-long-enough-passphrase"})
     assert response.status_code == 302
-    assert response.headers["Location"] == "/locations/"
+    assert response.headers["Location"] == "/"       # the home page (#46)
 
 
 @pytest.mark.parametrize("change", ["pin", "token"])

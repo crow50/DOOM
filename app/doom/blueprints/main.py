@@ -5,6 +5,7 @@ from __future__ import annotations
 from flask import Blueprint, Response, redirect, render_template, url_for
 from flask_login import current_user
 
+from .. import dashboard
 from ..extensions import limiter
 
 bp = Blueprint("main", __name__)
@@ -12,11 +13,11 @@ bp = Blueprint("main", __name__)
 
 @bp.route("/")
 def index():
-    # Clicking the wordmark while signed in used to land on the sign-up page,
-    # which reads as "you have been logged out" even though the session is
-    # perfectly valid.
+    # Signed in, this is the home page (#46): what needs attention, recent activity,
+    # totals. Clicking the wordmark used to land on the sign-up page, which reads as
+    # "you have been logged out" even though the session is perfectly valid.
     if current_user.is_authenticated:
-        return redirect(url_for("locations.index"))
+        return render_template("dashboard.html", dash=dashboard.build())
     return render_template("index.html")
 
 
