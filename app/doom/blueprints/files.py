@@ -18,6 +18,7 @@ from flask import (
     abort,
     current_app,
     flash,
+    jsonify,
     redirect,
     request,
     send_file,
@@ -54,22 +55,37 @@ UPLOAD_MAX_FILES = 10
 @login_required
 @limiter.limit(v.UPLOAD_RATE_LIMIT)
 def upload(node_type: str, node_id: uuid.UUID):
+    """Store files on an Item or a Location.
+
+    One code path for two callers: the plain form post (redirect with flash
+    messages, works without JavaScript) and the photo adder's fetch, which
+    sends ``Accept: application/json`` and gets one result per file back so a
+    rejection sits next to the file that caused it (#47). Either way every file
+    goes through ``store_upload()`` and the same audit records; the client side
+    is convenience only (T-12).
+    """
+    wants_json = _wants_json()
     node = nodes.get_node_or_404(node_type, node_id)
 
     form = ConfirmForm()
     if not form.validate_on_submit():
+        if wants_json:
+            return jsonify(error="That upload could not be verified.", results=[]), 400
         flash("That upload could not be verified.", "error")
         return redirect(_back(node_type, node_id))
 
     files = [f for f in request.files.getlist("file") if f and f.filename]
     if not files:
+        if wants_json:
+            return jsonify(error="No file was selected.", results=[]), 400
         flash("No file was selected.", "error")
         return redirect(_back(node_type, node_id))
 
-    stored_count = 0
     upload_dir = current_app.config["UPLOAD_DIR"]
-
     dropped_note = dropped_notice(len(files), UPLOAD_MAX_FILES)
+
+    stored: list[tuple[str, Attachment]] = []
+    rejected: list[tuple[str, str]] = []
     for storage in files[:UPLOAD_MAX_FILES]:
         try:
             result = store_upload(
@@ -81,7 +97,7 @@ def upload(node_type: str, node_id: uuid.UUID):
         except UploadRejected as exc:
             # The message names what was wrong with the file, never anything
             # about the server's filesystem or configuration.
-            flash(str(exc), "error")
+            rejected.append((storage.filename, str(exc)))
             record_audit(
                 action="upload_rejected", object_type=node_type,
                 object_id=str(node.id), detail=str(exc)[:200], commit=True,
@@ -101,19 +117,44 @@ def upload(node_type: str, node_id: uuid.UUID):
             sha256=result.sha256,
         )
         db.session.add(attachment)
-        stored_count += 1
+        stored.append((storage.filename, attachment))
 
-    if stored_count:
+    if stored:
         record_audit(
             action="upload_stored", object_type=node_type, object_id=str(node.id),
-            detail=f"{stored_count} file(s)",
+            detail=f"{len(stored)} file(s)",
         )
         db.session.commit()
-        flash(f"Uploaded {stored_count} file(s). {dropped_note}".rstrip(), "success")
+
+    if wants_json:
+        results = [
+            {
+                "name": attachment.original_name,
+                "ok": True,
+                "kind": attachment.kind,
+                "attachment_id": str(attachment.id),
+                "thumbnail_url": (
+                    url_for("files.thumbnail", attachment_id=attachment.id)
+                    if attachment.thumbnail_name else None
+                ),
+            }
+            for _, attachment in stored
+        ] + [{"name": name, "ok": False, "error": message} for name, message in rejected]
+        body = {"results": results, "note": dropped_note or None}
+        return jsonify(body), (200 if stored else 422)
+
+    for _, message in rejected:
+        flash(message, "error")
+    if stored:
+        flash(f"Uploaded {len(stored)} file(s). {dropped_note}".rstrip(), "success")
     elif dropped_note:
         flash(dropped_note, "error")
 
     return redirect(_back(node_type, node_id))
+
+
+def _wants_json() -> bool:
+    return request.accept_mimetypes.best == "application/json"
 
 
 def _back(node_type: str, node_id: uuid.UUID) -> str:

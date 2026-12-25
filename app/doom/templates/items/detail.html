@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import field, empty_state, attachments_panel, history_panel, custody_panel, links_panel %}
+{% from "_macros.html" import field, empty_state, photo_adder, attachments_panel, history_panel, custody_panel, links_panel, holder_datalist %}
 {% block title %}{{ item.display_name }} - DOOM{% endblock %}
 
 {% block content %}
@@ -10,6 +10,9 @@
     <a class="button button-quiet" href="{{ url_for('items.edit', item_id=item.id) }}">Edit</a>
   </div>
 </div>
+
+{# The photo-first entry point (#47): opens the camera on a phone. #}
+{{ photo_adder("item", item, compact=True, show_label=True) }}
 
 <section class="panel">
   <p class="quantity">
@@ -63,6 +66,7 @@
 
 {{ attachments_panel("item", item, attachments, confirm_form) }}
 
+{{ holder_datalist(holders) }}
 {{ custody_panel(item, open_checkouts, checkout_form, return_form) }}
 
 {{ links_panel("item", item, links, confirm_form, link_form) }}
@@ -73,4 +77,8 @@
   <h2>Delete</h2>
   <a class="button button-danger" href="{{ url_for('items.delete', item_id=item.id) }}">Delete {{ item.display_name }}…</a>
 </section>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/photo-add.js') }}"></script>
 {% endblock %}
