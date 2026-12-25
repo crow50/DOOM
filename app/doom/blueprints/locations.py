@@ -13,7 +13,7 @@ from flask import Blueprint, current_app, flash, redirect, render_template, requ
 from flask_login import current_user, login_required
 from sqlalchemy import func, select
 
-from .. import movements, validation as v
+from .. import checkout_ops, movements, validation as v
 from ..extensions import db, limiter
 from ..forms import ConfirmForm, DocLinkForm, LocationForm
 from ..location_tree import LocationTree, TreeError, child_depth
@@ -161,6 +161,7 @@ def detail(location_id: uuid.UUID):
         attachments=attachments,
         children=children,
         items=items,
+        holders=checkout_ops.recent_holders(),
         links=links,
         trail=LocationTree.load(current_user.id).path(location.id),
         link_form=DocLinkForm(),

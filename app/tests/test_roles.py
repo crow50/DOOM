@@ -55,6 +55,7 @@ MINIMUM_ROLE = {
     ("items.move", "POST"): "member",
     ("items.adjust", "POST"): "member",
     ("items.checkout", "POST"): "member",
+    ("items.quick_checkout", "POST"): "member",
     ("items.check_in", "POST"): "member",
     ("items.barcode_lookup", "GET"): "member",
     ("items.delete", "GET"): "manager",
