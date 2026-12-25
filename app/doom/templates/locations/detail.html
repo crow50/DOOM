@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import breadcrumb, kind_badge, field, empty_state, attachments_panel, history_panel, links_panel %}
+{% from "_macros.html" import breadcrumb, kind_badge, field, empty_state, attachments_panel, history_panel, links_panel, photo_adder %}
 {% block title %}{{ location.name }} - DOOM{% endblock %}
 
 {% block content %}
@@ -59,6 +59,7 @@
           {% endif %}
           <a href="{{ url_for('items.detail', item_id=item.id) }}">{{ item.display_name }}</a>
           <span class="muted small">x{{ item.quantity }}</span>
+          {{ photo_adder("item", item, compact=True) }}
         </li>
       {% endfor %}
     </ul>
@@ -84,4 +85,8 @@
   </p>
   <a class="button button-danger" href="{{ url_for('locations.delete', location_id=location.id) }}">Delete {{ location.name }}…</a>
 </section>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/photo-add.js') }}"></script>
 {% endblock %}

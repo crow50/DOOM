@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import empty_state, count_of %}
+{% from "_macros.html" import empty_state, count_of, photo_adder %}
 {% block title %}Items - DOOM{% endblock %}
 
 {% block content %}
@@ -59,6 +59,7 @@
             <span class="badge badge-unfiled">unfiled</span>
           {% endif %}
           {% if item.is_live %}<span class="badge badge-shared">shared</span>{% elif item.is_shared %}<span class="badge">expired</span>{% endif %}
+          {{ photo_adder("item", item, compact=True) }}
         </li>
       {% endfor %}
     </ul>
@@ -66,4 +67,8 @@
     {{ empty_state("Nothing found.") }}
   {% endif %}
 </section>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/photo-add.js') }}"></script>
 {% endblock %}

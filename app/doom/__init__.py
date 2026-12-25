@@ -124,6 +124,15 @@ def _register_template_globals(app: Flask) -> None:
     # Timestamps are stored in UTC and shown in the user's own zone (#129).
     app.add_template_filter(local_time)
 
+    # A macro imported with ``{% from ... import %}`` sees Jinja globals but not
+    # the context processors below, so the upload limits it prints are globals
+    # as well. Without this an imported macro renders them as empty (#47).
+    app.jinja_env.globals.update(
+        upload_max_mb=v.UPLOAD_MAX_BYTES // (1024 * 1024),
+        upload_max_files=v.UPLOAD_REQUEST_MAX_FILES,
+        upload_request_max_mb=v.UPLOAD_MAX_BYTES * v.UPLOAD_REQUEST_MAX_FILES // (1024 * 1024),
+    )
+
     @app.context_processor
     def inject_limits() -> dict:
         return {
