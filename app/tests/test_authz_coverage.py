@@ -83,6 +83,7 @@ SCOPING: dict[str, str] = {
     "locations.delete": VETTED,
 
     "items.index": VETTED,
+    "checkouts.index": VETTED,                  # owned_query(Item) joined to its checkouts
     "items.detail": VETTED,
     "items.barcode_lookup": VETTED,
     "items.quick": MOVEMENTS,                   # the destination Location is checked there
@@ -91,6 +92,7 @@ SCOPING: dict[str, str] = {
     "items.adjust": VETTED,
     "items.move": VETTED,                       # both ends checked
     "items.checkout": VETTED,                   # get_owned_for_update
+    "items.quick_checkout": VETTED,             # get_owned_for_update
     "items.check_in": VETTED,
     "items.delete": VETTED,
     "items.restore": VETTED,                    # get_owned_or_404(..., include_trashed=True)

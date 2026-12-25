@@ -13,7 +13,7 @@
    Move both have "reason"). WTForms ids a field by its name, so without it
    the page repeats an id and the second label points at the first form's
    field (#216). #}
-{% macro field(f, autofocus=false, placeholder="", id=none) %}
+{% macro field(f, autofocus=false, placeholder="", id=none, datalist=false) %}
   {% set field_id = id or f.id %}
   <div class="field">
     {{ f.label(for_=field_id) }}
@@ -25,6 +25,7 @@
          class="input" ~ (" input-error" if f.errors else ""),
          autofocus=autofocus,
          placeholder=placeholder,
+         list=datalist,
          **{"aria-invalid": "true"} if f.errors else {}
        ) }}
     {% if f.errors %}
@@ -69,6 +70,34 @@
 
 {% macro empty_state(message) %}
   <p class="empty">{{ message }}</p>
+{% endmacro %}
+
+
+{# Holder names this workspace has used before, for the checkout inputs that name
+   list="holder-suggestions" (#276). A plain datalist: the browser suggests as the
+   person types, and without it the field is an ordinary text box. #}
+{% macro holder_datalist(holders) %}
+  <datalist id="holder-suggestions">
+    {% for name in holders %}<option value="{{ name }}"></option>{% endfor %}
+  </datalist>
+{% endmacro %}
+
+
+{# Check an item out from a list row: a name and one button (#276). Quantity is
+   one; anything more is on the item page. next is a path on this site. #}
+{% macro quick_checkout(item, next_url) %}
+  <details class="quick-out">
+    <summary class="button button-small button-quiet">Check out</summary>
+    <form class="quick-out-form" method="post"
+          action="{{ url_for('items.quick_checkout', item_id=item.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ next_url }}">
+      <label class="visually-hidden" for="holder-{{ item.id }}">Check out {{ item.display_name }} to</label>
+      <input class="input" id="holder-{{ item.id }}" type="text" name="holder_name" required
+             maxlength="120" list="holder-suggestions" autocomplete="off" placeholder="Who has it?">
+      <button class="button button-small" type="submit">Check out</button>
+    </form>
+  </details>
 {% endmacro %}
 
 
@@ -323,7 +352,7 @@
       <form method="post" action="{{ url_for('items.checkout', item_id=item.id) }}" novalidate>
         {{ checkout_form.hidden_tag() }}
         <div class="row">
-          {{ field(checkout_form.holder_name, placeholder="Sam Baker / Crew 2 / Job 4471") }}
+          {{ field(checkout_form.holder_name, placeholder="Sam Baker / Crew 2 / Job 4471", datalist="holder-suggestions") }}
           {{ field(checkout_form.quantity) }}
           {{ field(checkout_form.due_back_at) }}
         </div>

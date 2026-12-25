@@ -44,6 +44,7 @@ MINIMUM_ROLE = {
     ("locations.delete", "POST"): "manager",
 
     ("items.index", "GET"): "read_only",
+    ("checkouts.index", "GET"): "read_only",
     ("items.detail", "GET"): "read_only",
     ("items.create", "GET"): "member",
     ("items.create", "POST"): "member",
@@ -54,6 +55,7 @@ MINIMUM_ROLE = {
     ("items.move", "POST"): "member",
     ("items.adjust", "POST"): "member",
     ("items.checkout", "POST"): "member",
+    ("items.quick_checkout", "POST"): "member",
     ("items.check_in", "POST"): "member",
     ("items.barcode_lookup", "GET"): "member",
     ("items.delete", "GET"): "manager",

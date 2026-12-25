@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty_state %}
+{% block title %}Checked out - DOOM{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Checked out</h1>
+</div>
+
+{% if not groups %}
+  <section class="panel">
+    {{ empty_state("Nothing is checked out. When an item is signed out to someone, it shows up here, grouped by who has it.") }}
+  </section>
+{% else %}
+  <p class="muted small">
+    {{ total }} checked out to {{ groups|length }} {{ 'holder' if groups|length == 1 else 'holders' }}.
+    Overdue first.
+    {% if truncated %}Showing the first {{ cap }}; return some to see the rest.{% endif %}
+  </p>
+
+  {% for group in groups %}
+    <section class="panel">
+      <h2>
+        {{ group.holder }}
+        <span class="muted small">
+          {{ group.quantity }} {{ 'item' if group.quantity == 1 else 'items' }}
+        </span>
+        {% if group.overdue %}<span class="badge badge-overdue">{{ group.overdue }} overdue</span>{% endif %}
+      </h2>
+      <ul class="list">
+        {% for item, c in group.rows %}
+          <li>
+            <span>
+              <strong>{{ c.quantity }}</strong> x
+              <a href="{{ url_for('items.detail', item_id=item.id) }}">{{ item.display_name }}</a>
+            </span>
+            <span class="muted small">since {{ c.checked_out_at|local_time('%Y-%m-%d') }}</span>
+            {% if c.due_back_at %}
+              <span class="badge {{ 'badge-overdue' if c.is_overdue else '' }}">
+                {{ 'overdue, ' if c.is_overdue }}due {{ c.due_back_at|local_time('%Y-%m-%d') }}
+              </span>
+            {% endif %}
+            {% if c.note %}<span class="muted small">{{ c.note }}</span>{% endif %}
+            {# The item page's own return route, so a return here is the same
+               operation with the same audit record. next brings the person back. #}
+            <form class="inline-form" method="post"
+                  action="{{ url_for('items.check_in', item_id=item.id, checkout_id=c.id) }}">
+              {{ return_form.hidden_tag() }}
+              <input type="hidden" name="next" value="checkouts">
+              <button class="button button-small" type="submit">Return</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endfor %}
+{% endif %}
+{% endblock %}

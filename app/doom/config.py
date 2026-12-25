@@ -207,6 +207,13 @@ class Config:
     # 64 hex characters is what `make init` produces (openssl rand -hex 32).
     # Anything materially shorter is rejected outright.
     SECRET_KEY = _require("SECRET_KEY", min_length=32)
+    # Seals the second factor's seed before it is stored (#65). A separate key
+    # from SECRET_KEY on purpose: rotating the session key ends sessions, and
+    # must not lock anyone out of their second factor. Required, because a
+    # silent fallback would store the seed in plain text again.
+    TOTP_KEY = _require("TOTP_KEY", min_length=64)
+    # Only opens values sealed before a rotation (flask totp-reencrypt).
+    TOTP_KEY_PREVIOUS = _read_secret("TOTP_KEY_PREVIOUS") or None
 
     # --- database -----------------------------------------------------------
     # This is the RESTRICTED role.  The application never receives credentials
@@ -328,6 +335,8 @@ class TestConfig(Config):
     TESTING = True
     WTF_CSRF_ENABLED = False        # forms are exercised directly
     SESSION_COOKIE_SECURE = False   # the test client speaks plain HTTP
+    TOTP_KEY = "a" * 64
+    TOTP_KEY_PREVIOUS = None
     # A "__Host-" cookie is only valid alongside Secure, so the prefix comes off
     # with it rather than asserting a combination no browser would accept.
     SESSION_COOKIE_NAME = "doom_session"
