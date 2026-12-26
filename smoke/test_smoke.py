@@ -159,6 +159,8 @@ def test_capture_share_and_open(browser, owner, size):
 
     page.get_by_role("link", name="Label & share").click()
     page.check("#enabled")
+    # Turning a link on asks for the password again (CONTROL-7.5.3).
+    page.fill("#current_password", owner.password)
     page.get_by_role("button", name="Save sharing").click()
     page.wait_for_load_state()
     assert_readable(owner, "label page")
