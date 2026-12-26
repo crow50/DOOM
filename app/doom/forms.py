@@ -601,7 +601,12 @@ class ShareTokenForm(FlaskForm):
     #: types the printed code into when the script never runs.
     token = StringField(
         "Share code",
-        validators=[InputRequired(), Regexp(f"^{v.SHARE_TOKEN_PATTERN}$")],
+        validators=[
+            InputRequired(),
+            # The 43-character link code, or the short code printed under the QR (a
+            # signed-in member can type it; for anyone else it resolves to nothing).
+            Regexp(f"^(?:{v.SHARE_TOKEN_PATTERN}|[A-Za-z0-9]{{{v.SHORT_CODE_LENGTH}}})$"),
+        ],
         render_kw={
             "autocomplete": "off",
             "autocapitalize": "off",

@@ -20,6 +20,8 @@ import uuid
 from datetime import timedelta
 
 import qrcode
+from urllib.parse import urlsplit
+
 from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from qrcode.constants import ERROR_CORRECT_M
@@ -59,6 +61,32 @@ def share_url(node) -> str:
     """
     base = current_app.config["PUBLIC_BASE_URL"].rstrip("/")
     return f"{base}/t/#{node.share_token}"
+
+
+def _bare_host(netloc: str, scheme: str) -> str:
+    """A host with its scheme's default port dropped, so https://x and x:443 compare equal."""
+    host = netloc.lower()
+    default = {"https": ":443", "http": ":80"}.get(scheme)
+    return host[: -len(default)] if default and host.endswith(default) else host
+
+
+def base_url_notice() -> dict:
+    """What the QR codes encode, and whether that is the address in use (#311).
+
+    Every QR code and NFC link is built from PUBLIC_BASE_URL. When the page is being
+    read at another address, for example a private network name while the base is a
+    public name that is not up yet, every label printed here would be dead for
+    everyone, and nothing said so. This only compares names: it makes no request to
+    the base (the app does not fetch addresses on a person's behalf), so it cannot
+    say whether the base answers, and the notice points at the operator check that does.
+    """
+    base = urlsplit(current_app.config["PUBLIC_BASE_URL"])
+    here = request.host
+    return {
+        "base": f"{base.scheme}://{base.netloc}",
+        "here": here,
+        "differs": _bare_host(base.netloc, base.scheme) != _bare_host(here, base.scheme),
+    }
 
 
 def qr_data_uri(payload: str) -> str:
@@ -213,20 +241,24 @@ def label(node_type: str, node_id: uuid.UUID):
         form=form,
         share_link=url,
         qr=qr_data_uri(url),
+        base_notice=base_url_notice(),
     )
 
 
-@bp.route("/sheet")
+@bp.route("/sheet", methods=["GET", "POST"])
 @login_required
 def sheet():
     """Printable sheet laid out for Avery 5160 (30 labels, 3 x 10).
 
-    Selection comes from repeated ?location= and ?item= parameters. Every id
+    Selection comes from repeated location= and item= parameters (item_id= too). Every id
     is resolved through get_owned_or_404, so a sheet can only ever contain
     this user's own nodes regardless of what the query string asks for.
     """
-    requested_locations = request.args.getlist("location")
-    requested_items = request.args.getlist("item")
+    # GET carries ?location= and ?item=; the items list posts its ticked boxes, which
+    # are named item_id because the same boxes feed batch checkout (#303). A POST has
+    # passed the CSRF check; either way each id is still looked up as the person's own.
+    requested_locations = request.values.getlist("location")
+    requested_items = request.values.getlist("item") + request.values.getlist("item_id")
     location_ids = requested_locations[:SHEET_MAX_PER_TYPE]
     item_ids = requested_items[:SHEET_MAX_PER_TYPE]
 
@@ -266,6 +298,8 @@ def sheet():
     # reduced to a relative path before use.
     return render_template(
         "labels/sheet.html", labels=labels, back_url=safe_referrer_path(),
+        base_notice=base_url_notice(),
+        private_names=[label["name"] for label in labels if not label["shared"]],
         node_types=(
             ("location", len(location_ids), len(requested_locations)),
             ("item", len(item_ids), len(requested_items)),
