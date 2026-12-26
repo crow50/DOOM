@@ -2717,3 +2717,18 @@ with `apk upgrade`; the no-fix findings would still need an exception).
   slice B of #80, which has to decide what the reviewed identity of an index is (its digest, plus an image id per platform). The scans still run on the amd64 build. New GHCR packages
   start private, so check each one's visibility if the bundle is to be pulled without a login.
 
+## D-67 - A release promotes the app, db and clamav images, each by a reviewed identity (#80, slice B)
+
+**Status: Accepted, 2026-12-26** (#80; the owner's pick of 2026-12-26: publish db and clamav beside the app image with the same version tags).
+
+- **The identity of a multi-arch image is its index digest plus the image ID of each platform build.** The index digest is content-addressed, so pulling by it cannot return other bytes; the
+  per-platform image IDs (config digests) are recorded as well so a reviewer sees what each architecture is and the release checks it. `release-candidate.json` keeps the app's `registry_ref` and `image_id`
+  as they were and gains `support_images` with `db` and `clamav`, each `{registry_ref, platforms}`.
+- **The check reads the registry, not the workflow's say-so.** `tools/release_candidate.py verify` fetches the index as bytes and requires that it hashes to the digest in the reference, that it lists
+  exactly the two platforms (BuildKit's attestation manifests are ignored), that each platform manifest hashes to its own digest, and that its config is the recorded image ID. A tag is never an identity.
+- **Promotion is a re-tag.** On a release tag, after the app's own promotion, the workflow verifies and then gives the index the release's version tags (`imagetools create`, the same names with `doom-db` or
+  `doom-clamav`), with no rebuild and no push of new bytes. The branch publish jobs never run on a tag.
+- **The field starts null, so a release is refused until a pull request fills it.** `--publish` fails on a null or malformed `support_images`. `propose --tag main-<sha>` prints the stanza for what CI published at a
+  commit; putting it in the file is the review, as for the app. Nothing in this change names an identity, so no release can happen between this merge and that review.
+- **Not done here:** the bundle that renders a compose file from these identities (slice C) and its clean-host test (slice D); the app's own entry is still a single-platform image id until it is next reviewed.
+

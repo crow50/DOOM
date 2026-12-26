@@ -182,6 +182,21 @@ class LedgerTests(unittest.TestCase):
         errors = self.mutate("release-candidate.json", change, publish=True)
         self.assertComplains(errors, "immutable, reviewed")
 
+    def test_publication_requires_reviewed_db_and_clamav_images_too(self):
+        def change(c):
+            c["support_images"] = None
+        errors = self.mutate("release-candidate.json", change, publish=True)
+        self.assertComplains(errors, "reviewed support images")
+
+    def test_publication_accepts_a_well_formed_support_stanza(self):
+        def change(c):
+            c["support_images"] = {
+                name: {"registry_ref": f"ghcr.io/crow50/doom-{name}@sha256:" + "b" * 64,
+                       "platforms": {"linux/amd64": "sha256:" + "c" * 64, "linux/arm64": "sha256:" + "d" * 64}}
+                for name in ("db", "clamav")}
+        errors = self.mutate("release-candidate.json", change, publish=True)
+        self.assertFalse([e for e in errors if "support" in e], errors)
+
     def test_publication_refuses_a_mutable_tag(self):
         def change(c):
             c["registry_ref"] = "ghcr.io/crow50/doom-organizer:latest"
