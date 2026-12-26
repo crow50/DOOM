@@ -2611,3 +2611,30 @@ the movement ledger and audit trail treat it like any other item (D-45). The fil
 - **Locations are never created.** A row names an existing location by the path the picker shows, or leaves it blank.
 
 **Not done, on purpose:** Markdown, importers for specific tools, creating locations, per-row partial import.
+
+## D-62 - Clearing the expired security exceptions (2026-12-26)
+
+**Status: Accepted, 2026-12-26** (the owner, on the eleven exceptions in `docs/security/exceptions.json` that all expired that day).
+
+Four were closed by evidence or code that already existed or was written for this: **12.2.2** (the public name serves a Let's
+Encrypt certificate), **1.3.6** (the barcode lookup connects to the address it validated), **14.2.8** (PDF metadata is stripped)
+and **8.3.2** (tests prove authorization changes apply on the next request). Two were closed by operator evidence and a config
+change: **16.2.2** (the live host's clock is NTP-synchronized) and **16.4.2** (every service rotates its Docker log, 5 files of
+10 MB, and the host's log directory is root-only; root on the host stays the operator's trust boundary).
+
+Two were closed by building what they asked for:
+
+- **6.4.3, a password reset that does not bypass the second factor.** No email (D-12 stands). The operator runs
+  `flask issue-reset-code USERNAME`, which prints a code once (only its Argon2 hash is stored); the person enters it at `/reset`
+  with a new password. It works once, for an hour, and five wrong tries burn it; every failure gives one answer at one cost. A
+  reset ends every session and clears the lockout but **never touches the second factor**, which is still asked for at the next
+  sign-in.
+- **7.5.3, the password again before what cannot be undone.** Emptying the trash, turning a share link on, issuing a new share
+  link, and deleting a location that still holds items ask for the signed-in person's password; a missing or wrong one is refused
+  and recorded. Editing a link that is already on, switching sharing off, and deleting an empty location do not ask. Password
+  change, second-factor changes, promoting an owner and ending sessions already did.
+
+Three were **renewed for 90 days, to 2027-03-26**, by the owner, each keeping its reassessment trigger: **13.2.1** (the database
+login is a password; certificate login with the next planned deploy), **13.3.1** (no secrets manager) and **16.4.3** (no log
+shipping or alerting; GlitchTip is on the host and is the likely target).
+

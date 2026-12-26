@@ -172,7 +172,7 @@ class LedgerTests(unittest.TestCase):
 
     def test_release_refuses_an_open_high_risk(self):
         def change(f):
-            f[0]["residual_risk"] = "high"
+            next(x for x in f if x["status"] == "open")["residual_risk"] = "high"
         self.assertComplains(self.findings(change, release=True), "high residual risk")
 
     def test_publication_requires_a_reviewed_immutable_artifact(self):

@@ -3,19 +3,20 @@
     "id": "CONTROL-1.3.6",
     "requirement": "v5.0.0-1.3.6",
     "level": 2,
-    "status": "open",
-    "residual_risk": "medium",
-    "rationale": "Two layers, and the outer one is now the load-bearing part. At the application layer the lookup pins the scheme, host and path from a dict in code, refuses redirects, and validates resolved addresses against private ranges - but the DNS name is resolved once for validation and again by the transport when connecting, so a rebinding attack between the two remains open and is not closed by this review. What has changed is the layer beneath: the application container no longer has any route off the host, so a successful SSRF reaches nothing. The feature is also off unless an operator sets BARCODE_LOOKUP_PROVIDER, which requires adding the edge network back and is therefore a reviewable change rather than a default. Recorded as a finding; the rebinding defect is real and unfixed.",
-    "exploitability": "Requires the operator to have enabled BARCODE_LOOKUP_PROVIDER, which also requires restoring the application container's egress route - two deliberate changes. With the feature off, as it ships and as the release assessment recommends, the path is unreachable. With it on, an attacker who controls a DNS answer for the pinned provider host can make the connection resolve to an address the validation rejected, because validation and connection resolve separately. The reachable surface is then whatever the container's network allows, which is why the network change matters more than it looks.",
-    "remediation": "Pin validated addresses in the transport with correct TLS hostname verification, then add regression tests for a changing DNS answer, IPv6 and redirect behaviour. Until then, confirm docker-compose keeps `web` off the edge network and BARCODE_LOOKUP_PROVIDER unset.",
-    "verification": "Pin validated addresses in the transport with correct TLS hostname verification, then add regression tests for a changing DNS answer, IPv6 and redirect behaviour. Until then, confirm docker-compose keeps `web` off the edge network and BARCODE_LOOKUP_PROVIDER unset.",
+    "status": "closed",
+    "residual_risk": "none",
+    "rationale": "Met. The only outbound request is the barcode lookup (off unless BARCODE_LOOKUP_PROVIDER is set), and the user supplies a digits-only parameter, never a destination: the scheme, host and path come from a dict in code, the barcode is validated twice and quoted, redirects are refused, and every resolved address must be public. The DNS-rebinding gap is closed: the name is resolved once, validated, and the connection is then made to that validated address through a pinned transport (doom.security.lookup._PinnedAdapter), with the TLS server name and certificate check still the provider's hostname and the Host header set by hand. A later DNS answer is never asked for, and no proxy from the environment is used. Tests: a local TLS server reached only through the pinned address while the name is made unresolvable, a mismatched certificate refused, a changing DNS answer not changing where it connects, IPv4 and IPv6, redirects still refused. The web container also has no route off the host, which stays the outer layer. Reassess when the lookup helper container of #92 is built, since it moves this code.",
+    "exploitability": "Closed: a rebinding answer between validation and connection cannot redirect the request, because the connection goes to the address that was validated.",
+    "remediation": "Implemented: app/doom/security/lookup.py (_PinnedAdapter), app/tests/test_lookup_pinning.py.",
+    "verification": "pytest app/tests/test_lookup.py app/tests/test_lookup_pinning.py",
     "evidence": [
-      "docker-compose.yml",
       "app/doom/security/lookup.py",
       "app/tests/test_lookup.py",
+      "app/tests/test_lookup_pinning.py",
+      "docker-compose.yml",
       "docs/security/POLICIES.md"
     ],
-    "exception": "EXC-CONTROL-1.3.6"
+    "exception": null
   },
   {
     "id": "CONTROL-5.4.3",
@@ -38,70 +39,77 @@
     "id": "CONTROL-6.4.3",
     "requirement": "v5.0.0-6.4.3",
     "level": 2,
-    "status": "open",
-    "residual_risk": "low",
-    "rationale": "There is no self-service reset, and that is a decision rather than an omission (D-12): a reset flow is an unauthenticated endpoint whose purpose is to hand out account access, it is the most attacked path in web authentication, and this deployment has no mail server to build one on. The process that exists is operator-mediated - `flask set-password`, run against the container by somebody who already holds the host - and it does not bypass the second factor, because it changes only the password and leaves the TOTP enrolment in place. Recorded as a finding because the requirement asks for a secure process and an operator with shell access is a coarse one, not because the absence is accidental. Users who lose an authenticator have ten single-use recovery codes and do not need this path at all.",
-    "exploitability": "Not an attack path but a recovery one: a user who forgets their password needs an operator with shell access. The risk is availability rather than confidentiality, and it is bounded for users who have enrolled a second factor by the ten single-use recovery codes, which cover the case this requirement most often protects. The operator command does not bypass the second factor, so the usual danger of a reset flow - that it becomes the weakest authentication path - does not arise here.",
-    "remediation": "Confirm `flask set-password` leaves totp_secret and totp_confirmed_at untouched; confirm no unauthenticated route can alter a password. Re-assess if mail infrastructure is ever introduced, at which point a reset flow must be built with the factor enforced.",
-    "verification": "Confirm `flask set-password` leaves totp_secret and totp_confirmed_at untouched; confirm no unauthenticated route can alter a password. Re-assess if mail infrastructure is ever introduced, at which point a reset flow must be built with the factor enforced.",
+    "status": "closed",
+    "residual_risk": "none",
+    "rationale": "Met, without email. DOOM sends no email, so recovery is in person: the operator runs flask issue-reset-code USERNAME, which prints a one-time code once (only its Argon2 hash is stored), and the person sets a new password at /reset. The code works once, for an hour, and five wrong tries burn it; issuing another replaces it; every failure (unknown user, no code, wrong code, expired, burned) gets the same answer and the same cost. A reset ends all of the person's sessions and clears their lockout, and never touches the second factor: the next sign-in still asks for an authenticator code (tested). flask set-password remains as the operator's direct path and also leaves the factor alone (D-12, D-62).",
+    "exploitability": "Closed: a forgotten password has a secure recovery that cannot be used to skip the second factor, and nothing unauthenticated hands out account access.",
+    "remediation": "Implemented: app/doom/blueprints/auth.py (reset), app/doom/cli.py (issue-reset-code), app/tests/test_password_reset_code.py.",
+    "verification": "pytest app/tests/test_password_reset_code.py",
     "evidence": [
+      "app/doom/blueprints/auth.py",
       "app/doom/cli.py",
+      "app/tests/test_mfa.py",
+      "app/tests/test_password_reset_code.py",
       "docs/DECISIONS.md",
-      "docs/security/POLICIES.md",
-      "app/tests/test_mfa.py"
+      "docs/security/POLICIES.md"
     ],
-    "exception": "EXC-CONTROL-6.4.3"
+    "exception": null
   },
   {
     "id": "CONTROL-7.5.3",
     "requirement": "v5.0.0-7.5.3",
     "level": 3,
-    "status": "open",
-    "residual_risk": "low",
-    "rationale": "Sensitive account/session actions require password confirmation; all inventory/share changes are not step-up protected.",
-    "exploitability": "Sensitive account and session operations already require the password. What is missing is step-up on inventory and share changes, where the actor is already an authenticated owner acting on their own data.",
-    "remediation": "Close the stated missing clauses or document residual impact for explicit time-limited acceptance; compliance status stays separate.",
-    "verification": "Inspect the full quoted requirement against the referenced implementation and rerun the container suite; deployment-specific claims require the recorded proxy/role probes.",
+    "status": "closed",
+    "residual_risk": "none",
+    "rationale": "Met. The highly sensitive operations are the ones that cannot be undone or that put data on the public web, and each now asks for the signed-in person's password again: emptying the trash (the one real deletion, D-58), turning a share link on, issuing a new share link, and deleting a location that still holds items. A missing or wrong password is refused and recorded (trash_empty_denied, share_enable_denied, share_rotate_denied, location_delete_denied). Already protected: changing the password, every second-factor change, ending other sessions, and promoting a member to owner. Not asked: editing a link that is already on, switching sharing off, ordinary edits, moves and checkouts, which are reversible. The second factor is not asked again; a password is the secondary verification here.",
+    "exploitability": "Closed: a stolen or unattended signed-in session cannot empty the trash, publish an item or issue a new link without the password.",
+    "remediation": "Implemented: app/doom/forms.py (StepUpForm), app/doom/blueprints/items.py, labels.py, locations.py, app/tests/test_step_up_for_sensitive_actions.py.",
+    "verification": "pytest app/tests/test_step_up_for_sensitive_actions.py",
     "evidence": [
       "app/doom/blueprints/account.py",
-      "app/doom/blueprints/labels.py"
+      "app/doom/blueprints/items.py",
+      "app/doom/blueprints/labels.py",
+      "app/doom/blueprints/locations.py",
+      "app/doom/forms.py",
+      "app/tests/test_step_up_for_sensitive_actions.py"
     ],
-    "exception": "EXC-CONTROL-7.5.3"
+    "exception": null
   },
   {
     "id": "CONTROL-8.3.2",
     "requirement": "v5.0.0-8.3.2",
     "level": 3,
-    "status": "open",
-    "residual_risk": "low",
-    "rationale": "Per-request ownership, visibility and session revocation are enforced; PIN approval now tracks credential changes. Concurrent in-flight operations and every revocation path still need full verification.",
-    "exploitability": "Ownership, visibility and session revocation all apply on the next request. What is unverified is the behaviour of an operation already in flight when a revocation lands - a race measured in milliseconds against a single-tenant dataset.",
-    "remediation": "Close the stated missing clauses or document residual impact for explicit time-limited acceptance; compliance status stays separate.",
-    "verification": "Inspect the full quoted requirement against the referenced implementation and rerun the container suite; deployment-specific claims require the recorded proxy/role probes.",
+    "status": "closed",
+    "residual_risk": "none",
+    "rationale": "Met. Nothing that decides authorization lives in a self-contained token: the session cookie holds an id, and the role, workspace membership, activity lock, ownership, share state, PIN, expiry and trash flag are read from the database on every request, so a change applies to the next request. app/tests/test_authorization_changes_apply_immediately.py changes each of these while the other party holds an open session or an open share handle and checks the very next request: a role downgrade (the open session can still look but its next edit and delete are refused 403), removal of a member, unsharing, rotating the link, an expiry that passes, setting a PIN, changing a PIN (an earlier approval stops working), and trashing the item. Session revocation, the inactivity lock and the owner-only rules are covered in test_session_ending, test_workspace_lockout and test_workspace_members. Limit: a request that has already passed its permission check finishes (milliseconds); the next one is refused. There is no token-based path that would need the alert-and-revert alternative.",
+    "exploitability": "Closed: a revoked or reduced permission cannot be used on the next request, because it is read from the database each time.",
+    "remediation": "Verified: app/tests/test_authorization_changes_apply_immediately.py and the session, lockout and member tests it cites.",
+    "verification": "pytest app/tests/test_authorization_changes_apply_immediately.py",
     "evidence": [
       "app/doom/blueprints/auth.py",
       "app/doom/blueprints/share.py",
+      "app/tests/test_authorization_changes_apply_immediately.py",
       "app/tests/test_security_review.py"
     ],
-    "exception": "EXC-CONTROL-8.3.2"
+    "exception": null
   },
   {
     "id": "CONTROL-12.2.2",
     "requirement": "v5.0.0-12.2.2",
     "level": 1,
-    "status": "open",
-    "residual_risk": "low",
-    "rationale": "Not met literally, and no code change can close it. The reviewed deployment serves DOOM_DOMAIN=localhost, for which no public CA can issue: Caddy presents a certificate from its own internal CA. The compensating control is that the CA is distributed to the devices that need it out of band by `make trust-cert` rather than being clicked through, and the service is published on a private network with no public name. The mechanism for the real thing is present and automatic - setting DOOM_DOMAIN to a public name and an ACME contact makes Caddy obtain a publicly trusted certificate - so this is a property of a deployment that does not exist yet rather than a missing capability. Recorded as a finding, not accepted: no exception is approved.",
-    "exploitability": "Requires a position on the private network the instance is published to, plus a client that has not been given the internal CA. Such a client sees a certificate warning rather than a silent downgrade, so an interception attempt is visible; a client that has been given the CA validates normally. No public name exists for an attacker to obtain a competing certificate for.",
-    "remediation": "Three supported routes, all with the stock Caddy image, documented in caddy/conf.d/README.md. (A) Let an existing reverse proxy - Traefik, another Caddy, Nginx Proxy Manager - terminate TLS in front of this stack and declare it in `trusted_proxies` so client addresses survive the hop; renewal stays that proxy's problem and nothing here restarts. (B) Mount a certificate this deployment did not issue and name it with `tls`; `make verify-cert` then guards the failure mode that makes this route bite, which is that Caddy reads such a file once at config load and keeps serving the old certificate after a renewal in place. (C) Set DOOM_DOMAIN to a publicly resolvable name, at which point Caddy issues from Let's Encrypt on its own - but that needs an inbound path for the ACME challenge on port 80 or 443, turns a LAN service into an internet-facing one, and publishes the hostname to Certificate Transparency logs. A wildcard avoids the last of those and needs DNS-01, so issue it wherever certificates are already issued and use route A or B.",
-    "verification": "On the first non-local deployment, confirm the served chain terminates in a publicly trusted root from a client with no custom CA installed, and re-run the release gate with --deployment non-local.",
+    "status": "closed",
+    "residual_risk": "none",
+    "rationale": "Met on the live deployment. DOOM_DOMAIN is doom.ernestbaker.me and Caddy obtains its certificate by ACME. Checked 2026-12-26 on the host: the certificate served for that name is issued by Let's Encrypt (CN YE1, valid 2026-12-25 to 2027-03-25), and the chain verifies to ISRG Root X2 against the system's public roots with the hostname checked (openssl s_client -verify_hostname, return code 0). The reviewed localhost configuration still uses Caddy's own CA, which is a property of that configuration, not of the deployment that is running. Re-check with make verify-cert whenever DOOM_DOMAIN or the certificate source changes.",
+    "exploitability": "Closed: the public name serves a publicly trusted certificate, so a client with no custom CA sees no warning and no downgrade.",
+    "remediation": "Implemented: Caddy ACME for a public DOOM_DOMAIN (caddy/Caddyfile, caddy/conf.d/README.md); make verify-cert guards the mounted-file route.",
+    "verification": "make verify-cert, or: openssl s_client -connect 127.0.0.1:<https port> -servername <DOOM_DOMAIN> -verify_hostname <DOOM_DOMAIN> -CApath /etc/ssl/certs must report Verification: OK.",
     "evidence": [
       "caddy/Caddyfile",
       "caddy/conf.d/README.md",
       "Makefile",
       "docs/security/HOSTED-READINESS.md"
     ],
-    "exception": "EXC-CONTROL-12.2.2"
+    "exception": null
   },
   {
     "id": "CONTROL-12.3.1",
@@ -190,51 +198,54 @@
     "id": "CONTROL-14.2.8",
     "requirement": "v5.0.0-14.2.8",
     "level": 3,
-    "status": "open",
-    "residual_risk": "low",
-    "rationale": "Image metadata is stripped but PDF/document metadata is stored unchanged; no separate metadata consent workflow.",
-    "exploitability": "Image metadata is stripped, which is where GPS coordinates live. PDF and document metadata is stored as received, so an author name or a source path can travel with a file the owner uploaded and shares.",
-    "remediation": "Close the stated missing clauses or document residual impact for explicit time-limited acceptance; compliance status stays separate.",
-    "verification": "Inspect the full quoted requirement against the referenced implementation and rerun the container suite; deployment-specific claims require the recorded proxy/role probes.",
+    "status": "closed",
+    "residual_risk": "none",
+    "rationale": "Met. Photos are decoded and re-encoded, which drops EXIF including GPS. A PDF is now rewritten with its pages only (doom.security.uploads._strip_pdf_metadata): the Info dictionary (author, title, creator, producer, subject, keywords), the document and page XMP streams, page piece-info and thumbnails, and embedded attachments are not carried over; the only thing recorded is Producer: DOOM. Stored size and hash are those of the rewritten file. It fails closed: a PDF that cannot be read and rewritten, or is password-protected, is refused rather than stored as received. Plain text and Markdown carry no metadata. Nothing sensitive is retained, so there is no consent workflow to build: the requirement is met by removal, not by consent. Limit: stripping removes document-level metadata, not text in the visible content of a page.",
+    "exploitability": "Closed: a PDF shared or downloaded from DOOM no longer discloses who made it, with what, or any XMP the author left in it.",
+    "remediation": "Implemented: app/doom/security/uploads.py (_strip_pdf_metadata), app/tests/test_pdf_metadata.py.",
+    "verification": "pytest app/tests/test_pdf_metadata.py",
     "evidence": [
-      "app/doom/security/uploads.py"
+      "app/doom/security/uploads.py",
+      "app/tests/test_pdf_metadata.py"
     ],
-    "exception": "EXC-CONTROL-14.2.8"
+    "exception": null
   },
   {
     "id": "CONTROL-16.2.2",
     "requirement": "v5.0.0-16.2.2",
     "level": 2,
-    "status": "open",
-    "residual_risk": "low",
-    "rationale": "The application's half is met and testable: every timestamp is UTC with an explicit offset, in the log formatter and in the database, so there is no daylight-saving ambiguity to resolve. The half that is not met is that all four containers take their clock from the host kernel, so their timestamps agree with each other by construction but their accuracy is the host's - and no evidence exists that the host runs NTP. That is an operator obligation no code in this repository can discharge, and it is recorded rather than assumed. Container-to-container consistency is the compensating property; absolute accuracy is not established.",
-    "exploitability": "Timestamps are internally consistent and explicitly UTC, so correlation across the stack is sound regardless. The risk is that absolute times drift from an external reference, which matters for correlating this system's record with another's during an investigation. It cannot be exploited; it can make evidence harder to align.",
-    "remediation": "Confirm the host runs a time synchronisation service and record its status as operator evidence. The application-side property can be re-checked by inspecting any log line's offset.",
-    "verification": "Confirm the host runs a time synchronisation service and record its status as operator evidence. The application-side property can be re-checked by inspecting any log line's offset.",
+    "status": "closed",
+    "residual_risk": "none",
+    "rationale": "Met on the live host. The application half: every timestamp is UTC with an explicit offset, in the log formatter and in the database. The host half, recorded from the host that runs the stack on 2026-12-26: timedatectl reports NTP=yes and NTPSynchronized=yes, the time client is systemd-timesyncd against ntp.ubuntu.com at stratum 2 with a leap indicator of normal. All containers take their clock from this host's kernel, so every logging component shares one synchronized source. This is operator evidence by nature: repeat it (timedatectl show -p NTPSynchronized) on any other host that runs the stack.",
+    "exploitability": "Closed for the live host: log timestamps are accurate to the host's NTP-disciplined clock and agree across containers.",
+    "remediation": "Evidence recorded for the live host. Other hosts: confirm NTPSynchronized=yes before relying on log times.",
+    "verification": "timedatectl show -p NTPSynchronized  (expect yes)",
     "evidence": [
       "app/doom/security/logging.py",
       "docs/security/HOSTED-READINESS.md",
       "docs/security/POLICIES.md"
     ],
-    "exception": "EXC-CONTROL-16.2.2"
+    "exception": null
   },
   {
     "id": "CONTROL-16.4.2",
     "requirement": "v5.0.0-16.4.2",
     "level": 2,
-    "status": "open",
-    "residual_risk": "medium",
-    "rationale": "The application cannot rewrite its own history: UPDATE and DELETE on audit_log are revoked from the restricted role the runtime uses, so a compromise of the application does not become a compromise of the record, and the hash chain makes any out-of-band modification evident. Those are the two properties that can be established from inside this repository. What cannot is protection of the container's stdout stream on the host, its retention, and access control over it - all of which belong to the operator and have no evidence. Recorded as a finding rather than claimed.",
-    "exploitability": "An attacker who reaches the Docker host can read or discard the stdout stream. They cannot rewrite audit_log through the application - UPDATE and DELETE are revoked from its role - and out-of-band modification of that table is detectable by the hash chain, so the durable record resists the case the stream does not.",
-    "remediation": "Run make verify-db-roles and attempt an UPDATE on audit_log as the application role; for the rest, record the host's log store permissions and retention as operator evidence.",
-    "verification": "Run make verify-db-roles and attempt an UPDATE on audit_log as the application role; for the rest, record the host's log store permissions and retention as operator evidence.",
+    "status": "closed",
+    "residual_risk": "none",
+    "rationale": "Met, with a stated limit. Three layers. (1) The audit trail cannot be rewritten by the application: UPDATE and DELETE on audit_log are revoked from the restricted runtime role, and the hash chain makes any out-of-band change evident (make audit-verify). (2) The stdout stream is Docker's json-file log, which lives in a directory that only root can open (checked on the live host 2026-12-26: /var/lib/docker/containers is not readable by an ordinary user), and docker-compose.yml now caps every service at 5 files of 10 MB, so logs rotate instead of filling the disk and no container writes outside that stream. (3) Logs carry no content, so reading one discloses identifiers and outcomes only (test_logs_carry_no_content). Limit: root on the host can read or alter these files; that is the host operator's own trust boundary, and shipping logs to a separate system is the separate, still-open control 16.4.3.",
+    "exploitability": "Closed against an unprivileged attacker and against a compromised application: neither can read or alter the host's log files or the audit record undetected. A root-level attacker on the host is out of this control's reach and is tracked under 16.4.3.",
+    "remediation": "Implemented: docker-compose.yml log rotation on every service; audit_log grants and hash chain; root-only Docker log directory (host evidence).",
+    "verification": "docker compose config | grep -A4 'logging:'  (every service has max-size and max-file); make audit-verify",
     "evidence": [
+      "Makefile",
       "app/doom/cli.py",
       "app/tests/test_audit_chain.py",
-      "Makefile",
+      "app/tests/test_logs_carry_no_content.py",
+      "docker-compose.yml",
       "docs/security/HOSTED-READINESS.md"
     ],
-    "exception": "EXC-CONTROL-16.4.2"
+    "exception": null
   },
   {
     "id": "CONTROL-16.4.3",

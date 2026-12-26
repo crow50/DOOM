@@ -264,7 +264,7 @@ class TestPurging:
         self._trash(client, old, days_ago=40)
         trash_via_the_site(client, recent_id)
 
-        client.post("/items/trash/empty")
+        client.post("/items/trash/empty", data={"current_password": "a-long-enough-passphrase"})
 
         assert raw_item(old_id) is None
         assert raw_item(recent_id) is not None
@@ -299,7 +299,7 @@ class TestOtherAccounts:
         login(client, "bob")
         assert "Cordless drill" not in client.get("/items/trash").data.decode()
         assert client.post(f"/items/{alice_item.id}/restore").status_code == 404
-        client.post("/items/trash/empty")
+        client.post("/items/trash/empty", data={"current_password": "a-long-enough-passphrase"})
         assert raw_item(alice_item.id) is not None            # bob's purge touched nothing of alice's
         assert raw_item(alice_item.id).deleted_at is not None
 
@@ -325,7 +325,7 @@ class TestRoles:
         db.session.commit()
 
         self._as_bob(client, team)
-        assert client.post("/items/trash/empty").status_code == 403
+        assert client.post("/items/trash/empty", data={"current_password": "a-long-enough-passphrase"}).status_code == 403
         assert raw_item(alice_item.id) is not None
         assert client.post(f"/items/{alice_item.id}/restore").status_code == 302
         assert raw_item(alice_item.id).deleted_at is None

@@ -106,7 +106,7 @@ SELF_ENDPOINTS = {
     "workspaces.index", "workspaces.switch", "workspaces.join", "workspaces.leave",
 }
 PUBLIC_ENDPOINTS = {
-    "static", "main.healthz", "main.robots", "auth.register", "auth.login", "auth.verify",
+    "static", "main.healthz", "main.robots", "auth.register", "auth.login", "auth.reset", "auth.verify",
     "share.open_share", "share.unlock", "share.view",
 }
 

@@ -122,6 +122,31 @@ def register_cli(app: Flask) -> None:
         db.session.commit()
         click.echo(f"Password updated for {name}. All sessions invalidated.")
 
+    @app.cli.command("issue-reset-code")
+    @click.argument("username")
+    def issue_reset_code(username: str) -> None:
+        """Issue a one-time code that lets this person set a new password (CONTROL-6.4.3).
+
+        DOOM sends no email, so a forgotten password is recovered in person: run this on
+        the host, read the code to the person, and they enter it at /reset with a new
+        password. The code works once, for an hour, and five wrong tries burn it; issuing
+        another replaces it. It does not touch their second factor, which is still asked
+        for at the next sign-in. The code is shown here once and only its hash is stored.
+        """
+        from datetime import timedelta
+
+        from .security.audit import record_audit
+
+        user = _user_or_fail(username)
+        code = "-".join(secrets.token_hex(2) for _ in range(4))      # e.g. 3f9a-0c1d-b7e2-44aa
+        user.reset_code_hash = hash_password(code)
+        user.reset_code_expires_at = utcnow() + timedelta(minutes=v.RESET_CODE_MINUTES)
+        user.reset_code_attempts = 0
+        record_audit(action="password_reset_code_issued", object_type="user", object_id=str(user.id))
+        db.session.commit()
+        click.echo(f"Reset code for {user.username}: {code}")
+        click.echo(f"Valid once, for {v.RESET_CODE_MINUTES} minutes, at /reset. Their second factor is unchanged.")
+
     @app.cli.command("audit-verify")
     @click.option("--limit", type=int, default=None,
                   help="Check only the first N rows.")

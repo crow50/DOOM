@@ -62,6 +62,7 @@ ROUTE_ACCESS: dict[str, str | dict[str, str]] = {
     "main.index": SELF,
     "auth.register": PUBLIC,
     "auth.login": PUBLIC,
+    "auth.reset": PUBLIC,
     "auth.verify": PUBLIC,
     "auth.logout": SELF,
     "auth.change_password": SELF,

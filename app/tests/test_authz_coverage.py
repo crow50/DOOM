@@ -49,6 +49,7 @@ SCOPING: dict[str, str] = {
 
     "auth.register": NO_OBJECT,
     "auth.login": NO_OBJECT,
+    "auth.reset": NO_OBJECT,                    # unauthenticated; guarded by a one-time code
     "auth.change_password": NO_OBJECT,          # acts on current_user only
     # Reads a UserSession by an id that came from this visitor's own signed
     # cookie, then still compares user_id before revoking it.

@@ -101,6 +101,7 @@ def owner(browser, size):
     username = f"smoke{size}{secrets.token_hex(3)}"
     password = "smoke test " + secrets.token_urlsafe(12)
 
+    watched.password = password        # the smoke steps that ask for it again (#7.5.3)
     page = watched.page
     page.goto(f"{BASE_URL}/register")
     page.fill("#username", username)
