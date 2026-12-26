@@ -6,7 +6,7 @@
 <div class="page-head">
   <h1>Home</h1>
   <span>
-    <a class="button" href="{{ url_for('items.quick') }}">+ Capture</a>
+    {% if can('edit') %}<a class="button" href="{{ url_for('items.quick') }}">+ Capture</a>{% endif %}
     <a class="button button-quiet" href="{{ url_for('search.index') }}">Search</a>
     <a class="button button-quiet" href="{{ url_for('nfc.index') }}">Scan a tag</a>
   </span>
@@ -16,8 +16,12 @@
 <section class="panel">
   <h2>Start here</h2>
   <ol class="list">
+    {% if can('edit') %}
     <li><a href="{{ url_for('locations.create') }}">Create a location</a>: a site, a shelf or a bin.</li>
     <li><a href="{{ url_for('items.quick') }}">Capture a first item</a>: a photo is enough, naming it can wait.</li>
+    {% else %}
+    <li>Your role here can look but not change anything. Ask an owner or manager of this workspace to add the first locations and items.</li>
+    {% endif %}
     <li>Print a label from the item or location page and stick it on.</li>
   </ol>
 </section>

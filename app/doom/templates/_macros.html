@@ -83,6 +83,7 @@
 
 
 {% macro batch_bar(next_url) %}
+{% if can('edit') %}
   <form id="batch-checkout" class="batch-bar" method="post"
         action="{{ url_for('items.batch_checkout') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -92,6 +93,7 @@
            maxlength="120" list="holder-suggestions" autocomplete="off" placeholder="Who has them?">
     <button class="button button-small" type="submit">Check out ticked</button>
   </form>
+{% endif %}
 {% endmacro %}
 
 
@@ -107,6 +109,7 @@
 
 {# The box a scan lands on: who has it? One field and a button (#276). #}
 {% macro who_has_it(item, next_url) %}
+{% if can('edit') %}
   <form class="who-has-it" method="post"
         action="{{ url_for('items.quick_checkout', item_id=item.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -116,12 +119,14 @@
            maxlength="120" list="holder-suggestions" autocomplete="off" placeholder="Sam Baker / Crew 2">
     <button class="button button-small" type="submit">Check out</button>
   </form>
+{% endif %}
 {% endmacro %}
 
 
 {# Check an item out from a list row: a name and one button (#276). Quantity is
    one; anything more is on the item page. next is a path on this site. #}
 {% macro quick_checkout(item, next_url) %}
+{% if can('edit') %}
   <details class="quick-out">
     <summary class="button button-small button-quiet">Check out</summary>
     <form class="quick-out-form" method="post"
@@ -134,6 +139,7 @@
       <button class="button button-small" type="submit">Check out</button>
     </form>
   </details>
+{% endif %}
 {% endmacro %}
 
 
@@ -148,6 +154,7 @@
    picker and are not controls (T-12). `compact` is the one-button version for
    a list row: camera only, since a row is where you found the thing. #}
 {% macro photo_adder(node_type, node, compact=False, show_label=False) %}
+{% if can('edit') %}
   <form class="photo-add{% if compact %} photo-add-compact{% endif %}{% if show_label %} photo-add-head{% endif %}" method="post"
         enctype="multipart/form-data" data-photo-add="{{ 'row' if compact and not show_label else 'page' }}"
         data-max-files="10" data-max-bytes="{{ upload_max_mb * 1024 * 1024 }}"
@@ -183,6 +190,7 @@
     {% endif %}
     <ul class="photo-add-results" data-photo-results aria-live="polite"></ul>
   </form>
+{% endif %}
 {% endmacro %}
 
 
@@ -210,18 +218,22 @@
                 {% if node.primary_photo and node.primary_photo.id == a.id %}
                   <span class="badge">cover</span>
                 {% else %}
+                  {% if can('edit') %}
                   <form class="inline-form" method="post"
                         action="{{ url_for('files.set_cover', attachment_id=a.id) }}">
                     {{ confirm_form.hidden_tag() }}
                     <button class="linkish" type="submit">make cover</button>
                   </form>
+                  {% endif %}
                 {% endif %}
               {% endif %}
+              {% if can('delete') %}
               <form class="inline-form" method="post"
                     action="{{ url_for('files.delete', attachment_id=a.id) }}">
                 {{ confirm_form.hidden_tag() }}
                 <button class="linkish danger" type="submit">remove</button>
               </form>
+              {% endif %}
             </figcaption>
           </figure>
         {% endfor %}
@@ -232,7 +244,7 @@
 
     {{ photo_adder(node_type, node) }}
 
-    <form method="post" enctype="multipart/form-data" class="document-add"
+    {% if can('edit') %}<form method="post" enctype="multipart/form-data" class="document-add"
           action="{{ url_for('files.upload', node_type=node_type, node_id=node.id) }}">
       {{ confirm_form.hidden_tag() }}
       {# accept= is a convenience for the file picker only. The server decides
@@ -245,7 +257,7 @@
         PDF, text or Markdown. Up to {{ upload_max_mb }} MB each.
       </p>
       <button class="button button-small" type="submit">Upload document</button>
-    </form>
+    </form>{% endif %}
   </section>
 {% endmacro %}
 
@@ -278,14 +290,14 @@
       {{ empty_state("No linked documentation yet.") }}
     {% endif %}
 
-    <form method="post" action="{{ url_for('links.add', node_type=node_type, node_id=node.id) }}" novalidate>
+    {% if can('edit') %}<form method="post" action="{{ url_for('links.add', node_type=node_type, node_id=node.id) }}" novalidate>
       {{ link_form.hidden_tag() }}
       <div class="row">
         {{ field(link_form.label, placeholder="Assembly manual" if node_type == 'location' else "Service manual") }}
         {{ field(link_form.url, placeholder="https://example.com/manual.pdf") }}
       </div>
       {{ link_form.submit(class="button button-small") }}
-    </form>
+    </form>{% endif %}
   </section>
 {% endmacro %}
 
@@ -385,18 +397,18 @@
               </span>
             {% endif %}
             {% if c.note %}<span class="muted small">{{ c.note }}</span>{% endif %}
-            <form class="inline-form" method="post"
+{% if can('edit') %}            <form class="inline-form" method="post"
                   action="{{ url_for('items.check_in', item_id=item.id, checkout_id=c.id) }}">
               {{ return_form.hidden_tag() }}
               <button class="button button-small" type="submit">Return</button>
-            </form>
+            </form>{% endif %}
           </li>
         {% endfor %}
       </ul>
     {% endif %}
 
     {% if item.quantity_available > 0 %}
-      <form method="post" action="{{ url_for('items.checkout', item_id=item.id) }}" novalidate>
+      {% if can('edit') %}<form method="post" action="{{ url_for('items.checkout', item_id=item.id) }}" novalidate>
         {{ checkout_form.hidden_tag() }}
         <div class="row">
           {{ field(checkout_form.holder_name, placeholder="Sam Baker / Crew 2 / Job 4471", datalist="holder-suggestions") }}
@@ -405,7 +417,7 @@
         </div>
         {{ field(checkout_form.note, placeholder="For the deck job") }}
         {{ checkout_form.submit(class="button button-small") }}
-      </form>
+      </form>{% endif %}
     {% else %}
       <p class="empty">All {{ item.quantity }} are currently checked out.</p>
     {% endif %}

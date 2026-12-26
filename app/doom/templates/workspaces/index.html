@@ -152,6 +152,12 @@
 
 {% if can('settings') %}
 <section class="panel">
+  <h2>Activity</h2>
+  <p class="muted small">Who did what in this workspace, newest first.</p>
+  <a class="button button-quiet" href="{{ url_for('workspaces.audit') }}">Workspace activity</a>
+</section>
+
+<section class="panel">
   <h2>Inactivity lockout</h2>
   <p class="muted small">
     A backstop for when nobody remembers to remove someone who has left. When it is on, a
