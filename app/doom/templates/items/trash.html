@@ -54,7 +54,7 @@
         <button class="button button-danger" type="submit" {% if not eligible_count %}disabled{% endif %}>
           Permanently delete {{ eligible_count }} item{{ '' if eligible_count == 1 else 's' }} past {{ days }} days
         </button>
-        <span class="muted small">Only items past {{ days }} days are purged; the rest stay.</span>
+        <p class="form-note muted small">Only items past {{ days }} days are purged; the rest stay.</p>
       </form>
     {% endif %}
   {% else %}

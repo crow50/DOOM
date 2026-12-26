@@ -199,6 +199,11 @@ code {
 }
 
 .button:hover { background: var(--button-hover); }
+/* A button that cannot be used says so: flat, dashed and muted, not a live button at half opacity.
+ * ink-muted on surface-2 is one of the pairs held to 4.53:1 in tests/test_theme_contrast.py. */
+.button:disabled, .button:disabled:hover {
+  background: var(--surface-2); color: var(--ink-muted); border: 1px dashed var(--line-strong); cursor: not-allowed;
+}
 
 .stack-status { color: var(--ok); font-weight: 600; }
 
@@ -225,6 +230,12 @@ code {
 .nav a.button, .nav a.button:hover { color: var(--button-ink); white-space: nowrap; }
 
 .inline-form { display: inline; }
+/* Controls that sit one under another in a form (a select, a box, a button): one gap between them all. */
+.stack-form { display: grid; gap: 0.5rem; justify-items: start; }
+.stack-form .input { width: 100%; }
+.stack-form .button { margin-top: 0; }
+/* A note under a form's button: on its own line, never running on beside it. */
+.form-note { display: block; margin: 0.5rem 0 0; }
 
 .linkish {
   background: none; border: 0; padding: 0; cursor: pointer;
