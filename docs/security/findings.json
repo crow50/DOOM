@@ -39,35 +39,41 @@
     "id": "CONTROL-6.4.3",
     "requirement": "v5.0.0-6.4.3",
     "level": 2,
-    "status": "open",
-    "residual_risk": "low",
-    "rationale": "There is no self-service reset, and that is a decision rather than an omission (D-12): a reset flow is an unauthenticated endpoint whose purpose is to hand out account access, it is the most attacked path in web authentication, and this deployment has no mail server to build one on. The process that exists is operator-mediated - `flask set-password`, run against the container by somebody who already holds the host - and it does not bypass the second factor, because it changes only the password and leaves the TOTP enrolment in place. Recorded as a finding because the requirement asks for a secure process and an operator with shell access is a coarse one, not because the absence is accidental. Users who lose an authenticator have ten single-use recovery codes and do not need this path at all.",
-    "exploitability": "Not an attack path but a recovery one: a user who forgets their password needs an operator with shell access. The risk is availability rather than confidentiality, and it is bounded for users who have enrolled a second factor by the ten single-use recovery codes, which cover the case this requirement most often protects. The operator command does not bypass the second factor, so the usual danger of a reset flow - that it becomes the weakest authentication path - does not arise here.",
-    "remediation": "Confirm `flask set-password` leaves totp_secret and totp_confirmed_at untouched; confirm no unauthenticated route can alter a password. Re-assess if mail infrastructure is ever introduced, at which point a reset flow must be built with the factor enforced.",
-    "verification": "Confirm `flask set-password` leaves totp_secret and totp_confirmed_at untouched; confirm no unauthenticated route can alter a password. Re-assess if mail infrastructure is ever introduced, at which point a reset flow must be built with the factor enforced.",
+    "status": "closed",
+    "residual_risk": "none",
+    "rationale": "Met, without email. DOOM sends no email, so recovery is in person: the operator runs flask issue-reset-code USERNAME, which prints a one-time code once (only its Argon2 hash is stored), and the person sets a new password at /reset. The code works once, for an hour, and five wrong tries burn it; issuing another replaces it; every failure (unknown user, no code, wrong code, expired, burned) gets the same answer and the same cost. A reset ends all of the person's sessions and clears their lockout, and never touches the second factor: the next sign-in still asks for an authenticator code (tested). flask set-password remains as the operator's direct path and also leaves the factor alone (D-12, D-62).",
+    "exploitability": "Closed: a forgotten password has a secure recovery that cannot be used to skip the second factor, and nothing unauthenticated hands out account access.",
+    "remediation": "Implemented: app/doom/blueprints/auth.py (reset), app/doom/cli.py (issue-reset-code), app/tests/test_password_reset_code.py.",
+    "verification": "pytest app/tests/test_password_reset_code.py",
     "evidence": [
+      "app/doom/blueprints/auth.py",
       "app/doom/cli.py",
+      "app/tests/test_mfa.py",
+      "app/tests/test_password_reset_code.py",
       "docs/DECISIONS.md",
-      "docs/security/POLICIES.md",
-      "app/tests/test_mfa.py"
+      "docs/security/POLICIES.md"
     ],
-    "exception": "EXC-CONTROL-6.4.3"
+    "exception": null
   },
   {
     "id": "CONTROL-7.5.3",
     "requirement": "v5.0.0-7.5.3",
     "level": 3,
-    "status": "open",
-    "residual_risk": "low",
-    "rationale": "Sensitive account/session actions require password confirmation; all inventory/share changes are not step-up protected.",
-    "exploitability": "Sensitive account and session operations already require the password. What is missing is step-up on inventory and share changes, where the actor is already an authenticated owner acting on their own data.",
-    "remediation": "Close the stated missing clauses or document residual impact for explicit time-limited acceptance; compliance status stays separate.",
-    "verification": "Inspect the full quoted requirement against the referenced implementation and rerun the container suite; deployment-specific claims require the recorded proxy/role probes.",
+    "status": "closed",
+    "residual_risk": "none",
+    "rationale": "Met. The highly sensitive operations are the ones that cannot be undone or that put data on the public web, and each now asks for the signed-in person's password again: emptying the trash (the one real deletion, D-58), turning a share link on, issuing a new share link, and deleting a location that still holds items. A missing or wrong password is refused and recorded (trash_empty_denied, share_enable_denied, share_rotate_denied, location_delete_denied). Already protected: changing the password, every second-factor change, ending other sessions, and promoting a member to owner. Not asked: editing a link that is already on, switching sharing off, ordinary edits, moves and checkouts, which are reversible. The second factor is not asked again; a password is the secondary verification here.",
+    "exploitability": "Closed: a stolen or unattended signed-in session cannot empty the trash, publish an item or issue a new link without the password.",
+    "remediation": "Implemented: app/doom/forms.py (StepUpForm), app/doom/blueprints/items.py, labels.py, locations.py, app/tests/test_step_up_for_sensitive_actions.py.",
+    "verification": "pytest app/tests/test_step_up_for_sensitive_actions.py",
     "evidence": [
       "app/doom/blueprints/account.py",
-      "app/doom/blueprints/labels.py"
+      "app/doom/blueprints/items.py",
+      "app/doom/blueprints/labels.py",
+      "app/doom/blueprints/locations.py",
+      "app/doom/forms.py",
+      "app/tests/test_step_up_for_sensitive_actions.py"
     ],
-    "exception": "EXC-CONTROL-7.5.3"
+    "exception": null
   },
   {
     "id": "CONTROL-8.3.2",

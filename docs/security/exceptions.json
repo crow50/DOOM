@@ -1,28 +1,10 @@
 [
   {
-    "id": "EXC-CONTROL-6.4.3",
-    "finding_ids": ["CONTROL-6.4.3"],
-    "owner": "crow50",
-    "approved_by": "crow50",
-    "approval_evidence": ["docs/DECISIONS.md:1710"],
-    "expires": "2026-12-26",
-    "reassessment_trigger": "Reassess if mail infrastructure is ever introduced; a self-service reset flow would then need to be built with the second factor enforced."
-  },
-  {
-    "id": "EXC-CONTROL-7.5.3",
-    "finding_ids": ["CONTROL-7.5.3"],
-    "owner": "crow50",
-    "approved_by": "crow50",
-    "approval_evidence": ["docs/DECISIONS.md:1710"],
-    "expires": "2026-12-26",
-    "reassessment_trigger": "Reassess if inventory/share mutation is extended beyond the authenticated owner acting on their own data."
-  },
-  {
     "id": "EXC-CONTROL-13.2.1",
     "finding_ids": ["CONTROL-13.2.1"],
     "owner": "crow50",
     "approved_by": "crow50",
-    "approval_evidence": ["docs/DECISIONS.md:1710"],
+    "approval_evidence": ["docs/DECISIONS.md:1710", "docs/DECISIONS.md:2593"],
     "expires": "2027-03-26",
     "reassessment_trigger": "Reassess once certificate-based backend authentication is built on the now-closed internal-TLS channel (D-42), or sooner if the credential file's mount/permissions change."
   },
@@ -31,7 +13,7 @@
     "finding_ids": ["CONTROL-13.3.1"],
     "owner": "crow50",
     "approved_by": "crow50",
-    "approval_evidence": ["docs/DECISIONS.md:1694"],
+    "approval_evidence": ["docs/DECISIONS.md:1694", "docs/DECISIONS.md:2593"],
     "expires": "2027-03-26",
     "reassessment_trigger": "Closes when the planned secrets-manager integration ships; otherwise revisit no later than expiry."
   },
@@ -40,7 +22,7 @@
     "finding_ids": ["CONTROL-16.4.3"],
     "owner": "crow50",
     "approved_by": "crow50",
-    "approval_evidence": ["docs/DECISIONS.md:1703"],
+    "approval_evidence": ["docs/DECISIONS.md:1703", "docs/DECISIONS.md:2593"],
     "expires": "2027-03-26",
     "reassessment_trigger": "Closes when the planned log-shipping/alerting feature ships; otherwise revisit no later than expiry."
   }
