@@ -14,6 +14,8 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/doom.css') }}">
 </head>
 <body>
+  {# First in the tab order: the masthead has a search field and five links before the page itself (WCAG 2.4.1). #}
+  <a class="skip-link" href="#main">Skip to main content</a>
   <header class="masthead">
     <a class="brand" href="{{ url_for('main.index') }}">
       <span class="brand-mark">D.O.O.M.</span>
@@ -47,7 +49,7 @@
     {% endif %}
   </header>
 
-  <main class="shell">
+  <main class="shell" id="main" tabindex="-1">
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}
         <ul class="flashes">
