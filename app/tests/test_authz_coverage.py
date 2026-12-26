@@ -84,6 +84,10 @@ SCOPING: dict[str, str] = {
 
     "items.index": VETTED,
     "checkouts.index": VETTED,                  # owned_query(Item) joined to its checkouts
+    "imports.index": NO_OBJECT,                 # addresses no row
+    "imports.template": NO_OBJECT,
+    "imports.preview": NO_OBJECT,               # reads an upload; owner-scopes the location paths
+    "imports.commit": MOVEMENTS,                # creates every item through movements.capture
     "items.detail": VETTED,
     "items.barcode_lookup": VETTED,
     "items.quick": MOVEMENTS,                   # the destination Location is checked there

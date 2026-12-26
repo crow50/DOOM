@@ -2587,3 +2587,27 @@ database, so DOOM does not plan the shared hosted mode the threat model used to 
 **What changed in the documents:** the threat model no longer lists the cross-tenant threat (T-48), the
 tenant boundary (11) or residual risk 10 as Planned for a shared mode; they now say what is true inside one stack. The
 hosted-readiness table describes tenant isolation as the stack boundary. Nothing here claims a control that is not built.
+
+---
+
+## D-61 - Bulk import starts as a CSV file that never fetches anything, all or nothing
+
+**Status: Accepted, 2026-12-26** (#76, the owner's answers: CSV first, and import never fetches URLs).
+
+People replacing another inventory tool had no way in but retyping. **Import takes a CSV file** (name required; quantity,
+description, barcode and location optional). **Every row is checked as one item typed into the form is**: by `ItemForm`
+(so `validation.py` stays the one source of limits), the name-or-photo rule (D-31), and created by `movements.capture`, so
+the movement ledger and audit trail treat it like any other item (D-45). The file's size is counted with the same
+`check_quota` an upload goes through. One audit event records the import.
+
+- **Nothing is fetched.** A cell is never read as a URL to request; image and document columns are ignored and people
+  re-upload files. If fetching is ever wanted it needs the shape of barcode lookup (off by default, allowlist, timeouts,
+  size caps, no redirects, private ranges blocked) and its own threat entry.
+- **All or nothing, and preview first.** The preview checks every row and writes nothing; a file with any problem imports
+  nothing. The commit re-reads and re-checks the whole file (it travels back as text) and trusts nothing the preview showed.
+- **Hostile files.** At most 256 KB and 1,000 rows (the size also fits a Werkzeug form field), UTF-8 only, no NUL bytes,
+  bounded fields, the filename never used. A cell starting with = + - or @ is stored as typed (names like "-5 mm bit" are
+  real); the one place cells leave as CSV is the activity export, which neutralises them (`_csv_safe`).
+- **Locations are never created.** A row names an existing location by the path the picker shows, or leaves it blank.
+
+**Not done, on purpose:** Markdown, importers for specific tools, creating locations, per-row partial import.
