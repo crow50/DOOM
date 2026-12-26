@@ -70,3 +70,17 @@ def test_the_items_list_actions_are_an_actions_row(app, client, alice):
     head = page.split('<div class="page-head">', 1)[1].split("</div>", 1)[0]
     assert '<div class="actions">' in page.split('<div class="page-head">', 1)[1][:300]
     assert "Trash" in head
+
+
+def test_stacked_panels_keep_a_gap_including_after_a_grid_of_panels():
+    assert re.search(r"\.panel \+ \.panel, \.columns \+ \.panel \{ margin-top: 1\.25rem; \}", CSS)
+
+
+def test_a_panel_head_balances_the_gaps_around_its_buttons():
+    head = re.search(r"\.panel-head \{([^}]*)\}", CSS).group(1)
+    assert "margin-bottom: 1rem" in head
+    assert re.search(r"\.panel-head > h2 \{ margin: 0; \}", CSS), "the heading's own margin made the gap under it"
+
+
+def test_the_last_child_of_a_panel_adds_no_bottom_margin_to_its_padding():
+    assert re.search(r"\.panel > :last-child \{ margin-bottom: 0; \}", CSS)
