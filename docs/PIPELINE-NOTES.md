@@ -137,8 +137,8 @@ The two images the stack builds itself are published beside it, as
 `ghcr.io/crow50/doom-db` and `ghcr.io/crow50/doom-clamav`, on every push to main with the
 same branch and `main-<sha>` tags (#80, slice A). **Release tags do not carry them yet**: a
 tag promotes only the reviewed app image, and `db` and `clamav` join the release gate, the
-reviewed-candidate file and the release bundle in later slices. They are `linux/amd64` only
-until multi-arch publishing (#84).
+reviewed-candidate file and the release bundle in later slices. All three images are published as one index over
+`linux/amd64` and `linux/arm64` (D-66).
 
 | Tag | What it is |
 |---|---|
@@ -199,11 +199,10 @@ What was considered and declined is further down, under Deliberately not added.
 | # | Item | Issue |
 |---|---|---|
 | 1 | Publish every image the stack needs and ship a release bundle | [#80](https://github.com/crow50/DOOM/issues/80) |
-| 2 | Multi-arch publish: the platform matrix is in (D-65); the published images are still amd64 only | [#84](https://github.com/crow50/DOOM/issues/84) |
-| 3 | Sign and attest released images; a `release` environment | [#85](https://github.com/crow50/DOOM/issues/85) |
-| 4 | Manual real-device check (12.2.2) | [#88](https://github.com/crow50/DOOM/issues/88) |
-| 5 | Log shipping and alerting | [#77](https://github.com/crow50/DOOM/issues/77) |
-| 6 | Dependency licence check | [#86](https://github.com/crow50/DOOM/issues/86) |
+| 2 | Sign and attest released images; a `release` environment | [#85](https://github.com/crow50/DOOM/issues/85) |
+| 3 | Manual real-device check (12.2.2) | [#88](https://github.com/crow50/DOOM/issues/88) |
+| 4 | Log shipping and alerting | [#77](https://github.com/crow50/DOOM/issues/77) |
+| 5 | Dependency licence check | [#86](https://github.com/crow50/DOOM/issues/86) |
 
 ---
 

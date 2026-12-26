@@ -32,7 +32,96 @@ permissions:
   contents: read
 
 jobs:
+  # ---------------------------------------------------------------------------
+  # The app image, one build per platform on a runner of that architecture (#84,
+  # D-66): no emulation, the same hosted arm64 runner the test matrix uses. Each
+  # build is pushed by digest, with no tag; build-and-push below joins the two into
+  # one image index and puts the tags on it. Never on a tag: a release promotes the
+  # reviewed image and builds nothing.
+  # ---------------------------------------------------------------------------
+  build-app-platform:
+    if: github.ref_type != 'tag'
+    name: build-app-platform (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write  # push the image to GHCR
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: amd64, runner: ubuntu-latest }
+          - { platform: arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: ./.github/actions/docker-hub-mirror
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+        with:
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}
+
+      # The account page shows which build is running. CI sets both values at
+      # build time; nobody types them (app/doom/build_info.py).
+      - name: Read the build date
+        id: build
+        run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push the image by digest
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: ./app
+          file: ./app/Dockerfile
+          # The Dockerfile's last stage is `test`; never publish that one.
+          target: runtime
+          platforms: linux/${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            BUILD_COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ steps.build.outputs.date }}
+          outputs: type=image,name=ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=app-${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=app-${{ matrix.platform }}
+
+      - name: Keep the digest for the merge job
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - name: Upload the digest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: digests-app-${{ matrix.platform }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
   build-and-push:
+    # Joins the per-platform builds into one index on a branch; promotes the
+    # reviewed image on a tag. The name is a required check of the tag ruleset.
+    needs: build-app-platform
+    if: ${{ !cancelled() && (github.ref_type == 'tag' || needs.build-app-platform.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -112,28 +201,31 @@ jobs:
             type=ref,event=branch
             type=sha,prefix={{branch}}-,enable=${{ github.ref_type == 'branch' }}
 
-      # The account page shows which build is running. CI sets both values at
-      # build time; nobody types them (app/doom/build_info.py).
-      - name: Read the build date
-        id: build
-        run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
-
-      - name: Build and push Docker image
+      - name: Download the per-platform digests
         if: github.ref_type != 'tag'
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7
         with:
-          context: ./app
-          file: ./app/Dockerfile
-          # The Dockerfile's last stage is `test`; never publish that one.
-          target: runtime
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            BUILD_COMMIT=${{ github.sha }}
-            BUILD_DATE=${{ steps.build.outputs.date }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          path: ${{ runner.temp }}/digests
+          pattern: digests-app-*
+          merge-multiple: true
+
+      # One index over the amd64 and arm64 builds, carrying the branch and sha
+      # tags. The step fails unless it found exactly the two platforms, so a
+      # silently missing arm64 build cannot publish an amd64-only image under a
+      # name that claims both.
+      - name: Create the image index and push the tags
+        if: github.ref_type != 'tag'
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}
+        run: |
+          set -euo pipefail
+          test "$(ls | wc -l)" = 2
+          # shellcheck disable=SC2046
+          docker buildx imagetools create \
+            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+            $(printf "$IMAGE@sha256:%s " *)
+          docker buildx imagetools inspect "$IMAGE:${{ steps.meta.outputs.version }}"
 
       # A release promotes the exact reviewed artifact. Rebuilding after the
       # assessment could change apt packages, base layers or build tooling.
@@ -161,26 +253,29 @@ jobs:
   # The two other images the stack builds itself, published beside the app image (#80).
   #
   # docker-compose.yml builds db and clamav from local directories, so a published
-  # version could not be run without a checkout. They now get the same branch and sha
-  # tags as the app image on every push to main. This is slice A of #80: it does not
-  # touch the release gate. A tag still promotes only the reviewed app image
-  # (docs/security/release-candidate.json), so db and clamav do not appear on a
-  # release until that file and the assessment carry them (slice B).
-  #
-  # linux/amd64 only, like the app job above; multi-arch is #84. Both Dockerfiles pin
-  # their base image by digest.
+  # version could not be run without a checkout. They get the same branch and sha
+  # tags as the app image on every push to main, for linux/amd64 and linux/arm64
+  # (#84, D-66): one build per platform on a native runner, pushed by digest, then
+  # joined into one index. This does not touch the release gate: a tag still promotes
+  # only the reviewed app image (docs/security/release-candidate.json), so db and
+  # clamav do not appear on a release until that file and the assessment carry them
+  # (slice B of #80). Both Dockerfiles pin their base image by digest.
   # ---------------------------------------------------------------------------
   build-and-push-support-images:
     if: github.ref_type != 'tag'
-    runs-on: ubuntu-latest
+    name: build-and-push-support-images (${{ matrix.target }}, ${{ matrix.platform }})
+    # Native runner for each architecture; written as a conditional because an
+    # include entry that shares no key with the matrix would not cross with target.
+    runs-on: ${{ matrix.platform == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:
       contents: read
       packages: write  # push the images to GHCR
     strategy:
-      fail-fast: false      # one image failing must not stop the other from being published
+      fail-fast: false      # one image or platform failing must not stop the others from being built
       matrix:
         target: [db, clamav]
+        platform: [amd64, arm64]
 
     steps:
       - name: Checkout repository
@@ -207,18 +302,87 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
         with:
           images: ghcr.io/${{ github.repository_owner }}/doom-${{ matrix.target }}
-          tags: |
-            type=ref,event=branch
-            type=sha,prefix={{branch}}-
 
-      - name: Build and push the ${{ matrix.target }} image
+      - name: Build and push the ${{ matrix.target }} image by digest
+        id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: ./${{ matrix.target }}
           file: ./${{ matrix.target }}/Dockerfile
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          platforms: linux/${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.target }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+          outputs: type=image,name=ghcr.io/${{ github.repository_owner }}/doom-${{ matrix.target }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.target }}-${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}-${{ matrix.platform }}
 
+      - name: Keep the digest for the merge job
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - name: Upload the digest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: digests-${{ matrix.target }}-${{ matrix.platform }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  # One index per support image over its two platform builds, carrying the branch
+  # and sha tags. It fails unless it found exactly two digests, so a missing
+  # platform cannot publish a single-platform image under a name that claims both.
+  publish-support-images:
+    needs: build-and-push-support-images
+    if: github.ref_type != 'tag'
+    name: publish-support-images (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write  # push the tags to GHCR
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [db, clamav]
+
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/doom-${{ matrix.target }}
+          tags: |
+            type=ref,event=branch
+            type=sha,prefix={{branch}}-
+
+      - name: Download the per-platform digests
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-${{ matrix.target }}-*
+          merge-multiple: true
+
+      - name: Create the image index and push the tags
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/doom-${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          test "$(ls | wc -l)" = 2
+          # shellcheck disable=SC2046
+          docker buildx imagetools create \
+            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+            $(printf "$IMAGE@sha256:%s " *)
+          docker buildx imagetools inspect "$IMAGE:${{ steps.meta.outputs.version }}"
