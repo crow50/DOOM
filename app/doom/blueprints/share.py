@@ -43,6 +43,7 @@ from flask import (
 )
 from flask_login import current_user
 from itsdangerous import Signer
+from werkzeug.exceptions import NotFound
 from sqlalchemy import select
 
 from .. import nodes
@@ -294,7 +295,13 @@ def open_share():
         return render_template("share/unlock.html", form=form), 400
 
     token = form.token.data.strip()
-    node = _resolve(token)  # 404s, and audits a well-formed miss, before anything is stored
+    try:
+        node = _resolve(token)  # audits a well-formed miss before anything is stored
+    except NotFound:
+        # Say it did not work, and nothing more: an unknown, revoked, retired and
+        # expired code all read alike, so the message reveals nothing (#300).
+        form.token.errors = ["That link or code did not work. Check it and try again."]
+        return render_template("share/unlock.html", form=form), 404
     landing = _owner_landing(node)
     if landing:
         return redirect(landing, code=303)

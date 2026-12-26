@@ -421,7 +421,7 @@
             <span class="muted small">since {{ c.checked_out_at|local_time('%Y-%m-%d') }}</span>
             {% if c.due_back_at %}
               <span class="badge {{ 'badge-overdue' if c.is_overdue else '' }}">
-                due {{ c.due_back_at|local_time('%Y-%m-%d') }}
+                {{ 'overdue, ' if c.is_overdue }}due {{ c.due_back_at|local_time('%Y-%m-%d') }}
               </span>
             {% endif %}
             {% if c.note %}<span class="muted small">{{ c.note }}</span>{% endif %}
