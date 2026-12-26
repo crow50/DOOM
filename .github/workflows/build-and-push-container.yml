@@ -406,3 +406,131 @@ jobs:
             $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
             $(printf "$IMAGE@sha256:%s " *)
           docker buildx imagetools inspect "$IMAGE:${{ steps.meta.outputs.version }}"
+
+  # ---------------------------------------------------------------------------
+  # The bundle on a clean host (#80, slice D, D-70).
+  #
+  # Builds the release bundle from the images this run just published, unpacks it in a
+  # directory with no checkout in it, and brings it up with plain docker compose: init.sh,
+  # pull, up, then the one-shot migrate service, web healthy and the page answering through
+  # Caddy. What an operator runs from a release is what is proved here, on both platforms.
+  # Not on a tag: a tag publishes nothing new, and its bundle is built by release-bundle.
+  # ---------------------------------------------------------------------------
+  bundle-clean-host:
+    needs: [build-and-push, publish-support-images]
+    if: github.ref_type != 'tag'
+    name: bundle-clean-host (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read  # pull the images the bundle names
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: amd64, runner: ubuntu-latest }
+          - { platform: arm64, runner: ubuntu-24.04-arm }
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: ./.github/actions/docker-hub-mirror
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build the bundle from the published images
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          tag="$(printf '%s' "$GITHUB_REF_NAME" | tr '/' '-')-${GITHUB_SHA::7}"
+          ref() {
+            digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "ghcr.io/$OWNER/$1:$tag")
+            echo "ghcr.io/$OWNER/$1@$digest"
+          }
+          python3 tools/release_bundle.py build --version "0.0.0-ci" --out "$RUNNER_TEMP/dist" \
+            --app "$(ref doom-organizer)" --db "$(ref doom-db)" --clamav "$(ref doom-clamav)"
+          mkdir "$RUNNER_TEMP/host"
+          tar -xzf "$RUNNER_TEMP/dist/doom-0.0.0-ci-bundle.tar.gz" -C "$RUNNER_TEMP/host" --strip-components=1
+          python3 tools/release_bundle.py check "$RUNNER_TEMP/host"
+
+      # From here on nothing reads the checkout: the working directory is the unpacked bundle.
+      - name: First run, as the bundle's README says
+        working-directory: ${{ runner.temp }}/host
+        run: |
+          set -euo pipefail
+          sh init.sh
+          docker compose pull
+          docker compose up -d
+
+      - name: Wait for the stack
+        working-directory: ${{ runner.temp }}/host
+        run: |
+          set -euo pipefail
+          state=
+          for _ in $(seq 1 180); do
+            state=$(docker inspect --format '{{.State.Health.Status}}' "$(docker compose ps -q web)" 2>/dev/null || true)
+            test "$state" = healthy && break
+            sleep 5
+          done
+          test "$state" = healthy
+          # The migrate service ran to completion before web started.
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$(docker compose ps -aq migrate)")" = 0
+
+      - name: The page answers through Caddy
+        working-directory: ${{ runner.temp }}/host
+        run: |
+          set -euo pipefail
+          curl -ksSf --retry 10 --retry-delay 3 --retry-connrefused https://localhost:8443/healthz
+          page=$(curl -ksSf https://localhost:8443/login)
+          grep -qi 'password' <<< "$page"
+
+      - name: Logs, if it did not come up
+        if: failure()
+        working-directory: ${{ runner.temp }}/host
+        run: docker compose ps -a && docker compose logs --tail 80
+
+      - name: Tear down
+        if: always()
+        working-directory: ${{ runner.temp }}/host
+        run: docker compose down -v
+
+  # ---------------------------------------------------------------------------
+  # The bundle of a release (#80, slice D, D-70): built from the reviewed images in
+  # release-candidate.json (the same ones the promotion step above verified) and attached
+  # to the release for the tag. A DRAFT is created if the tag has no release yet: the
+  # owner reads it and publishes it, because the publish gate of automated releases is
+  # not decided (#44). An existing release only gets the files added.
+  # ---------------------------------------------------------------------------
+  release-bundle:
+    needs: build-and-push
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write  # create the draft release and attach the bundle
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Build the bundle
+        run: python3 tools/release_bundle.py build --version "${GITHUB_REF_NAME#v}" --out dist
+
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --title "$GITHUB_REF_NAME" \
+              --notes "Run it with the bundle: unpack, follow its README. The images are named in MANIFEST.json."
+          fi

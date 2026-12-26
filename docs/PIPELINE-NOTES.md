@@ -145,7 +145,8 @@ it), and `--publish` refuses while it is.
 
 **The bundle** (#80, slice C, D-69): `python3 tools/release_bundle.py build` renders the compose file with `image:` only, each pinned by digest from
 `release-candidate.json`, and packs it with `.env.example`, `init.sh`, the Caddy and database files it mounts, and a `MANIFEST.json` into a reproducible `.tar.gz`. It refuses while the candidate is unreviewed.
-`release_bundle.py check DIR` reads an unpacked bundle as Compose will. Attaching it to the release and the clean-host test are the last slice.
+`release_bundle.py check DIR` reads an unpacked bundle as Compose will. Every publish also proves the bundle on a clean host (the `bundle-clean-host` job: unpack with no checkout, `init.sh`, `docker compose up`, migrate exits 0, web healthy, the page answers through Caddy, on amd64 and arm64), and
+a release tag attaches the bundle to the tag's release, as a draft if there is none (D-70).
 
 | Tag | What it is |
 |---|---|
@@ -205,11 +206,10 @@ What was considered and declined is further down, under Deliberately not added.
 
 | # | Item | Issue |
 |---|---|---|
-| 1 | Publish every image the stack needs and ship a release bundle | [#80](https://github.com/crow50/DOOM/issues/80) |
-| 2 | Sign and attest released images; a `release` environment | [#85](https://github.com/crow50/DOOM/issues/85) |
-| 3 | Manual real-device check (12.2.2) | [#88](https://github.com/crow50/DOOM/issues/88) |
-| 4 | Log shipping and alerting | [#77](https://github.com/crow50/DOOM/issues/77) |
-| 5 | Dependency licence check | [#86](https://github.com/crow50/DOOM/issues/86) |
+| 1 | Sign and attest released images; a `release` environment | [#85](https://github.com/crow50/DOOM/issues/85) |
+| 2 | Manual real-device check (12.2.2) | [#88](https://github.com/crow50/DOOM/issues/88) |
+| 3 | Log shipping and alerting | [#77](https://github.com/crow50/DOOM/issues/77) |
+| 4 | Dependency licence check | [#86](https://github.com/crow50/DOOM/issues/86) |
 
 ---
 

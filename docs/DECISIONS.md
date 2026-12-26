@@ -2759,3 +2759,15 @@ with `apk upgrade`; the no-fix findings would still need an exception).
 - **Reproducible.** The `.tar.gz` has fixed order, owner and times, and a `.sha256` beside it.
 - **Checked as Compose reads it.** `release_bundle.py check` fails on a `build:`, an `extends:`, a `pull_policy:`, an image without a digest, a bind mount the bundle does not hold, and a secret file `init.sh` does not make.
 - **Not done here:** attaching the bundle to the GitHub release in the tag workflow, and the clean-host test (slice D); backup, restore and the other contributor targets from a bundle (#89).
+
+## D-70 - The bundle is proved on a clean host on every publish, and a release gets it as a draft (#80, slice D)
+
+**Status: Accepted, 2026-12-26** (#80).
+
+- **A clean-host job after every publish.** `bundle-clean-host` builds a bundle from the images the same run published (resolved to index digests), unpacks it in a directory with no checkout, and does what the
+  bundle's README says: `sh init.sh`, `docker compose pull`, `docker compose up -d`. It then requires the `migrate` service to have exited 0, `web` to be healthy, and `/healthz` and the sign-in page to answer through
+  Caddy. It runs on amd64 and on the hosted arm64 runner, so clamav is exercised where its custom image matters. It reads packages and the repository and writes nothing.
+- **A release gets the bundle as a draft.** On a tag, `release-bundle` builds the bundle from the reviewed identities in `release-candidate.json` and attaches it to the tag's release: added to an existing
+  release, or a new **draft** if there is none. The owner publishes it, because the publish gate of automated releases is still open (#44). It is the only job that can write repository contents.
+- **What this does not prove.** The job tests the commit's bundle on main, not the reviewed images a release names; those are checked by `release_candidate.py verify` and have not been through a release yet,
+  because `support_images` is null until a pull request records them. Backup, restore and upgrade from a bundle are #89.
