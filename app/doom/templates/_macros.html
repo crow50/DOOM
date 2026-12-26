@@ -169,7 +169,7 @@
       {# The camera button. capture= opens the rear camera on a phone and is
          ignored on a desktop, where it is a plain picker. #}
       <label class="button button-small photo-add-button">
-        <span aria-hidden="true">&#128247;</span>
+        <span class="icon icon-camera" aria-hidden="true"></span>
         <span{% if compact and not show_label %} class="visually-hidden"{% endif %}>Add photo{% if compact and not show_label %} to {{ node.display_name }}{% endif %}</span>
         <input class="photo-add-input" type="file" name="file" multiple
                accept="image/jpeg,image/png,image/webp" capture="environment"

@@ -44,11 +44,11 @@
     {% if pagination.pages > 1 %}
       <nav class="pager">
         {% if pagination.has_prev %}
-          <a href="{{ url_for('workspaces.audit', page=pagination.prev_num, action=action) }}">← Newer</a>
+          <a href="{{ url_for('workspaces.audit', page=pagination.prev_num, action=action) }}"><span class="icon icon-arrow-left" aria-hidden="true"></span> Newer</a>
         {% endif %}
         <span class="muted small">Page {{ pagination.page }} of {{ pagination.pages }}</span>
         {% if pagination.has_next %}
-          <a href="{{ url_for('workspaces.audit', page=pagination.next_num, action=action) }}">Older →</a>
+          <a href="{{ url_for('workspaces.audit', page=pagination.next_num, action=action) }}">Older <span class="icon icon-arrow-right" aria-hidden="true"></span></a>
         {% endif %}
       </nav>
     {% endif %}

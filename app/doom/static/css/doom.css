@@ -1,23 +1,88 @@
 /* D.O.O.M. - all styling is external; CSP forbids inline <style>. */
 
+/* Colours are tokens, in two sets: the dark one is the default and the light one follows the device
+ * (prefers-color-scheme). Nothing below this block names a colour, so a theme is these two blocks.
+ * Every text-on-background pair here is held to 4.53:1 by tests/test_theme_contrast.py, and a badge's
+ * border to 3:1 against the page (#343). Change a value and run that test. */
 :root {
-  --bg:        #12131a;
-  --surface:   #1b1d26;
-  --surface-2: #232634;
-  --line:      #2f3342;
-  --ink:       #e6e8ef;
-  --ink-muted: #9aa0b4;
-  --accent:    #ff7a45;
-  --accent-dim:#c2542a;
-  --ok:        #4ec9a5;
-  --warn:      #e8c15f;
-  --danger:    #ef6a6a;
-  --state-on-bg:    #4ec9a5;
+  color-scheme: dark;
+  --bg:        #1f2230;
+  --surface:   #292d3d;
+  --surface-2: #343950;
+  --line:      #454b66;
+  --line-strong: #7f87a6;
+  --ink:       #eef0f6;
+  --ink-muted: #b4bad0;
+  --accent:    #ff9a6b;
+  --accent-hover: #ffb08a;
+  --accent-dim:#e0723f;
+  --ok:        #58d6b0;
+  --warn:      #f0c869;
+  --danger:    #ff8585;
+  --button-bg:    #ff9a6b;
+  --button-ink:   #1a1109;
+  --button-hover: #ffb08a;
+  --danger-bg:    #41262e;
+  --danger-line:  #a85a5a;
+  --warn-bg:      #3d3724;
+  --anon-bg:      #3a2e32;
+  --move-line:    #6f86c4;
+  --state-on-bg:    #58d6b0;
   --state-on-ink:   #0b1a14;
-  --state-off-bg:   #3a3f55;
+  --state-off-bg:   #424866;
   --state-off-ink:  #f1f3f8;
-  --state-off-line: #7b829c;
+  --state-off-line: #8d95b3;
+  --badge-site-bg: #3d2a51; --badge-site-ink: #dbbdfa; --badge-site-line: #a87dd4;
+  --badge-zone-bg: #2a5147; --badge-zone-ink: #bdfaea; --badge-zone-line: #7dd4be;
+  --badge-shelf-bg: #51472a; --badge-shelf-ink: #faeabd; --badge-shelf-line: #d4be7d;
+  --badge-bin-bg: #51472a; --badge-bin-ink: #faeabd; --badge-bin-line: #d4be7d;
+  --badge-shared-bg: #51372a; --badge-shared-ink: #fad1bd; --badge-shared-line: #d49a7d;
+  --badge-unfiled-bg: #51472a; --badge-unfiled-ink: #faeabd; --badge-unfiled-line: #d4be7d;
+  --badge-overdue-bg: #512a2a; --badge-overdue-ink: #fabdbd; --badge-overdue-line: #d47d7d;
+  --badge-plain-bg: #2a3051; --badge-plain-ink: #bdc7fa; --badge-plain-line: #7d8bd4;
+  --qr-bg:     #ffffff;
+  --video-bg:  #000000;
   --radius:    10px;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg:        #f3f4f8;
+    --surface:   #ffffff;
+    --surface-2: #e9ebf3;
+    --line:      #d3d7e4;
+    --line-strong: #7a819c;
+    --ink:       #1c1f2e;
+    --ink-muted: #4a5170;
+    --accent:    #b23c0a;
+    --accent-hover: #8f2f06;
+    --accent-dim:#c4521a;
+    --ok:        #0b6e52;
+    --warn:      #7a5300;
+    --danger:    #b3261e;
+    --button-bg:    #b23c0a;
+    --button-ink:   #ffffff;
+    --button-hover: #8f2f06;
+    --danger-bg:    #fdecea;
+    --danger-line:  #d98b86;
+    --warn-bg:      #fff3d6;
+    --anon-bg:      #fdeee6;
+    --move-line:    #3d5aa3;
+    --state-on-bg:    #0b6e52;
+    --state-on-ink:   #ffffff;
+    --state-off-bg:   #e3e6f0;
+    --state-off-ink:  #1c1f2e;
+    --state-off-line: #6b7391;
+    --badge-site-bg: #ebdbfa; --badge-site-ink: #330a5c; --badge-site-line: #572786;
+    --badge-zone-bg: #dbfaf2; --badge-zone-ink: #0a5c47; --badge-zone-line: #27866f;
+    --badge-shelf-bg: #faf2db; --badge-shelf-ink: #5c470a; --badge-shelf-line: #866f27;
+    --badge-bin-bg: #faf2db; --badge-bin-ink: #5c470a; --badge-bin-line: #866f27;
+    --badge-shared-bg: #fae6db; --badge-shared-ink: #5c250a; --badge-shared-line: #864727;
+    --badge-unfiled-bg: #faf2db; --badge-unfiled-ink: #5c470a; --badge-unfiled-line: #866f27;
+    --badge-overdue-bg: #fadbdb; --badge-overdue-ink: #5c0a0a; --badge-overdue-line: #862727;
+    --badge-plain-bg: #dbe0fa; --badge-plain-ink: #0a185c; --badge-plain-line: #273786;
+  }
 }
 
 * { box-sizing: border-box; }
@@ -35,10 +100,10 @@ body {
 /* Links with no class of their own.  Without this they took the browser's
  * default blue, about 1.6:1 on this background (#208).  :where() keeps the
  * specificity at zero, so .button, .nav a and every other class still win,
- * visited or not.  The accent is 5.8:1 or better on --bg, --surface and
- * --surface-2. */
+ * visited or not.  The accent is held to 4.53:1 on --bg, --surface and
+ * --surface-2 in both themes. */
 :where(a), :where(a:visited) { color: var(--accent); }
-:where(a:hover) { color: #ff8d5e; }
+:where(a:hover) { color: var(--accent-hover); }
 
 /* ---------- masthead ---------- */
 .masthead {
@@ -104,7 +169,7 @@ h1 { font-size: 1.5rem; margin: 0 0 0.6rem; line-height: 1.25; }
 .error-status {
   font-size: 3.25rem;
   font-weight: 700;
-  color: var(--accent-dim);
+  color: var(--accent);
   margin: 0 0 0.25rem;
   letter-spacing: 0.02em;
 }
@@ -127,13 +192,13 @@ code {
   padding: 0.55rem 1.1rem;
   border-radius: 8px;
   border: 1px solid var(--accent-dim);
-  background: var(--accent);
-  color: #1a1109;
+  background: var(--button-bg);
+  color: var(--button-ink);
   font-weight: 600;
   text-decoration: none;
 }
 
-.button:hover { background: #ff8d5e; }
+.button:hover { background: var(--button-hover); }
 
 .stack-status { color: var(--ok); font-weight: 600; }
 
@@ -156,8 +221,8 @@ code {
 .nav a { color: var(--ink-muted); text-decoration: none; white-space: nowrap; }
 .nav a:hover { color: var(--ink); }
 /* .nav a is more specific than .button, so it was painting the muted grey
- * over the orange + Capture button: 1.01:1 (#207). Dark text is 7.2:1. */
-.nav a.button, .nav a.button:hover { color: #1a1109; white-space: nowrap; }
+ * over the orange Add item button: 1.01:1 (#207). The button's own ink is checked in tests. */
+.nav a.button, .nav a.button:hover { color: var(--button-ink); white-space: nowrap; }
 
 .inline-form { display: inline; }
 
@@ -197,7 +262,7 @@ code {
 /* Even padding inside: the last paragraph's own bottom margin sat on top of the panel's padding. */
 .panel > :last-child { margin-bottom: 0; }
 .panel-narrow { max-width: 32rem; margin: 2rem auto; }
-.panel-danger { border-color: #4a2a2a; }
+.panel-danger { border-color: var(--danger-line); }
 
 .shell-narrow { max-width: 34rem; }
 .centred { text-align: center; }
@@ -239,31 +304,60 @@ form + .policy, form + .panel, form + .panel-danger { margin-top: 1.5rem; }
 .breadcrumb { font-size: 0.85rem; color: var(--ink-muted); margin-bottom: 1rem; }
 .breadcrumb a { color: var(--ink-muted); text-decoration: none; }
 .breadcrumb a:hover { color: var(--accent); }
-.crumb-sep { margin: 0 0.4rem; opacity: 0.5; }
+.crumb-sep { margin: 0 0.4rem; }
 .crumb-current { color: var(--ink); }
 
 /* ---------- badges ---------- */
 .badge {
   display: inline-block; font-size: 0.68rem; letter-spacing: 0.06em;
   text-transform: uppercase; padding: 0.12rem 0.45rem; border-radius: 999px;
-  border: 1px solid var(--line); color: var(--ink-muted); background: var(--surface-2);
+  border: 1px solid var(--badge-plain-line); color: var(--badge-plain-ink); background: var(--badge-plain-bg);
 }
-.badge-warehouse { color: #8fb8ff; border-color: #33456b; }
-.badge-zone, .badge-rack { color: #9ad5c3; border-color: #2f5a4e; }
-.badge-shelf, .badge-bin, .badge-tote { color: var(--warn); border-color: #5c4d24; }
-.badge-shared { color: var(--accent); border-color: var(--accent-dim); }
+.badge-site    { color: var(--badge-site-ink);    background: var(--badge-site-bg);    border-color: var(--badge-site-line); }
+.badge-zone    { color: var(--badge-zone-ink);    background: var(--badge-zone-bg);    border-color: var(--badge-zone-line); }
+.badge-shelf   { color: var(--badge-shelf-ink);   background: var(--badge-shelf-bg);   border-color: var(--badge-shelf-line); }
+.badge-bin     { color: var(--badge-bin-ink);     background: var(--badge-bin-bg);     border-color: var(--badge-bin-line); }
+.badge-shared  { color: var(--badge-shared-ink);  background: var(--badge-shared-bg);  border-color: var(--badge-shared-line); }
+.badge-unfiled { color: var(--badge-unfiled-ink); background: var(--badge-unfiled-bg); border-color: var(--badge-unfiled-line); }
+.badge-overdue { color: var(--badge-overdue-ink); background: var(--badge-overdue-bg); border-color: var(--badge-overdue-line); }
+
+/* A title with a badge beside it: the badge is centred on the title's line, not sat on its baseline (#343),
+ * and drops under the title, whole, when the name is too long to leave room. */
+.title-with-badge { display: flex; align-items: center; flex-wrap: wrap; gap: 0.25rem 0.6rem; }
+.title-with-badge > .badge, .title-with-badge > .state { margin: 0; vertical-align: baseline; flex: none; }
+/* Beside plain text a badge is centred on the text's x-height, not left sitting on the baseline. */
+.badge { vertical-align: middle; line-height: 1.5; }
 
 /* An on/off state: the word is in the pill, and the two states differ in fill and in a mark, so
  * colour is never the only signal. Both pairs are checked in tests/test_theme_contrast.py. */
 .state {
   display: inline-block; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em;
   text-transform: uppercase; padding: 0.1rem 0.6rem; border-radius: 999px; margin-right: 0.35rem;
-  vertical-align: 0.05em; border: 1px solid transparent;
+  vertical-align: middle; border: 1px solid transparent;
 }
 .state-on  { background: var(--state-on-bg);  color: var(--state-on-ink); }
-.state-on::before  { content: "\2713\00a0"; }
+.state-on::before  { background-color: currentColor; -webkit-mask-image: url("../icons/check.svg"); mask-image: url("../icons/check.svg"); }
 .state-off { background: var(--state-off-bg); color: var(--state-off-ink); border-color: var(--state-off-line); }
-.state-off::before { content: "\2212\00a0"; }
+.state::before {
+  content: ""; display: inline-block; width: 0.95em; height: 0.95em; margin-right: 0.3em; vertical-align: -0.15em;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center;
+  -webkit-mask-size: contain; mask-size: contain;
+}
+.state-off::before { background-color: currentColor; -webkit-mask-image: url("../icons/minus.svg"); mask-image: url("../icons/minus.svg"); }
+
+/* ---------- icons ----------
+ * One set: Lucide (ISC, licence in static/icons), drawn as a mask over currentColor so an icon takes the
+ * colour of its text in either theme. They are files in our own static folder, so the CSP needs nothing
+ * beyond img-src 'self'; there is no inline SVG and no inline style. */
+.icon {
+  display: inline-block; width: 1.1em; height: 1.1em; vertical-align: -0.2em; background-color: currentColor;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center;
+  -webkit-mask-size: contain; mask-size: contain;
+}
+.icon-search      { -webkit-mask-image: url("../icons/search.svg");      mask-image: url("../icons/search.svg"); }
+.icon-camera      { -webkit-mask-image: url("../icons/camera.svg");      mask-image: url("../icons/camera.svg"); }
+.icon-arrow-left  { -webkit-mask-image: url("../icons/arrow-left.svg");  mask-image: url("../icons/arrow-left.svg"); }
+.icon-arrow-right { -webkit-mask-image: url("../icons/arrow-right.svg"); mask-image: url("../icons/arrow-right.svg"); }
 
 /* ---------- forms ---------- */
 .field { margin-bottom: 1rem; }
@@ -274,9 +368,10 @@ form + .policy, form + .panel, form + .panel-danger { margin-top: 1.5rem; }
 .input, input[type="text"], input[type="password"], input[type="number"], select, textarea {
   width: 100%; padding: 0.55rem 0.7rem;
   background: var(--bg); color: var(--ink);
-  border: 1px solid var(--line); border-radius: 8px;
+  border: 1px solid var(--line-strong); border-radius: 8px;
   font: inherit;
 }
+::placeholder { color: var(--ink-muted); opacity: 1; }
 .input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-dim); outline-offset: 1px; }
 textarea { min-height: 6rem; resize: vertical; }
 .input-error { border-color: var(--danger); }
@@ -287,11 +382,11 @@ textarea { min-height: 6rem; resize: vertical; }
 .search { display: flex; align-items: stretch; gap: 0.5rem; margin-bottom: 1rem; }
 .search .input { flex: 1; }
 
-.button-quiet { background: transparent; color: var(--ink); border-color: var(--line); }
+.button-quiet { background: transparent; color: var(--ink); border-color: var(--line-strong); }
 .button-quiet:hover { background: var(--surface-2); }
 .button-small { padding: 0.4rem 0.8rem; font-size: 0.88rem; }
-.button-danger { background: transparent; color: var(--danger); border-color: #5c2f2f; }
-.button-danger:hover { background: #2a1a1a; }
+.button-danger { background: transparent; color: var(--danger); border-color: var(--danger-line); }
+.button-danger:hover { background: var(--danger-bg); }
 
 .policy {
   background: var(--surface-2); border: 1px solid var(--line);
@@ -312,7 +407,7 @@ textarea { min-height: 6rem; resize: vertical; }
 
 /* ---------- labels ---------- */
 .label-preview { display: flex; gap: 1.25rem; align-items: flex-start; flex-wrap: wrap; margin: 1rem 0; }
-.qr { background: #fff; border-radius: 8px; padding: 6px; }
+.qr { background: var(--qr-bg); border-radius: 8px; padding: 6px; }
 .short-code {
   font-family: ui-monospace, monospace; font-size: 1.5rem;
   letter-spacing: 0.18em; margin: 0 0 0.4rem; color: var(--accent);
@@ -368,8 +463,6 @@ input[type="file"] { padding: 0.45rem; }
 .pager a { color: var(--accent); text-decoration: none; }
 
 .ledger-actor { margin-left: auto; }
-.badge-unfiled { color: var(--warn); border-color: #5c4d24; }
-.badge-site { color: #c9a0ff; border-color: #4a3568; }
 
 /* ---------- unified timeline ---------- */
 .timeline { list-style: none; margin: 0; padding: 0; font-size: 0.88rem; }
@@ -386,16 +479,14 @@ input[type="file"] { padding: 0.45rem; }
 .tl-delta { font-weight: 700; color: var(--accent); margin-left: 0.4rem; }
 .tl-actor { margin-left: auto; white-space: nowrap; }
 
-.tl-movement { border-left-color: #33456b; }
+.tl-movement { border-left-color: var(--move-line); }
 .tl-checkout { border-left-color: var(--warn); }
 .tl-audit    { border-left-color: var(--line); }
 /* Events nobody performed while signed in - a shared link opened, an access
    attempt blocked. These are the ones worth looking at. */
-.tl-anon     { border-left-color: var(--accent); background: rgba(255,122,69,0.04); }
+.tl-anon     { border-left-color: var(--accent); background: var(--anon-bg); }
 
 .availability { font-size: 1.1rem; margin: 0.25rem 0 1rem; }
-.badge-overdue { color: var(--danger); border-color: #5c2f2f; }
-input[type="date"] { color-scheme: dark; }
 
 /* ---------- audit chain ---------- */
 .chain-head {
@@ -448,7 +539,7 @@ input[type="date"] { color-scheme: dark; }
   background: var(--surface-2); cursor: pointer; text-align: center;
 }
 .capture-drop:hover { border-color: var(--accent-dim); }
-.capture-icon { font-size: 2rem; line-height: 1; }
+.capture-icon { font-size: 2rem; }
 .capture-label { font-weight: 600; }
 .capture-input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .capture-or { text-align: center; margin: 0.75rem 0 0.4rem; }
@@ -459,7 +550,7 @@ input[type="date"] { color-scheme: dark; }
 
 .scan-row { display: flex; gap: 0.5rem; }
 .scan-row .input { flex: 1; }
-.scan-video { width: 100%; max-height: 14rem; border-radius: 8px; margin-top: 0.6rem; background: #000; }
+.scan-video { width: 100%; max-height: 14rem; border-radius: 8px; margin-top: 0.6rem; background: var(--video-bg); }
 .scan-status.ok { color: var(--ok); }
 .scan-status.error { color: var(--danger); }
 
@@ -540,8 +631,8 @@ input[type="date"] { color-scheme: dark; }
 /* Used once, on the page that shows recovery codes, where the whole point is
    that the reader does not scroll past it. */
 .warn {
-  border-left: 4px solid var(--warn, #b45309);
-  background: var(--warn-bg, rgba(180, 83, 9, 0.08));
+  border-left: 4px solid var(--warn);
+  background: var(--warn-bg);
   padding: 0.75rem 1rem;
   border-radius: 0 4px 4px 0;
 }

@@ -3,6 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  {# Follows the device: dark or light (#343). The colours are tokens in doom.css. #}
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#1f2230" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f4f8" media="(prefers-color-scheme: light)">
   <title>{% block title %}DOOM{% endblock %}</title>
   {# All CSS and JS is external. The Content-Security-Policy forbids inline
      styles and scripts, which is what lets script-src stay at 'self' with no
@@ -23,7 +27,7 @@
         <input id="masthead-q" class="input" type="search" name="q"
                value="{{ request.args.get('q', '') if request.endpoint == 'search.index' else '' }}"
                placeholder="Search" maxlength="{{ search_max }}">
-        <button class="icon-button" type="submit" aria-label="Search">🔍</button>
+        <button class="icon-button" type="submit" aria-label="Search"><span class="icon icon-search" aria-hidden="true"></span></button>
       </form>
 
       <nav class="nav">
