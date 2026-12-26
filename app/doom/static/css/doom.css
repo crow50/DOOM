@@ -552,3 +552,7 @@ input[type="date"] { color-scheme: dark; }
 .batch-select { width: 1.25rem; height: 1.25rem; flex: none; }
 .batch-bar { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
 .batch-bar .input { flex: 1 1 10rem; min-width: 0; }
+
+/* ---------- the box a scan lands on (#276) ---------- */
+.who-has-it { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin: 0 0 1rem; }
+.who-has-it .input { flex: 1 1 12rem; min-width: 0; }
