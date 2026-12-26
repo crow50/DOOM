@@ -2745,3 +2745,17 @@ with `apk upgrade`; the no-fix findings would still need an exception).
   column, newest first, paged, filterable by event type. It shows who and what and when, and no network address. Another workspace's rows never appear; a role below owner gets 403. It is linked from the workspace page.
 - **Not done:** a cue in the page header for which workspace you are acting in once you belong to several; making `owner_id` nullable before any route deletes users (D-55); the proxy-level negative cases for the role matrix.
 
+## D-69 - The release bundle is rendered from the repository's compose file, from reviewed images only (#80, slice C)
+
+**Status: Accepted, 2026-12-26** (#80).
+
+- **One compose file, not two.** `tools/release_bundle.py build` takes `docker-compose.yml` and swaps the three `build:` services (web, db, clamav) and the two that reuse the web image (migrate, lookup) for
+  an `image:` pinned by digest; `migrate-dev` and `test` are left out. Everything else, comments included, is carried over as it is, so the hardening CI tested is the hardening an operator runs. It fails when the
+  file stops having the expected shape instead of guessing.
+- **The images are the reviewed ones.** References come from `docs/security/release-candidate.json` (D-67); while `support_images` is null the build refuses, as a release does. `--app`, `--db` and `--clamav` exist to
+  try a bundle on a commit CI published and are not what a release uses.
+- **What is in it.** The compose file, `.env.example`, `init.sh` (the script behind `make init`, now `tools/init-secrets.sh`), the Caddy and `db/init` files the compose file mounts, a README for the operator and
+  `MANIFEST.json` (version, source commit, image references, a hash of every file). No secret, certificate or `.env` ever goes in; `init.sh` makes them on the host.
+- **Reproducible.** The `.tar.gz` has fixed order, owner and times, and a `.sha256` beside it.
+- **Checked as Compose reads it.** `release_bundle.py check` fails on a `build:`, an `extends:`, a `pull_policy:`, an image without a digest, a bind mount the bundle does not hold, and a secret file `init.sh` does not make.
+- **Not done here:** attaching the bundle to the GitHub release in the tag workflow, and the clean-host test (slice D); backup, restore and the other contributor targets from a bundle (#89).

@@ -141,7 +141,11 @@ image as before, and `db` and `clamav` by the reviewed index digest and per-plat
 `support_images` of [`release-candidate.json`](security/release-candidate.json), checked against the registry
 by `tools/release_candidate.py verify` before they are given the release's version tags. The field is null until a
 pull request records a reviewed identity (`python3 tools/release_candidate.py propose --tag main-<sha>` prints
-it), and `--publish` refuses while it is. The release bundle and its clean-host test are the later slices.
+it), and `--publish` refuses while it is.
+
+**The bundle** (#80, slice C, D-69): `python3 tools/release_bundle.py build` renders the compose file with `image:` only, each pinned by digest from
+`release-candidate.json`, and packs it with `.env.example`, `init.sh`, the Caddy and database files it mounts, and a `MANIFEST.json` into a reproducible `.tar.gz`. It refuses while the candidate is unreviewed.
+`release_bundle.py check DIR` reads an unpacked bundle as Compose will. Attaching it to the release and the clean-host test are the last slice.
 
 | Tag | What it is |
 |---|---|
