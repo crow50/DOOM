@@ -88,6 +88,7 @@ services:
       # The working tree over the image, so a preview shows what is checked
       # out, not what was last built.
       - ../app/doom:/srv/doom/doom:ro
+      - ../app/egress:/srv/doom/egress:ro
       - ../app/migrations:/srv/doom/migrations:ro
     networks: [internal]
     read_only: true

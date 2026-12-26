@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
 from doom.security import lookup
-from doom.security.lookup import LookupUnavailable, _pinned_session, lookup_barcode
+from egress.lookup import LookupUnavailable, _pinned_session, lookup_barcode
 
 
 def _certificate(tmp_path, name: str):
@@ -108,7 +108,7 @@ def test_a_changing_dns_answer_does_not_change_where_it_connects():
         dialled.append(address)
         raise OSError("stop here")
 
-    with mock.patch("doom.security.lookup.socket.getaddrinfo", side_effect=lambda *a, **k: next(answers)), \
+    with mock.patch("egress.lookup.socket.getaddrinfo", side_effect=lambda *a, **k: next(answers)), \
          mock.patch("urllib3.connection.connection.create_connection", side_effect=fake_connection):
         with pytest.raises(LookupUnavailable):
             lookup_barcode("4006381333931", "openfoodfacts")
@@ -132,8 +132,8 @@ def test_no_proxy_from_the_environment_can_take_over_the_connection(monkeypatch)
 def test_a_redirect_is_still_refused_with_the_pinned_transport():
     response = mock.Mock(status_code=302, is_redirect=True)
     response.close = mock.Mock()
-    with mock.patch("doom.security.lookup._assert_public_address", return_value=["104.18.32.1"]), \
-         mock.patch("doom.security.lookup._pinned_session") as session:
+    with mock.patch("egress.lookup._assert_public_address", return_value=["104.18.32.1"]), \
+         mock.patch("egress.lookup._pinned_session") as session:
         session.return_value.get.return_value = response
         with pytest.raises(LookupUnavailable, match="redirect"):
             lookup_barcode("4006381333931", "openfoodfacts")

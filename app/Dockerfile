@@ -119,6 +119,7 @@ WORKDIR /srv/doom
 # the wrong directory for a while and excluded nothing); three named paths
 # cannot.  ASVS 14.2.2.
 COPY --chown=root:root doom       /srv/doom/doom
+COPY --chown=root:root egress     /srv/doom/egress
 COPY --chown=root:root migrations /srv/doom/migrations
 COPY --chown=root:root wsgi.py    /srv/doom/wsgi.py
 

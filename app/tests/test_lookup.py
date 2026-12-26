@@ -7,7 +7,7 @@ from unittest import mock
 import pytest
 
 from doom import validation as v
-from doom.security.lookup import (
+from egress.lookup import (
     LookupUnavailable,
     _assert_public_address,
     _clean,
@@ -31,7 +31,7 @@ class TestDestinationIsNeverUserControlled:
             lookup_barcode("4006381333931", "http://evil.example/")
 
     def test_invalid_barcode_never_reaches_the_network(self):
-        with mock.patch("doom.security.lookup._pinned_session") as session:
+        with mock.patch("egress.lookup._pinned_session") as session:
             get = session.return_value.get
             with pytest.raises(LookupUnavailable):
                 lookup_barcode("'; DROP TABLE items;--", "openfoodfacts")
@@ -55,13 +55,13 @@ class TestInternalAddressBlocking:
     def test_internal_resolution_is_refused(self, address):
         """DNS is not ours, even when the hostname is pinned."""
         info = [(2, 1, 6, "", (address, 443))]
-        with mock.patch("doom.security.lookup.socket.getaddrinfo", return_value=info):
+        with mock.patch("egress.lookup.socket.getaddrinfo", return_value=info):
             with pytest.raises(LookupUnavailable, match="internal address"):
                 _assert_public_address("world.openfoodfacts.org")
 
     def test_public_resolution_is_allowed(self):
         info = [(2, 1, 6, "", ("104.18.32.1", 443))]
-        with mock.patch("doom.security.lookup.socket.getaddrinfo", return_value=info):
+        with mock.patch("egress.lookup.socket.getaddrinfo", return_value=info):
             _assert_public_address("world.openfoodfacts.org")
 
     def test_one_bad_answer_fails_the_whole_lookup(self):
@@ -70,7 +70,7 @@ class TestInternalAddressBlocking:
             (2, 1, 6, "", ("104.18.32.1", 443)),
             (2, 1, 6, "", ("169.254.169.254", 443)),
         ]
-        with mock.patch("doom.security.lookup.socket.getaddrinfo", return_value=info):
+        with mock.patch("egress.lookup.socket.getaddrinfo", return_value=info):
             with pytest.raises(LookupUnavailable):
                 _assert_public_address("world.openfoodfacts.org")
 
@@ -85,8 +85,8 @@ class TestRedirectsRefused:
         response = mock.Mock(status_code=302, is_redirect=True)
         response.close = mock.Mock()
 
-        with mock.patch("doom.security.lookup._assert_public_address", return_value=["104.18.32.1"]), \
-             mock.patch("doom.security.lookup._pinned_session") as session:
+        with mock.patch("egress.lookup._assert_public_address", return_value=["104.18.32.1"]), \
+             mock.patch("egress.lookup._pinned_session") as session:
             session.return_value.get.return_value = response
             get = session.return_value.get
             with pytest.raises(LookupUnavailable, match="redirect"):
@@ -98,8 +98,8 @@ class TestRedirectsRefused:
         response = mock.Mock(status_code=404, is_redirect=False)
         response.close = mock.Mock()
 
-        with mock.patch("doom.security.lookup._assert_public_address", return_value=["104.18.32.1"]), \
-             mock.patch("doom.security.lookup._pinned_session") as session:
+        with mock.patch("egress.lookup._assert_public_address", return_value=["104.18.32.1"]), \
+             mock.patch("egress.lookup._pinned_session") as session:
             session.return_value.get.return_value = response
             get = session.return_value.get
             with pytest.raises(LookupUnavailable):
@@ -118,8 +118,8 @@ class TestOversizedResponse:
         response.iter_content = mock.Mock(return_value=iter(flood))
         response.close = mock.Mock()
 
-        with mock.patch("doom.security.lookup._assert_public_address", return_value=["104.18.32.1"]), \
-             mock.patch("doom.security.lookup._pinned_session") as session:
+        with mock.patch("egress.lookup._assert_public_address", return_value=["104.18.32.1"]), \
+             mock.patch("egress.lookup._pinned_session") as session:
             session.return_value.get.return_value = response
 
             with pytest.raises(LookupUnavailable, match="too large"):

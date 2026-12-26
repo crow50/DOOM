@@ -160,6 +160,9 @@ services:
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
       UMAMI_URL: ${UMAMI_URL:-}
       UMAMI_WEBSITE_ID: ${UMAMI_WEBSITE_ID:-}
+      # Where the egress helper listens when barcode lookup is on (#92), for example
+      # http://lookup:8081 together with COMPOSE_PROFILES=lookup. Blank: no lookup.
+      BARCODE_LOOKUP_HELPER_URL: ${BARCODE_LOOKUP_HELPER_URL:-}
     volumes:
       # Writable island in an otherwise read-only filesystem.
       - uploads:/var/lib/doom/uploads:rw
@@ -175,9 +178,9 @@ services:
       # worth more than the validation in security/lookup.py, because it holds
       # even when the validation is wrong.
       #
-      # Enabling BARCODE_LOOKUP_PROVIDER needs outbound HTTPS and therefore
-      # needs `edge` added back here. That is a deliberate, reviewable change
-      # rather than the default posture - see docs/security/POLICIES.md §9.
+      # Barcode lookup needs outbound HTTPS, but not from here: the `lookup`
+      # service below is the only container with a route out, and web asks it
+      # (#92). Do not add `edge` to web; tools/tests/test_compose_egress.py fails if it is.
       - proxy
       - internal
     depends_on:
@@ -238,6 +241,44 @@ services:
   # migration would drop or rewrite data. `web` depends on it completing
   # successfully, so it stays down. `make upgrade` is the explicit re-run.
   # ---------------------------------------------------------------------------
+  # ---------------------------------------------------------------------------
+  # lookup - the egress-only helper for barcode lookup (#92). Opt-in: it starts only
+  # with COMPOSE_PROFILES=lookup (or --profile lookup), and web uses it only when
+  # BARCODE_LOOKUP_HELPER_URL points at it.
+  #
+  # The only service besides caddy on `edge`, so the only one with a route off the host
+  # besides clamav's own signature network. It holds no secrets, no database access and no user data, answers
+  # one question for one operator-chosen provider (egress/helper.py), and its outbound
+  # request is pinned, size-capped, timed out and refuses redirects (egress/lookup.py).
+  # It is the same image as web with another command, so it is built, scanned and
+  # published once. Plain HTTP on `internal`, like the telemetry receivers (D-57).
+  # ---------------------------------------------------------------------------
+  lookup:
+    logging: *default-logging
+    profiles: ["lookup"]
+    image: doom-web
+    pull_policy: never
+    restart: unless-stopped
+    command: ["python", "-m", "egress.helper"]
+    environment:
+      BARCODE_LOOKUP_PROVIDER: ${BARCODE_LOOKUP_PROVIDER:-}
+    networks:
+      - internal
+      - edge
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8081/healthz', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
   migrate:
     logging: *default-logging
     image: doom-web
