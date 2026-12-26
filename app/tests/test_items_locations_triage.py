@@ -210,7 +210,7 @@ class TestReadOnlyRole:
 
         response = client.post(
             f"{here}/adjust", data={"delta": "1"},
-            headers={"Referer": f"https://test.invalid{here}"},
+            headers={"Referer": app.config["PUBLIC_BASE_URL"].rstrip("/") + here},
         )
 
         assert response.status_code == 403

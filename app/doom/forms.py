@@ -348,6 +348,14 @@ class BarcodeField(StringField):
         self.data = candidate
 
 
+def _today_for_user() -> date:
+    """Today as the signed-in person counts it: a due date is the end of their local day."""
+    from .localtime import _current_zone_name, to_local
+    from .models import utcnow
+
+    return to_local(utcnow(), _current_zone_name()).date()
+
+
 class WholeNumberField(IntegerField):
     """An integer field that says one thing when the text is not a number.
 
@@ -479,10 +487,7 @@ class CheckoutForm(FlaskForm):
         # the year 9999, which then sorts oddly and never alerts.
         if field.data is None:
             return
-        # Today as the signed-in person counts it: a due date is the end of their local day.
-        from .localtime import _current_zone_name, to_local
-        from .models import utcnow
-        if field.data < to_local(utcnow(), _current_zone_name()).date():
+        if field.data < _today_for_user():
             raise ValidationError("That due date has already passed.")
         limit = date.today() + timedelta(days=v.CHECKOUT_MAX_DAYS)
         if field.data > limit:
