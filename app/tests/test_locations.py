@@ -154,7 +154,7 @@ class TestAddress:
 
         assert f'href="{created.headers["Location"]}"' in results
 
-    def test_an_address_entered_on_the_form_stays_off_the_shared_page(self, client, alice):
+    def test_an_address_entered_on_the_form_stays_off_the_shared_page(self, app, client, alice):
         login(client, "alice")
         created = client.post("/locations/new", data={
             "name": "HQ", "kind": "site", "parent_id": "",
@@ -166,7 +166,8 @@ class TestAddress:
         site = db.session.scalar(select(Location).where(Location.name == "HQ"))
         site.visibility, site.share_token = "shared", new_share_token()
         db.session.commit()
-        response = open_share(client, site.share_token)
+        # A visitor, not the signed-in owner: the owner is sent to the app page (#276).
+        response = open_share(app.test_client(), site.share_token)
 
         assert response.status_code == 200
         assert b"Elm Street" not in response.data

@@ -105,6 +105,20 @@
 {% endmacro %}
 
 
+{# The box a scan lands on: who has it? One field and a button (#276). #}
+{% macro who_has_it(item, next_url) %}
+  <form class="who-has-it" method="post"
+        action="{{ url_for('items.quick_checkout', item_id=item.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ next_url }}">
+    <label for="who-has-it">Who has it?</label>
+    <input class="input" id="who-has-it" type="text" name="holder_name" required
+           maxlength="120" list="holder-suggestions" autocomplete="off" placeholder="Sam Baker / Crew 2">
+    <button class="button button-small" type="submit">Check out</button>
+  </form>
+{% endmacro %}
+
+
 {# Check an item out from a list row: a name and one button (#276). Quantity is
    one; anything more is on the item page. next is a path on this site. #}
 {% macro quick_checkout(item, next_url) %}

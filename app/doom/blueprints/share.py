@@ -41,6 +41,7 @@ from flask import (
     session,
     url_for,
 )
+from flask_login import current_user
 from itsdangerous import Signer
 from sqlalchemy import select
 
@@ -53,6 +54,7 @@ from ..security.audit import record_audit
 from ..security.passwords import verify_share_pin
 from ..security.sessions import DIGEST
 from ..security.serializers import public_item, public_location
+from ..workspaces import current_workspace_id
 
 logger = logging.getLogger(__name__)
 
@@ -138,6 +140,24 @@ def _resolve(token: str):
         commit=True,
     )
     abort(404)
+
+
+def _owner_landing(node) -> str | None:
+    """Where a signed-in member of the node's own workspace goes instead (#276).
+
+    Scanning your own label should open the item in the app, where it can be checked
+    out, not the public read-only view. Only someone signed in, and acting in the
+    workspace that owns the node, is sent on: everyone else (anonymous, another
+    account, a member acting in a different workspace) gets the public page, and the
+    PIN still applies to them. Nothing is revealed that the person could not already
+    open by its id, and no share_viewed record is written, because nobody viewed the
+    public page.
+    """
+    if not current_user.is_authenticated or node.workspace_id != current_workspace_id():
+        return None
+    if isinstance(node, Item):
+        return url_for("items.detail", item_id=node.id)
+    return url_for("locations.detail", location_id=node.id)
 
 
 #: Names this signer's derived key. A Signer with a salt derives its own key from
@@ -274,7 +294,10 @@ def open_share():
         return render_template("share/unlock.html", form=form), 400
 
     token = form.token.data.strip()
-    _resolve(token)  # 404s, and audits a well-formed miss, before anything is stored
+    node = _resolve(token)  # 404s, and audits a well-formed miss, before anything is stored
+    landing = _owner_landing(node)
+    if landing:
+        return redirect(landing, code=303)
     return redirect(url_for("share.view", handle=_remember(token)), code=303)
 
 
@@ -293,6 +316,9 @@ def view(handle: str):
     their session happens to end.
     """
     node = _resolve(_token_for(handle))
+    landing = _owner_landing(node)
+    if landing:
+        return redirect(landing, code=303)
     form = SharePinForm()
 
     if _pin_required(node):

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import field, empty_state, photo_adder, attachments_panel, history_panel, custody_panel, links_panel, holder_datalist %}
+{% from "_macros.html" import field, empty_state, photo_adder, attachments_panel, history_panel, custody_panel, links_panel, holder_datalist, who_has_it %}
 {% block title %}{{ item.display_name }} - DOOM{% endblock %}
 
 {% block content %}
@@ -13,6 +13,9 @@
 
 {# The photo-first entry point (#47): opens the camera on a phone. #}
 {{ photo_adder("item", item, compact=True, show_label=True) }}
+{% if item.quantity_available > 0 %}
+  {{ who_has_it(item, request.path) }}
+{% endif %}
 
 <section class="panel">
   <p class="quantity">
