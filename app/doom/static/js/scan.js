@@ -33,9 +33,23 @@
      avoids a pointless round trip and gives immediate feedback. */
   var GTIN = /^[0-9]{8,14}$/;
 
-  function say(message, kind) {
+  function say(message, kind, link) {
     status.textContent = message || "";
     status.className = "scan-status muted small " + (kind || "");
+    /* A path on this site only: the server sent it, but a value that arrives
+       from a response is checked before it becomes a link. */
+    if (link && /^\/[^\/\\]/.test(link.href)) {
+      var a = document.createElement("a");
+      a.href = link.href;
+      a.textContent = link.text;
+      status.appendChild(document.createTextNode(" "));
+      status.appendChild(a);
+    }
+  }
+
+  var LABEL = button.textContent;
+  function scanning(on) {
+    button.textContent = on ? "Stop" : LABEL;
   }
 
   if (!("BarcodeDetector" in window)) {
@@ -53,6 +67,7 @@
     }
     var video = document.getElementById("scan-video");
     if (video) { video.remove(); }
+    scanning(false);
   }
 
   button.addEventListener("click", function () {
@@ -71,7 +86,13 @@
         video.setAttribute("playsinline", "");
         video.srcObject = s;
         panel.appendChild(video);
-        return video.play().then(function () { return video; });
+        scanning(true);
+        return video.play().then(function () {
+          /* The viewfinder is added under the field, which on a phone is often
+             below the fold. */
+          if (video.scrollIntoView) { video.scrollIntoView({ block: "nearest" }); }
+          return video;
+        });
       })
       .then(function (video) {
         say("Point the camera at the barcode…");
@@ -110,7 +131,8 @@
                 .then(function (data) {
                   if (!data) { return; }
                   if (data.source === "local") {
-                    say("You already have this: " + data.name, "ok");
+                    say("You already have this: " + data.name + ".", "ok",
+                        data.item_url ? { href: data.item_url, text: "Open it" } : null);
                     return;
                   }
                   if (data.source === "remote" && data.name) {

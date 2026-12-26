@@ -21,6 +21,10 @@
   var writeBtn = document.getElementById("nfc-write");
   var lockBtn = document.getElementById("nfc-lock");
   var scanBtn = document.getElementById("nfc-scan");
+  var stopBtn = document.getElementById("nfc-stop");
+  var confirmBox = document.getElementById("nfc-lock-confirm");
+  var confirmYes = document.getElementById("nfc-lock-yes");
+  var confirmNo = document.getElementById("nfc-lock-no");
 
   var shareUrl = root.getAttribute("data-share-url");
   var registerUrl = root.getAttribute("data-register-url");
@@ -115,19 +119,39 @@
   if (writeBtn) {
     writeBtn.addEventListener("click", function () { write(false); });
   }
-  if (lockBtn) {
+  /* Ask in the page, not in a browser dialog (#308). */
+  if (lockBtn && confirmBox && confirmYes && confirmNo) {
     lockBtn.addEventListener("click", function () {
-      if (window.confirm("Locking a tag is permanent and cannot be undone. Continue?")) {
-        write(true);
-      }
+      confirmBox.hidden = false;
+      confirmNo.focus();
+    });
+    confirmNo.addEventListener("click", function () {
+      confirmBox.hidden = true;
+      lockBtn.focus();
+    });
+    confirmYes.addEventListener("click", function () {
+      confirmBox.hidden = true;
+      write(true);
     });
   }
 
   /* Read mode: captures the tag's serial so it can be recognised later. */
   if (scanBtn) {
+    var scanning = null;   /* the AbortController of a scan in progress */
+
+    function stopScan(message) {
+      if (scanning) { scanning.abort(); scanning = null; }
+      scanBtn.hidden = false;
+      if (stopBtn) { stopBtn.hidden = true; }
+      if (message) { say(message, "muted"); }
+    }
+
     scanBtn.addEventListener("click", function () {
       var reader = new NDEFReader();
-      reader.scan()
+      scanning = new AbortController();
+      scanBtn.hidden = true;
+      if (stopBtn) { stopBtn.hidden = false; stopBtn.focus(); }
+      reader.scan({ signal: scanning.signal })
         .then(function () {
           say("Scanning - hold a tag against the phone…");
           reader.onreading = function (event) {
@@ -135,7 +159,19 @@
             registerTag(event.serialNumber);
           };
         })
-        .catch(function () { say("Could not start scanning.", "error"); });
+        .catch(function (error) {
+          if (error && error.name === "AbortError") { return; }
+          stopScan();
+          say("Could not start scanning.", "error");
+        });
     });
+
+    if (stopBtn) {
+      stopBtn.addEventListener("click", function () {
+        stopScan("Scanning stopped.");
+        scanBtn.focus();
+      });
+    }
+    window.addEventListener("pagehide", function () { stopScan(); });
   }
 })();

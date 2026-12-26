@@ -24,6 +24,16 @@ def _items(owner):
     ).scalars().all()
 
 
+def _target(location: str):
+    """Path and query of a redirect, without ``added``: the pointer to the item just made (#305)."""
+    from urllib.parse import parse_qsl, urlsplit
+
+    parts = urlsplit(location)
+    query = dict(parse_qsl(parts.query))
+    assert query.pop("added", None), "the redirect should say which item was added"
+    return parts.path, query
+
+
 class TestFromALocation:
     def test_the_location_page_offers_add_item_into_it(self, client, alice, alice_bin):
         login(client, "alice")
@@ -43,7 +53,7 @@ class TestFromALocation:
             response = client.post(url, data={"name": name, "location_id": str(tote.id)})
             assert response.status_code == 302
             url = response.headers["Location"]
-            assert url == f"/items/quick?into={tote.id}"
+            assert _target(url) == ("/items/quick", {"into": str(tote.id)})
             assert "Putting away into" in client.get(url).get_data(as_text=True)
 
         assert {i.name: i.location_id for i in _items(alice)} == {
@@ -56,12 +66,12 @@ class TestKeepingTheChoice:
         tote = _bin(alice)
         login(client, "alice")
         response = client.post("/items/quick", data={"name": "Drill", "location_id": str(tote.id)})
-        assert response.headers["Location"] == f"/items/quick?into={tote.id}"
+        assert _target(response.headers["Location"]) == ("/items/quick", {"into": str(tote.id)})
 
     def test_an_unfiled_capture_stays_unfiled(self, client, alice):
         login(client, "alice")
         response = client.post("/items/quick", data={"name": "Drill"})
-        assert response.headers["Location"] == "/items/quick"
+        assert _target(response.headers["Location"]) == ("/items/quick", {})
 
     def test_stop_goes_back_to_plain_capture(self, client, alice):
         tote = _bin(alice)
