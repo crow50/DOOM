@@ -46,3 +46,27 @@ def test_the_badge_text_meets_the_contrast_floor_in_both_states():
 
 def test_a_heading_after_a_form_has_a_gap_above_it():
     assert re.search(r"form \+ h2, form \+ h3 \{ margin-top: 1\.75rem; \}", CSS)
+
+
+def test_a_panel_after_a_form_has_a_gap_above_it():
+    assert re.search(r"form \+ \.policy, form \+ \.panel, form \+ \.panel-danger \{ margin-top: 1\.5rem; \}", CSS)
+
+
+def test_controls_in_a_row_do_not_carry_the_stacked_top_margin():
+    rule = re.search(r"([^{}]*\.search \.button[^{}]*)\{ margin-top: 0; \}", CSS)
+    assert rule, "a row of controls must not inherit .button's margin-top"
+    for selector in (".actions .button", ".page-head .button", ".search .button"):
+        assert selector in rule.group(1)
+    assert re.search(r"\.search \{[^}]*align-items: stretch", CSS), "the Search button must match the box's height"
+
+
+def test_the_page_head_stacks_on_a_phone():
+    assert re.search(r"@media \(max-width: 30rem\) \{\s*\.page-head \{ flex-direction: column", CSS)
+
+
+def test_the_items_list_actions_are_an_actions_row(app, client, alice):
+    login(client, "alice")
+    page = client.get("/items/").get_data(as_text=True)
+    head = page.split('<div class="page-head">', 1)[1].split("</div>", 1)[0]
+    assert '<div class="actions">' in page.split('<div class="page-head">', 1)[1][:300]
+    assert "Trash" in head
