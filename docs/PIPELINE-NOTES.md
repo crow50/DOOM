@@ -34,7 +34,7 @@ So this is now a record of what runs and, under Not yet, what does not.
 | **Lockfile drift** | A hand-edited `requirements.txt` | [`ci.yml`](../.github/workflows/ci.yml) (`lint-and-compile`) | every PR and push to `main` |
 | **Hash-pinned installs** | A substituted artifact, not merely a wrong version | `app/requirements*.txt` and, for CI's own tools, `.github/requirements/*.txt`; every `pip install` in the image and the workflows passes `--require-hashes`. Not covered: the pip upgrade done by `venv --upgrade-deps`, and what the pip-audit action installs for itself | every build |
 | **`make lint`** | `\|safe` / `Markup(` in templates, and the ASVS ledger against the code it cites | [`Makefile`](../Makefile), [`tools/security_assessment.py`](../tools/security_assessment.py) | every PR and push to `main` (`lint-and-compile`) |
-| **`make test`** | Executable application regressions; operator and unassessed controls require separate evidence | `ci.yml` (`test`) | every PR and push to `main` whose diff is not only documentation (docs/, top-level Markdown, issue and pull request templates); skipped, and so reported as passed, otherwise |
+| **`make test`** | Executable application regressions; operator and unassessed controls require separate evidence | `ci.yml` (`test (amd64)` and `test (arm64)`, D-65) | every PR and push to `main` whose diff is not only documentation (docs/, top-level Markdown, issue and pull request templates); skipped, and so reported as passed, otherwise |
 | **`make verify-db-roles`** and **`make verify-secrets`** | The two-role database split: the application role exists, reads and writes rows, and can run no DDL and nothing against `audit_log`. And secret values (not just variable names) absent from every container's process environment and from `docker inspect`; the evidence cited for 6.4.1. `make check-secret-env` runs before the stack exists and fails on a secret value in a rendered Compose service or a `docker` argument in the Makefile | [`Makefile`](../Makefile), [`tools/check_secret_env.py`](../tools/check_secret_env.py), [`ci.yml`](../.github/workflows/ci.yml) (`test`) | every PR and push to `main`, against the running stack; **gates**. `verify-db-roles` runs again after the restore in `restore-drill` |
 | **`make verify-internal-tls`** | A plaintext or foreign-CA hop between caddy, web, db and cache; the evidence cited for ASVS 12.3.1, 12.3.3 and 12.3.4 | [`Makefile`](../Makefile), [`tools/verify_internal_tls.py`](../tools/verify_internal_tls.py) | every PR and push to `main`, in the `test` job after `make upgrade` and `make seed`; **gates** |
 | **`make audit-verify`** | A removed, edited or forged audit row (exit 2, names the first break) | [`ci.yml`](../.github/workflows/ci.yml) (`test`), then again in `restore-drill` | every PR and push to `main`; **gates**. Runs after `make seed` so the chain has rows |
@@ -45,7 +45,7 @@ So this is now a record of what runs and, under Not yet, what does not.
 
 ### How the workflows are laid out (D-46)
 
-`ci.yml` holds `changes`, lint-and-compile, test, `smoke`, `restore-drill`, `build-images`,
+`ci.yml` holds `changes`, lint-and-compile, test and `restore-drill` (each on amd64 and arm64, D-65), `smoke`, `build-images`,
 `sbom-scan` and `trivy-scan`, on pull requests, `main`, the weekly cron and manual runs.
 `build-images` builds the app, clamav and db images once and pulls the pinned caddy and redis images once; both scan jobs load that
 exact build (checked against its recorded image IDs) rather than building their
@@ -199,7 +199,7 @@ What was considered and declined is further down, under Deliberately not added.
 | # | Item | Issue |
 |---|---|---|
 | 1 | Publish every image the stack needs and ship a release bundle | [#80](https://github.com/crow50/DOOM/issues/80) |
-| 2 | Platform matrix and multi-arch publish | [#84](https://github.com/crow50/DOOM/issues/84) |
+| 2 | Multi-arch publish: the platform matrix is in (D-65); the published images are still amd64 only | [#84](https://github.com/crow50/DOOM/issues/84) |
 | 3 | Sign and attest released images; a `release` environment | [#85](https://github.com/crow50/DOOM/issues/85) |
 | 4 | Manual real-device check (12.2.2) | [#88](https://github.com/crow50/DOOM/issues/88) |
 | 5 | Log shipping and alerting | [#77](https://github.com/crow50/DOOM/issues/77) |
