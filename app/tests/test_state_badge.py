@@ -73,7 +73,7 @@ def test_the_items_list_actions_are_an_actions_row(app, client, alice):
 
 
 def test_stacked_panels_keep_a_gap_including_after_a_grid_of_panels():
-    assert re.search(r"\.panel \+ \.panel, \.columns \+ \.panel \{ margin-top: 1\.25rem; \}", CSS)
+    assert re.search(r"\.panel ~ \.panel, \.columns ~ \.panel \{ margin-top: 1\.25rem; \}", CSS)
 
 
 def test_a_panel_head_balances_the_gaps_around_its_buttons():

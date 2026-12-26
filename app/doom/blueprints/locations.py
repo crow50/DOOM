@@ -44,8 +44,9 @@ def _parent_choices(exclude: Location | None = None) -> list[tuple[str, str]]:
     for row in tree.ordered():
         if row.id in blocked:
             continue
-        indent = " " * (row.depth * 3)
-        choices.append((str(row.id), f"{indent}{row.name} ({row.kind})"))
+        # The whole path, as the item's Location menu shows it: two shelves called
+        # "Bay 1" are otherwise indistinguishable (#302).
+        choices.append((str(row.id), f"{tree.path_label(row.id)} ({row.kind})"))
     return choices
 
 

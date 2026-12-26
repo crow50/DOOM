@@ -18,7 +18,7 @@
 
   <p>
     {% if back_url %}
-      <a class="button" href="{{ back_url }}">Back to the form</a>
+      <a class="button" href="{{ back_url }}">{{ back_label or "Back to the form" }}</a>
     {% else %}
       <a class="button" href="{{ url_for('main.index') }}">Back to start</a>
     {% endif %}

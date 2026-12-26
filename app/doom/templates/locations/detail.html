@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import breadcrumb, kind_badge, field, empty_state, attachments_panel, history_panel, links_panel, photo_adder, quick_checkout, holder_datalist, batch_select, batch_bar %}
+{% from "_macros.html" import read_only_note, breadcrumb, kind_badge, field, empty_state, attachments_panel, history_panel, links_panel, photo_adder, quick_checkout, holder_datalist, batch_select, batch_bar %}
 {% block title %}{{ location.name }} - DOOM{% endblock %}
 
 {% block content %}
@@ -13,6 +13,7 @@
     {% if can('edit') %}<a class="button button-quiet" href="{{ url_for('locations.edit', location_id=location.id) }}">Edit</a>{% endif %}
   </div>
 </div>
+{{ read_only_note() }}
 
 {% if location.address or location.notes %}
   <section class="panel">
@@ -24,7 +25,10 @@
         inventory into directions.
       </p>
     {% endif %}
-    {% if location.notes %}<p class="notes">{{ location.notes }}</p>{% endif %}
+    {% if location.notes %}
+      <h2>Notes</h2>
+      <p class="notes">{{ location.notes }}</p>
+    {% endif %}
   </section>
 {% endif %}
 

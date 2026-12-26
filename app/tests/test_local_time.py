@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+import pytest
 from conftest import audit, login
 from doom.extensions import db
 from doom.models import AuditLog, Checkout, utcnow
@@ -151,6 +152,12 @@ def _only_checkout() -> Checkout:
 
 class TestCheckoutDueDate:
     """A due date is the end of that day where the user is, not 23:59 UTC."""
+
+    @pytest.fixture(autouse=True)
+    def _a_day_early_in_the_year(self, monkeypatch):
+        """These dates are fixed ones in January and July 2026. A due date in the past is
+        refused (#302), so the form is told it is the first of January, whatever today is."""
+        monkeypatch.setattr("doom.forms._today_for_user", lambda: date(2026, 1, 1))
 
     def test_winter_due_date_ends_at_local_midnight(self, client, alice, alice_item):
         alice.timezone = "America/Chicago"            # UTC-6 in January
