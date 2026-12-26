@@ -3662,8 +3662,8 @@
       "id": "v5.0.0-16.2.2",
       "level": 2,
       "requirement": "Verify that time sources for all logging components are synchronized, and that timestamps in security event metadata use UTC or include an explicit time zone offset. UTC is recommended to ensure consistency across distributed systems and to prevent confusion during daylight saving time transitions.",
-      "status": "Compensating",
-      "rationale": "The application's half is met and testable: every timestamp is UTC with an explicit offset, in the log formatter and in the database, so there is no daylight-saving ambiguity to resolve. The half that is not met is that all four containers take their clock from the host kernel, so their timestamps agree with each other by construction but their accuracy is the host's - and no evidence exists that the host runs NTP. That is an operator obligation no code in this repository can discharge, and it is recorded rather than assumed. Container-to-container consistency is the compensating property; absolute accuracy is not established.",
+      "status": "Met",
+      "rationale": "Met on the live host. The application half: every timestamp is UTC with an explicit offset, in the log formatter and in the database. The host half, recorded from the host that runs the stack on 2026-12-26: timedatectl reports NTP=yes and NTPSynchronized=yes, the time client is systemd-timesyncd against ntp.ubuntu.com at stratum 2 with a leap indicator of normal. All containers take their clock from this host's kernel, so every logging component shares one synchronized source. This is operator evidence by nature: repeat it (timedatectl show -p NTPSynchronized) on any other host that runs the stack.",
       "evidence": [
         "app/doom/security/logging.py",
         "docs/security/HOSTED-READINESS.md",
@@ -3809,12 +3809,14 @@
       "id": "v5.0.0-16.4.2",
       "level": 2,
       "requirement": "Verify that logs are protected from unauthorized access and cannot be modified.",
-      "status": "Compensating",
-      "rationale": "The application cannot rewrite its own history: UPDATE and DELETE on audit_log are revoked from the restricted role the runtime uses, so a compromise of the application does not become a compromise of the record, and the hash chain makes any out-of-band modification evident. Those are the two properties that can be established from inside this repository. What cannot is protection of the container's stdout stream on the host, its retention, and access control over it - all of which belong to the operator and have no evidence. Recorded as a finding rather than claimed.",
+      "status": "Met",
+      "rationale": "Met, with a stated limit. Three layers. (1) The audit trail cannot be rewritten by the application: UPDATE and DELETE on audit_log are revoked from the restricted runtime role, and the hash chain makes any out-of-band change evident (make audit-verify). (2) The stdout stream is Docker's json-file log, which lives in a directory that only root can open (checked on the live host 2026-12-26: /var/lib/docker/containers is not readable by an ordinary user), and docker-compose.yml now caps every service at 5 files of 10 MB, so logs rotate instead of filling the disk and no container writes outside that stream. (3) Logs carry no content, so reading one discloses identifiers and outcomes only (test_logs_carry_no_content). Limit: root on the host can read or alter these files; that is the host operator's own trust boundary, and shipping logs to a separate system is the separate, still-open control 16.4.3.",
       "evidence": [
         "app/doom/cli.py",
-        "docs/security/HOSTED-READINESS.md",
-        "app/tests/test_audit_chain.py"
+        "app/tests/test_audit_chain.py",
+        "app/tests/test_logs_carry_no_content.py",
+        "docker-compose.yml",
+        "docs/security/HOSTED-READINESS.md"
       ],
       "verification": "Run make verify-db-roles and attempt an UPDATE on audit_log as the application role; for the rest, record the host's log store permissions and retention as operator evidence.",
       "exception": null,

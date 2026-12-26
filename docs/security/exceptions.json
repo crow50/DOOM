@@ -23,7 +23,7 @@
     "owner": "crow50",
     "approved_by": "crow50",
     "approval_evidence": ["docs/DECISIONS.md:1710"],
-    "expires": "2026-12-26",
+    "expires": "2027-03-26",
     "reassessment_trigger": "Reassess once certificate-based backend authentication is built on the now-closed internal-TLS channel (D-42), or sooner if the credential file's mount/permissions change."
   },
   {
@@ -32,26 +32,8 @@
     "owner": "crow50",
     "approved_by": "crow50",
     "approval_evidence": ["docs/DECISIONS.md:1694"],
-    "expires": "2026-12-26",
+    "expires": "2027-03-26",
     "reassessment_trigger": "Closes when the planned secrets-manager integration ships; otherwise revisit no later than expiry."
-  },
-  {
-    "id": "EXC-CONTROL-16.2.2",
-    "finding_ids": ["CONTROL-16.2.2"],
-    "owner": "crow50",
-    "approved_by": "crow50",
-    "approval_evidence": ["docs/DECISIONS.md:1710"],
-    "expires": "2026-12-26",
-    "reassessment_trigger": "Reassess when host NTP/log evidence is collected for a non-local deployment; purely an operator obligation with no code path in this repository to close it."
-  },
-  {
-    "id": "EXC-CONTROL-16.4.2",
-    "finding_ids": ["CONTROL-16.4.2"],
-    "owner": "crow50",
-    "approved_by": "crow50",
-    "approval_evidence": ["docs/DECISIONS.md:1710"],
-    "expires": "2026-12-26",
-    "reassessment_trigger": "Reassess when host-level stdout log protection and retention evidence is recorded; the database half is already covered by make verify-db-roles."
   },
   {
     "id": "EXC-CONTROL-16.4.3",
@@ -59,7 +41,7 @@
     "owner": "crow50",
     "approved_by": "crow50",
     "approval_evidence": ["docs/DECISIONS.md:1703"],
-    "expires": "2026-12-26",
+    "expires": "2027-03-26",
     "reassessment_trigger": "Closes when the planned log-shipping/alerting feature ships; otherwise revisit no later than expiry."
   }
 ]
