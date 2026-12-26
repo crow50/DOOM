@@ -2960,8 +2960,8 @@
       "id": "v5.0.0-12.2.2",
       "level": 1,
       "requirement": "Verify that external facing services use publicly trusted TLS certificates.",
-      "status": "Compensating",
-      "rationale": "Not met literally, and the reason is the deployment rather than a missing capability. The reviewed deployment serves DOOM_DOMAIN=localhost, for which no public CA can issue, so Caddy presents its own internal CA; the compensating control is that the CA reaches the devices that need it out of band through `make trust-cert` rather than being clicked through, on a private network with no public name. Three routes to a publicly trusted certificate are supported and documented in caddy/conf.d/README.md, none of which needs a custom image: an existing reverse proxy terminating TLS in front of this stack, a certificate this deployment did not issue mounted and named with `tls`, or Caddy's own ACME, which engages automatically for any publicly resolvable DOOM_DOMAIN. `make verify-cert` guards the second, where nothing renews the file automatically. Recorded as a finding, not accepted: no exception is approved, and no such deployment has been assessed.",
+      "status": "Met",
+      "rationale": "Met on the live deployment. DOOM_DOMAIN is doom.ernestbaker.me and Caddy obtains its certificate by ACME. Checked 2026-12-26 on the host: the certificate served for that name is issued by Let's Encrypt (CN YE1, valid 2026-12-25 to 2027-03-25), and the chain verifies to ISRG Root X2 against the system's public roots with the hostname checked (openssl s_client -verify_hostname, return code 0). The reviewed localhost configuration still uses Caddy's own CA, which is a property of that configuration, not of the deployment that is running. Re-check with make verify-cert whenever DOOM_DOMAIN or the certificate source changes.",
       "evidence": [
         "caddy/Caddyfile",
         "caddy/conf.d/README.md",
@@ -3986,9 +3986,9 @@
     }
   ],
   "totals": {
-    "Met": 172,
+    "Met": 173,
     "N/A": 75,
-    "Compensating": 6,
+    "Compensating": 5,
     "Not met": 2,
     "Partial": 3
   }

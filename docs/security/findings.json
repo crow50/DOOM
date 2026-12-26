@@ -89,19 +89,19 @@
     "id": "CONTROL-12.2.2",
     "requirement": "v5.0.0-12.2.2",
     "level": 1,
-    "status": "open",
-    "residual_risk": "low",
-    "rationale": "Not met literally, and no code change can close it. The reviewed deployment serves DOOM_DOMAIN=localhost, for which no public CA can issue: Caddy presents a certificate from its own internal CA. The compensating control is that the CA is distributed to the devices that need it out of band by `make trust-cert` rather than being clicked through, and the service is published on a private network with no public name. The mechanism for the real thing is present and automatic - setting DOOM_DOMAIN to a public name and an ACME contact makes Caddy obtain a publicly trusted certificate - so this is a property of a deployment that does not exist yet rather than a missing capability. Recorded as a finding, not accepted: no exception is approved.",
-    "exploitability": "Requires a position on the private network the instance is published to, plus a client that has not been given the internal CA. Such a client sees a certificate warning rather than a silent downgrade, so an interception attempt is visible; a client that has been given the CA validates normally. No public name exists for an attacker to obtain a competing certificate for.",
-    "remediation": "Three supported routes, all with the stock Caddy image, documented in caddy/conf.d/README.md. (A) Let an existing reverse proxy - Traefik, another Caddy, Nginx Proxy Manager - terminate TLS in front of this stack and declare it in `trusted_proxies` so client addresses survive the hop; renewal stays that proxy's problem and nothing here restarts. (B) Mount a certificate this deployment did not issue and name it with `tls`; `make verify-cert` then guards the failure mode that makes this route bite, which is that Caddy reads such a file once at config load and keeps serving the old certificate after a renewal in place. (C) Set DOOM_DOMAIN to a publicly resolvable name, at which point Caddy issues from Let's Encrypt on its own - but that needs an inbound path for the ACME challenge on port 80 or 443, turns a LAN service into an internet-facing one, and publishes the hostname to Certificate Transparency logs. A wildcard avoids the last of those and needs DNS-01, so issue it wherever certificates are already issued and use route A or B.",
-    "verification": "On the first non-local deployment, confirm the served chain terminates in a publicly trusted root from a client with no custom CA installed, and re-run the release gate with --deployment non-local.",
+    "status": "closed",
+    "residual_risk": "none",
+    "rationale": "Met on the live deployment. DOOM_DOMAIN is doom.ernestbaker.me and Caddy obtains its certificate by ACME. Checked 2026-12-26 on the host: the certificate served for that name is issued by Let's Encrypt (CN YE1, valid 2026-12-25 to 2027-03-25), and the chain verifies to ISRG Root X2 against the system's public roots with the hostname checked (openssl s_client -verify_hostname, return code 0). The reviewed localhost configuration still uses Caddy's own CA, which is a property of that configuration, not of the deployment that is running. Re-check with make verify-cert whenever DOOM_DOMAIN or the certificate source changes.",
+    "exploitability": "Closed: the public name serves a publicly trusted certificate, so a client with no custom CA sees no warning and no downgrade.",
+    "remediation": "Implemented: Caddy ACME for a public DOOM_DOMAIN (caddy/Caddyfile, caddy/conf.d/README.md); make verify-cert guards the mounted-file route.",
+    "verification": "make verify-cert, or: openssl s_client -connect 127.0.0.1:<https port> -servername <DOOM_DOMAIN> -verify_hostname <DOOM_DOMAIN> -CApath /etc/ssl/certs must report Verification: OK.",
     "evidence": [
       "caddy/Caddyfile",
       "caddy/conf.d/README.md",
       "Makefile",
       "docs/security/HOSTED-READINESS.md"
     ],
-    "exception": "EXC-CONTROL-12.2.2"
+    "exception": null
   },
   {
     "id": "CONTROL-12.3.1",

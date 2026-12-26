@@ -36,15 +36,6 @@
     "reassessment_trigger": "Reassess if concurrent writers to the same session/dataset increase, or revocation semantics change."
   },
   {
-    "id": "EXC-CONTROL-12.2.2",
-    "finding_ids": ["CONTROL-12.2.2"],
-    "owner": "crow50",
-    "approved_by": "crow50",
-    "approval_evidence": ["docs/DECISIONS.md:1680"],
-    "expires": "2026-12-26",
-    "reassessment_trigger": "At the first non-local deployment, confirm route A (front with an existing TLS-terminating reverse proxy) or route B (mount an externally issued certificate) is actually configured, not merely documented as available; record in docs/security/HOSTED-READINESS.md."
-  },
-  {
     "id": "EXC-CONTROL-13.2.1",
     "finding_ids": ["CONTROL-13.2.1"],
     "owner": "crow50",
