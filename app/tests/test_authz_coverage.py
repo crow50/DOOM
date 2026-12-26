@@ -71,6 +71,7 @@ SCOPING: dict[str, str] = {
     "workspaces.member_remove": HAND_ROLLED,
     "workspaces.member_reactivate": HAND_ROLLED,
     "workspaces.settings": NO_OBJECT,           # the workspace is the session's, never the request's
+    "workspaces.audit": NO_OBJECT,              # reads the session's workspace only; owners only (roles table)
 
     "account.profile": HAND_ROLLED,
     "account.revoke_session": HAND_ROLLED,
