@@ -37,7 +37,7 @@
 {% block content %}
 <div class="page-head">
   <h1>Locations</h1>
-  <a class="button" href="{{ url_for('locations.create') }}">New location</a>
+  {% if can('edit') %}<a class="button" href="{{ url_for('locations.create') }}">New location</a>{% endif %}
 </div>
 
 {% if roots %}
@@ -45,7 +45,7 @@
 {% else %}
   <section class="panel">
     {{ empty_state("No locations yet. Start with a site - a place with an address - then add zones, shelves and bins inside it.") }}
-    <p><a class="button" href="{{ url_for('locations.create') }}">Create your first location</a></p>
+    {% if can('edit') %}<p><a class="button" href="{{ url_for('locations.create') }}">Create your first location</a></p>{% endif %}
   </section>
 {% endif %}
 

@@ -10,7 +10,7 @@
   <h1>{{ location.name }} {{ kind_badge(location.kind) }}</h1>
   <div class="actions">
     <a class="button button-quiet" href="{{ url_for('labels.label', node_type='location', node_id=location.id) }}">Label &amp; share</a>
-    <a class="button button-quiet" href="{{ url_for('locations.edit', location_id=location.id) }}">Edit</a>
+    {% if can('edit') %}<a class="button button-quiet" href="{{ url_for('locations.edit', location_id=location.id) }}">Edit</a>{% endif %}
   </div>
 </div>
 
@@ -32,9 +32,11 @@
   <div class="panel-head">
     <h2>Inside</h2>
     <div class="actions">
+      {% if can('edit') %}
       <a class="button button-small" href="{{ url_for('locations.create', parent=location.id) }}">Add sublocation</a>
       <a class="button button-small" href="{{ url_for('items.quick', into=location.id) }}">Capture here</a>
       <a class="button button-small button-quiet" href="{{ url_for('items.create', location=location.id) }}">Add item</a>
+      {% endif %}
     </div>
   </div>
 
@@ -80,6 +82,7 @@
 
 {{ history_panel(events, "Nothing recorded for this location yet.") }}
 
+{% if can('delete') %}
 <section class="panel panel-danger">
   <h2>Delete</h2>
   <p class="muted small">
@@ -89,6 +92,7 @@
   </p>
   <a class="button button-danger" href="{{ url_for('locations.delete', location_id=location.id) }}">Delete {{ location.name }}…</a>
 </section>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}

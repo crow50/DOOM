@@ -82,6 +82,7 @@ ROUTE_ACCESS: dict[str, str | dict[str, str]] = {
     "workspaces.member_remove": "manage_members",
     "workspaces.member_reactivate": "manage_members",
     "workspaces.settings": "settings",
+    "workspaces.audit": {"GET": "settings"},
 
     "account.profile": SELF,
     "account.activity": SELF,

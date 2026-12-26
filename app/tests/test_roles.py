@@ -95,6 +95,7 @@ MINIMUM_ROLE = {
     ("workspaces.member_remove", "POST"): "owner",
     ("workspaces.member_reactivate", "POST"): "owner",
     ("workspaces.settings", "POST"): "owner",
+    ("workspaces.audit", "GET"): "owner",
 }
 
 #: Reachable by anyone signed in whatever their role, because they act only on themselves.

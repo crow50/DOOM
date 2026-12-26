@@ -25,7 +25,7 @@ import logging
 import secrets
 from datetime import timedelta
 
-from flask import Blueprint, abort, flash, redirect, render_template, session, url_for
+from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import func, select
 
@@ -39,7 +39,8 @@ from ..forms import (
     WorkspaceActionForm,
     WorkspaceSettingsForm,
 )
-from ..models import User, Workspace, WorkspaceInvite, WorkspaceMember, utcnow
+from ..audit_labels import AUDIT_LABELS, audit_label
+from ..models import AuditLog, User, Workspace, WorkspaceInvite, WorkspaceMember, utcnow
 from ..security.audit import record_audit
 from ..security.authz import coerce_uuid
 from ..security.reauth import reauthenticate
@@ -390,3 +391,46 @@ def member_reactivate(user_id):
     db.session.commit()
     flash(f"{member.user.username} can use the workspace again.", "success")
     return redirect(url_for("workspaces.index"))
+
+
+@bp.route("/audit")
+@login_required
+def audit():
+    """What happened in this workspace, for its owners (#67, D-55).
+
+    Every audit row records the workspace it was acting in (inside the hash chain),
+    so this is one indexed read of that column. It shows who did what and when; it
+    carries no address, because the aim is accountability within the workspace and
+    not a sign-in forensics tool. Only an owner may read it (the role table).
+    """
+    workspace_id = current_workspace_id()
+    present = db.session.execute(
+        select(AuditLog.action)
+        .where(AuditLog.workspace_id == workspace_id)
+        .group_by(AuditLog.action)
+        .order_by(AuditLog.action)
+    ).scalars().all()
+    action = request.args.get("action") or ""
+    if action not in AUDIT_LABELS:
+        action = ""
+
+    query = select(AuditLog).where(AuditLog.workspace_id == workspace_id)
+    if action:
+        query = query.where(AuditLog.action == action)
+    pagination = db.paginate(
+        query.order_by(AuditLog.created_at.desc()),
+        per_page=v.ACTIVITY_PAGE_SIZE,
+        max_per_page=v.ACTIVITY_PAGE_SIZE,
+        error_out=False,
+    )
+    actor_ids = {e.actor_user_id for e in pagination.items if e.actor_user_id}
+    names = dict(
+        db.session.execute(select(User.id, User.username).where(User.id.in_(actor_ids))).all()
+    ) if actor_ids else {}
+    return render_template(
+        "workspaces/audit.html",
+        entries=[(e, names.get(e.actor_user_id), audit_label(e.action)) for e in pagination.items],
+        pagination=pagination,
+        action=action,
+        actions=[(a, audit_label(a)) for a in present if a in AUDIT_LABELS],
+    )

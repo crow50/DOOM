@@ -7,7 +7,7 @@
   <h1>{{ item.display_name }}</h1>
   <div class="actions">
     <a class="button button-quiet" href="{{ url_for('labels.label', node_type='item', node_id=item.id) }}">Label &amp; share</a>
-    <a class="button button-quiet" href="{{ url_for('items.edit', item_id=item.id) }}">Edit</a>
+    {% if can('edit') %}<a class="button button-quiet" href="{{ url_for('items.edit', item_id=item.id) }}">Edit</a>{% endif %}
   </div>
 </div>
 
@@ -44,7 +44,7 @@
 </section>
 
 <div class="columns">
-  <section class="panel">
+  {% if can('edit') %}<section class="panel">
     <h2>Adjust count</h2>
     {# Applied atomically in SQL as quantity = quantity + delta, so two people
        scanning the same bin cannot lose an update (T-15). #}
@@ -54,9 +54,9 @@
       {{ field(adjust_form.reason, placeholder="Used two on the deck job", id="adjust-reason") }}
       {{ adjust_form.submit(class="button button-small") }}
     </form>
-  </section>
+  </section>{% endif %}
 
-  <section class="panel">
+  {% if can('edit') %}<section class="panel">
     <h2>Move</h2>
     <form method="post" action="{{ url_for('items.move', item_id=item.id) }}" novalidate>
       {{ move_form.hidden_tag() }}
@@ -64,7 +64,7 @@
       {{ field(move_form.reason, placeholder="Moved to the workshop", id="move-reason") }}
       {{ move_form.submit(class="button button-small") }}
     </form>
-  </section>
+  </section>{% endif %}
 </div>
 
 {{ attachments_panel("item", item, attachments, confirm_form) }}
@@ -76,10 +76,12 @@
 
 {{ history_panel(events, "Nothing recorded for this item yet.") }}
 
+{% if can('delete') %}
 <section class="panel panel-danger">
   <h2>Delete</h2>
   <a class="button button-danger" href="{{ url_for('items.delete', item_id=item.id) }}">Delete {{ item.display_name }}…</a>
 </section>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}

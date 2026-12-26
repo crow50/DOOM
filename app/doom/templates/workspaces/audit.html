@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Workspace activity - DOOM{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Workspace activity</h1>
+  <a class="button button-quiet" href="{{ url_for('workspaces.index') }}">Back to the workspace</a>
+</div>
+
+<section class="panel">
+  <form class="search" method="get" action="{{ url_for('workspaces.audit') }}">
+    <select class="input" name="action" aria-label="Show activity of type">
+      <option value="">All activity</option>
+      {% for value, label in actions %}
+        <option value="{{ value }}" {% if value == action %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <button class="button button-small" type="submit">Filter</button>
+  </form>
+
+  <p class="muted small">
+    {{ pagination.total }} event{{ 's' if pagination.total != 1 }} recorded in this workspace, by
+    everyone who has acted in it. Only owners can read this page. Each row is part of the
+    tamper-evident audit chain.
+  </p>
+
+  {% if entries %}
+    <table class="table">
+      <thead>
+        <tr><th>When ({{ local_zone() }})</th><th>Who</th><th>Event</th><th>Detail</th></tr>
+      </thead>
+      <tbody>
+        {% for entry, who, description in entries %}
+          <tr>
+            <td class="mono">{{ entry.created_at|local_time('%Y-%m-%d %H:%M:%S') }}</td>
+            <td>{{ who or 'someone who has left' }}</td>
+            <td>{{ description }}</td>
+            <td class="muted">{{ entry.detail or '' }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    {% if pagination.pages > 1 %}
+      <nav class="pager">
+        {% if pagination.has_prev %}
+          <a href="{{ url_for('workspaces.audit', page=pagination.prev_num, action=action) }}">← Newer</a>
+        {% endif %}
+        <span class="muted small">Page {{ pagination.page }} of {{ pagination.pages }}</span>
+        {% if pagination.has_next %}
+          <a href="{{ url_for('workspaces.audit', page=pagination.next_num, action=action) }}">Older →</a>
+        {% endif %}
+      </nav>
+    {% endif %}
+  {% else %}
+    <p class="empty">No matching activity.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -2732,3 +2732,16 @@ with `apk upgrade`; the no-fix findings would still need an exception).
   commit; putting it in the file is the review, as for the app. Nothing in this change names an identity, so no release can happen between this merge and that review.
 - **Not done here:** the bundle that renders a compose file from these identities (slice C) and its clean-host test (slice D); the app's own entry is still a single-platform image id until it is next reviewed.
 
+## D-68 - Pages show a role only what it may do, and owners can read the workspace's audit trail (#67)
+
+**Status: Accepted, 2026-12-26** (#67, the two leftovers of D-55's build list).
+
+- **Hide what the server would refuse.** The role table (D-55) already answers 403 to an action a role may not take; the pages now do not offer it. Controls that need `edit` (capture, create, edit, move, adjust, check out,
+  return, upload, link, import) are shown to a member and above; `delete` (delete an item or location, remove a file or link) to a manager and above. A read-only member sees the pages without them, and a new account
+  with nothing in it is told to ask an owner rather than sent to a button that would be refused. The page-level checks use `can()`, which reads the same table and the same role as the server.
+- **A test crawls instead of listing.** `tests/test_role_ui.py` opens the main pages as each role, resolves every link and form to its route, and fails when the route needs more than the role holds. A control added
+  tomorrow is held to the rule without anyone remembering to list it. The server-side matrix (`tests/test_roles.py`) stays the authority: hiding is a courtesy, never the protection.
+- **The workspace audit page** (`/workspaces/audit`, owners only, `settings` in the role table): every audit row records the workspace it was acting in, inside the hash chain (D-55), so the page is one indexed read of that
+  column, newest first, paged, filterable by event type. It shows who and what and when, and no network address. Another workspace's rows never appear; a role below owner gets 403. It is linked from the workspace page.
+- **Not done:** a cue in the page header for which workspace you are acting in once you belong to several; making `owner_id` nullable before any route deletes users (D-55); the proxy-level negative cases for the role matrix.
+
