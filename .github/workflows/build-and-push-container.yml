@@ -249,6 +249,27 @@ jobs:
           test "${#args[@]}" -gt 0
           docker buildx imagetools create --prefer-index=false "${args[@]}" "$VERIFIED_IMAGE"
 
+      # db and clamav are promoted the same way (D-67): the reviewed index in
+      # release-candidate.json, checked against the registry (the index hashes to its
+      # digest, both platforms present, each platform's image ID as reviewed), and
+      # then given the release's version tags without being rebuilt or re-pushed.
+      - name: Promote the reviewed db and clamav images
+        if: github.ref_type == 'tag'
+        env:
+          RELEASE_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          python3 tools/release_candidate.py verify
+          for name in db clamav; do
+            ref=$(python3 -c "import json,sys; print(json.load(open('docs/security/release-candidate.json'))['support_images'][sys.argv[1]]['registry_ref'])" "$name")
+            args=()
+            while IFS= read -r image_tag; do
+              test -z "$image_tag" || args+=(--tag "${image_tag/\/doom-organizer:/\/doom-$name:}")
+            done <<< "$RELEASE_TAGS"
+            test "${#args[@]}" -gt 0
+            docker buildx imagetools create "${args[@]}" "$ref"
+          done
+
   # ---------------------------------------------------------------------------
   # The two other images the stack builds itself, published beside the app image (#80).
   #
@@ -256,10 +277,9 @@ jobs:
   # version could not be run without a checkout. They get the same branch and sha
   # tags as the app image on every push to main, for linux/amd64 and linux/arm64
   # (#84, D-66): one build per platform on a native runner, pushed by digest, then
-  # joined into one index. This does not touch the release gate: a tag still promotes
-  # only the reviewed app image (docs/security/release-candidate.json), so db and
-  # clamav do not appear on a release until that file and the assessment carry them
-  # (slice B of #80). Both Dockerfiles pin their base image by digest.
+  # joined into one index. This job never runs on a tag: a release promotes the
+  # reviewed images named in docs/security/release-candidate.json, which now include
+  # db and clamav (D-67). Both Dockerfiles pin their base image by digest.
   # ---------------------------------------------------------------------------
   build-and-push-support-images:
     if: github.ref_type != 'tag'

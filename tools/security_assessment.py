@@ -23,6 +23,10 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import release_candidate  # noqa: E402  (a sibling script; the checks live beside the tool)
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = Path("docs/security")
@@ -178,6 +182,10 @@ def validate(root=ROOT, release=False, deployment="local", publish=False):
                 "publishing requires an immutable, reviewed registry reference")
         require(bool(re.fullmatch(r"sha256:[a-f0-9]{64}", candidate.get("image_id") or "")),
                 "publishing requires the reviewed image id")
+        # db and clamav ride the same release (D-67): each needs a reviewed index
+        # digest and an image ID for both platforms (tools/release_candidate.py).
+        for problem in release_candidate.well_formed(candidate.get("support_images")):
+            require(False, f"publishing requires the reviewed support images: {problem}")
     return errors
 
 

@@ -135,10 +135,13 @@ and the publication gate.
 
 The two images the stack builds itself are published beside it, as
 `ghcr.io/crow50/doom-db` and `ghcr.io/crow50/doom-clamav`, on every push to main with the
-same branch and `main-<sha>` tags (#80, slice A). **Release tags do not carry them yet**: a
-tag promotes only the reviewed app image, and `db` and `clamav` join the release gate, the
-reviewed-candidate file and the release bundle in later slices. All three images are published as one index over
-`linux/amd64` and `linux/arm64` (D-66).
+same branch and `main-<sha>` tags (#80, slice A). All three images are published as one index over
+`linux/amd64` and `linux/arm64` (D-66). **A release tag promotes all three** (#80, slice B, D-67): the app
+image as before, and `db` and `clamav` by the reviewed index digest and per-platform image IDs in
+`support_images` of [`release-candidate.json`](security/release-candidate.json), checked against the registry
+by `tools/release_candidate.py verify` before they are given the release's version tags. The field is null until a
+pull request records a reviewed identity (`python3 tools/release_candidate.py propose --tag main-<sha>` prints
+it), and `--publish` refuses while it is. The release bundle and its clean-host test are the later slices.
 
 | Tag | What it is |
 |---|---|
