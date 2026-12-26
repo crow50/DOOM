@@ -10,7 +10,7 @@
     <a class="button button-quiet" href="{{ url_for('items.trash_view') }}">Trash</a>
     {% if can('edit') %}
     <a class="button button-quiet" href="{{ url_for('imports.index') }}">Import</a>
-    <a class="button" href="{{ url_for('items.create') }}">New item</a>
+    <a class="button" href="{{ url_for('items.quick') }}">Add item</a>
     {% endif %}
   </div>
 </div>

@@ -209,7 +209,7 @@ class TestScreens:
         chain(alice, "Depot", "Shelf 2", "Red tote")
         login(client, "alice")
 
-        body = client.get("/items/new").data.decode()
+        body = client.get("/items/quick").data.decode()
 
         assert "Depot / Shelf 2 / Red tote" in body
 

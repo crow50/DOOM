@@ -1,18 +1,18 @@
 {% extends "base.html" %}
 {% from "_macros.html" import field %}
-{% block title %}Capture — DOOM{% endblock %}
+{% block title %}Add item — DOOM{% endblock %}
 
 {% block content %}
 <section class="panel panel-narrow capture">
-  <h1>Capture</h1>
+  <h1>Add item</h1>
   <p class="muted small">
-    A photo is enough. Name it, file it and count it later — or don't.
+    A photo or a name is enough. File it and count it later — or don't.
   </p>
 
   {% if putaway %}
     {# Put-away (#212): every capture goes here until the person stops. #}
     <div class="putaway" role="status">
-      <p>Putting away into <strong>{{ putaway_path }}</strong>. Each capture is filed here.</p>
+      <p>Putting away into <strong>{{ putaway_path }}</strong>. Each item you add is filed here.</p>
       <a class="button button-small button-quiet" href="{{ url_for('items.quick') }}">Stop</a>
     </div>
   {% endif %}
@@ -38,9 +38,15 @@
     <p class="capture-or muted small">or just name it</p>
     {{ field(form.name, placeholder="Blue tote from the hallway") }}
 
-    <details class="capture-more">
-      <summary>Add detail now <span class="muted small">(optional)</span></summary>
+    {# Open again when a detail field has an error or was filled in, so a refused save shows why. #}
+    {% set detail_used = form.barcode.errors or form.quantity.errors or form.description.errors
+       or form.description.data or form.barcode.data
+       or (form.quantity.data is not none and form.quantity.data != 1) %}
+    <details class="capture-more"{% if detail_used %} open{% endif %}>
+      <summary>More details <span class="muted small">(optional)</span></summary>
       <div class="capture-more-body">
+        {{ field(form.quantity) }}
+        {{ field(form.description) }}
         {% if not putaway %}{{ field(form.location_id) }}{% endif %}
 
         <div class="field" id="scan-panel" data-lookup="{{ 'on' if lookup_enabled else 'off' }}">

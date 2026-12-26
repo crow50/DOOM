@@ -27,7 +27,7 @@
       </form>
 
       <nav class="nav">
-{% if can('edit') %}<a class="button button-small" href="{{ url_for('items.quick') }}">+ Capture</a>{% endif %}
+{% if can('edit') %}<a class="button button-small" href="{{ url_for('items.quick') }}">+ Add item</a>{% endif %}
         <a href="{{ url_for('locations.index') }}">Locations</a>
         <a href="{{ url_for('items.index') }}">Items</a>
         <a href="{{ url_for('checkouts.index') }}">Checked out</a>

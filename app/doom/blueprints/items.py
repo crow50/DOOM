@@ -287,7 +287,7 @@ def barcode_lookup(barcode: str):
 @login_required
 @limiter.limit(v.UPLOAD_RATE_LIMIT, methods=["POST"])
 def quick():
-    """Capture something with as few decisions as possible.
+    """Add an item with as few decisions as possible: the one Add item form (#342).
 
     Nothing is required except that the result be identifiable: a name OR a
     photo. That invariant cannot live in the database - the photo is a row in
@@ -306,7 +306,7 @@ def quick():
 
     # Put-away (#212): ?into=<location> files every capture there until the
     # person stops. Only one of their own locations counts; anything else is
-    # ignored and Capture behaves as usual.
+    # ignored and Add item behaves as usual.
     tree = LocationTree.load(current_user.id)
     putaway = _owned_location(tree, request.args.get("into"))
     if putaway is not None and request.method == "GET":
@@ -326,11 +326,19 @@ def quick():
             flash("Add a photo or a name - either is enough.", "error")
             return page()
 
+        # An empty quantity is one. A quantity or a description is the full
+        # form's territory, so those Items are CREATED and the history says so;
+        # a bare photo or name stays CAPTURED.
+        quantity = form.quantity.data if form.quantity.data is not None else 1
+        described = bool(form.description.data) or quantity != 1
         try:
             item = movements.capture(
                 current_user.id, name=name,
                 location_id=form.location_id.data or None,
+                quantity=quantity,
                 barcode=form.barcode.data or None,
+                description=form.description.data,
+                kind=movements.Kind.CREATED if described else movements.Kind.CAPTURED,
             ).item
         except movements.MovementRefused as refused:
             db.session.rollback()
@@ -375,7 +383,7 @@ def quick():
 
         db.session.commit()
 
-        message = f"Captured {item.display_name}."
+        message = f"Added {item.display_name}."
         if dropped_note:
             message += f" Kept {stored} file(s). {dropped_note}"
         flash(message, "success")
@@ -392,11 +400,16 @@ def quick():
 @login_required
 @limiter.limit(v.WRITE_RATE_LIMIT, methods=["POST"])
 def create():
+    """The old New item page. GET goes to the one Add item form (#342).
+
+    The POST stays for old forms and tests; a follow-up removes it.
+    """
+    if request.method == "GET":
+        into = request.args.get("location")
+        return redirect(url_for("items.quick", into=into) if into else url_for("items.quick"))
+
     form = ItemForm()
     form.location_id.choices = _location_choices()
-
-    if request.method == "GET" and request.args.get("location"):
-        form.location_id.data = request.args.get("location")
 
     if form.validate_on_submit():
         # No photo can come with this form, so the name is the only way an Item
