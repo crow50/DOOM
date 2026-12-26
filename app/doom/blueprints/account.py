@@ -358,6 +358,7 @@ def two_factor():
         pending=pending,
         secret=current_user.totp_secret if pending else None,
         qr=qr_data_uri(uri) if uri else None,
+        otpauth_uri=uri,
         remaining=mfa.remaining(current_user) if current_user.has_totp else 0,
     )
 
@@ -502,7 +503,11 @@ def two_factor_disable():
         action="totp_disable_denied", detail="password or code not accepted",
         also=step is not None,
     ):
-        flash("Both your password and a current code are required.", "error")
+        flash(
+            "That did not match. Check your password and the current code from "
+            "your authenticator app, and try again.",
+            "error",
+        )
         return redirect(url_for("account.two_factor"))
 
     current_user.totp_secret = None

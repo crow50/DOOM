@@ -599,6 +599,12 @@ def change_password():
     if form.validate_on_submit():
         if not reauthenticate(form.current_password.data, action="password_change_failed"):
             form.current_password.errors.append("That is not your current password.")
+        elif verify_password(current_user.password_hash, form.new_password.data):
+            # Nothing would change, yet every other device would be signed out
+            # and an audit row written (#301).
+            form.new_password.errors.append(
+                "That is already your password. Choose a different one."
+            )
         else:
             current_user.password_hash = hash_password(form.new_password.data)
 

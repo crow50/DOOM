@@ -14,6 +14,7 @@ quotes twelve characters and the operator finds the exact event.
 from __future__ import annotations
 
 import logging
+import time
 
 from flask import Flask, flash, g, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user
@@ -21,7 +22,7 @@ from flask_wtf.csrf import CSRFError
 from werkzeug.exceptions import HTTPException
 
 from .. import telemetry
-from ..extensions import db
+from ..extensions import db, limiter
 from ..security.redirects import safe_referrer_path
 
 logger = logging.getLogger(__name__)
@@ -39,6 +40,38 @@ _MESSAGES = {
     500: ("Something went wrong", "The error has been logged."),
     503: ("Temporarily unavailable", "A required service is not responding."),
 }
+
+
+def _wait_phrase(seconds: float) -> str:
+    """How long until a limit resets, in words a person can plan around."""
+    seconds = max(1, int(seconds))
+    if seconds < 90:
+        return f"{seconds} second{'s' if seconds != 1 else ''}"
+    minutes = -(-seconds // 60)
+    return f"about {minutes} minute{'s' if minutes != 1 else ''}"
+
+
+def _rate_limit_message() -> tuple[str, str] | None:
+    """The 429 page with the wait on it, or None when the limiter cannot say (#301).
+
+    The limit is per address, so the page also says that: on a shared address
+    someone else's mistakes can be the reason.
+    """
+    try:
+        reset_at = limiter.current_limit.reset_at
+    except Exception:
+        return None
+    if not reset_at:
+        return None
+    wait = reset_at - time.time()
+    if wait <= 0:
+        return None
+    return (
+        "Too many requests",
+        f"Try again in {_wait_phrase(wait)}. The limit counts attempts from "
+        "your network address, so on a shared connection it can be someone "
+        "else's attempts.",
+    )
 
 
 def _wants_json() -> bool:
@@ -203,7 +236,7 @@ def init_app(app: Flask) -> None:
                 "reason": str(exc.description)[:300],
             }},
         )
-        return _render(status)
+        return _render(status, message=_rate_limit_message() if status == 429 else None)
 
     @app.errorhandler(Exception)
     def handle_unexpected(exc: Exception):
