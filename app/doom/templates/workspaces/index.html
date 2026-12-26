@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import field, submit %}
+{% from "_macros.html" import field, submit, state_badge %}
 {% block title %}Workspace - DOOM{% endblock %}
 
 {% block content %}
@@ -158,7 +158,7 @@
 </section>
 
 <section class="panel">
-  <h2>Inactivity lockout</h2>
+  <h2>Inactivity lockout {{ state_badge(settings_form.inactivity_lockout_enabled.data) }}</h2>
   <p class="muted small">
     A backstop for when nobody remembers to remove someone who has left. When it is on, a
     member who comes back after this many days without signing in is locked out of this

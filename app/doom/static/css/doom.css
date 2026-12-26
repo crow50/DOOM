@@ -12,6 +12,11 @@
   --ok:        #4ec9a5;
   --warn:      #e8c15f;
   --danger:    #ef6a6a;
+  --state-on-bg:    #4ec9a5;
+  --state-on-ink:   #0b1a14;
+  --state-off-bg:   #3a3f55;
+  --state-off-ink:  #f1f3f8;
+  --state-off-line: #7b829c;
   --radius:    10px;
 }
 
@@ -182,6 +187,9 @@ code {
 .break { word-break: break-all; }
 
 h2 { font-size: 1.05rem; margin: 0 0 0.75rem; }
+/* A heading that follows a form is a new section: without a gap the heading reads as part of the
+ * form's button (#340). */
+form + h2, form + h3 { margin-top: 1.75rem; }
 
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1.25rem; margin-top: 1.25rem; }
 .columns .panel { margin-top: 0; }
@@ -225,6 +233,18 @@ h2 { font-size: 1.05rem; margin: 0 0 0.75rem; }
 .badge-zone, .badge-rack { color: #9ad5c3; border-color: #2f5a4e; }
 .badge-shelf, .badge-bin, .badge-tote { color: var(--warn); border-color: #5c4d24; }
 .badge-shared { color: var(--accent); border-color: var(--accent-dim); }
+
+/* An on/off state: the word is in the pill, and the two states differ in fill and in a mark, so
+ * colour is never the only signal. Both pairs are checked in tests/test_theme_contrast.py. */
+.state {
+  display: inline-block; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em;
+  text-transform: uppercase; padding: 0.1rem 0.6rem; border-radius: 999px; margin-right: 0.35rem;
+  vertical-align: 0.05em; border: 1px solid transparent;
+}
+.state-on  { background: var(--state-on-bg);  color: var(--state-on-ink); }
+.state-on::before  { content: "\2713\00a0"; }
+.state-off { background: var(--state-off-bg); color: var(--state-off-ink); border-color: var(--state-off-line); }
+.state-off::before { content: "\2212\00a0"; }
 
 /* ---------- forms ---------- */
 .field { margin-bottom: 1rem; }
