@@ -259,6 +259,25 @@ class ChangePasswordForm(FlaskForm):
             raise ValidationError("The two passwords do not match.")
 
 
+class ResetPasswordForm(FlaskForm):
+    """Use a one-time code the operator issued to set a new password (CONTROL-6.4.3)."""
+
+    username = StringField("Username", filters=[v.normalize_username], validators=[DataRequired()])
+    code = StringField("Reset code", filters=[lambda x: (x or "").strip()], validators=[DataRequired()])
+    new_password = PasswordField(
+        "New password",
+        validators=[InputRequired(), Length(min=v.PASSWORD_MIN, max=v.PASSWORD_MAX)],
+        render_kw={"data-password-meter": "1", "data-min-length": str(v.PASSWORD_MIN),
+                   "autocomplete": "new-password"},
+    )
+    confirm = PasswordField("Confirm new password", validators=[InputRequired()])
+    submit = SubmitField("Set the new password")
+
+    def validate_confirm(self, field) -> None:
+        if field.data != self.new_password.data:
+            raise ValidationError("The two passwords do not match.")
+
+
 # ---------------------------------------------------------------------------
 # Inventory
 # ---------------------------------------------------------------------------
