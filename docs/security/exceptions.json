@@ -27,15 +27,6 @@
     "reassessment_trigger": "Reassess if inventory/share mutation is extended beyond the authenticated owner acting on their own data."
   },
   {
-    "id": "EXC-CONTROL-8.3.2",
-    "finding_ids": ["CONTROL-8.3.2"],
-    "owner": "crow50",
-    "approved_by": "crow50",
-    "approval_evidence": ["docs/DECISIONS.md:1710"],
-    "expires": "2026-12-26",
-    "reassessment_trigger": "Reassess if concurrent writers to the same session/dataset increase, or revocation semantics change."
-  },
-  {
     "id": "EXC-CONTROL-12.2.2",
     "finding_ids": ["CONTROL-12.2.2"],
     "owner": "crow50",

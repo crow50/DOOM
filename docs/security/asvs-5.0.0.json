@@ -2133,11 +2133,12 @@
       "id": "v5.0.0-8.3.2",
       "level": 3,
       "requirement": "Verify that changes to values on which authorization decisions are made are applied immediately. Where changes cannot be applied immediately, (such as when relying on data in self-contained tokens), there must be mitigating controls to alert when a consumer performs an action when they are no longer authorized to do so and revert the change. Note that this alternative would not mitigate information leakage.",
-      "status": "Partial",
-      "rationale": "Per-request ownership, visibility and session revocation are enforced; PIN approval now tracks credential changes. Concurrent in-flight operations and every revocation path still need full verification.",
+      "status": "Met",
+      "rationale": "Met. Nothing that decides authorization lives in a self-contained token: the session cookie holds an id, and the role, workspace membership, activity lock, ownership, share state, PIN, expiry and trash flag are read from the database on every request, so a change applies to the next request. app/tests/test_authorization_changes_apply_immediately.py changes each of these while the other party holds an open session or an open share handle and checks the very next request: a role downgrade (the open session can still look but its next edit and delete are refused 403), removal of a member, unsharing, rotating the link, an expiry that passes, setting a PIN, changing a PIN (an earlier approval stops working), and trashing the item. Session revocation, the inactivity lock and the owner-only rules are covered in test_session_ending, test_workspace_lockout and test_workspace_members. Limit: a request that has already passed its permission check finishes (milliseconds); the next one is refused. There is no token-based path that would need the alert-and-revert alternative.",
       "evidence": [
         "app/doom/blueprints/auth.py",
         "app/doom/blueprints/share.py",
+        "app/tests/test_authorization_changes_apply_immediately.py",
         "app/tests/test_security_review.py"
       ],
       "verification": "Inspect the full quoted requirement against the referenced implementation and rerun the container suite; deployment-specific claims require the recorded proxy/role probes.",
@@ -3986,10 +3987,10 @@
     }
   ],
   "totals": {
-    "Met": 172,
+    "Met": 173,
     "N/A": 75,
     "Compensating": 6,
     "Not met": 2,
-    "Partial": 3
+    "Partial": 2
   }
 }
