@@ -98,7 +98,7 @@ jobs:
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
           fi
-          if echo "$changed" | grep -qE '^(app/|caddy/|clamav/|db/|\.github/workflows/ci\.yml)'; then
+          if echo "$changed" | grep -qE '^(app/|caddy/|clamav/|db/|docker-compose\.yml$|\.github/workflows/ci\.yml)'; then
             echo "images=true" >> "$GITHUB_OUTPUT"
           else
             echo "images=false" >> "$GITHUB_OUTPUT"
@@ -425,16 +425,41 @@ jobs:
       - name: Build clamav image
         run: docker build -f clamav/Dockerfile -t doom-organizer-clamav:${{ github.sha }} ./clamav
 
+      - name: Build db image
+        run: docker build -f db/Dockerfile -t doom-organizer-db:${{ github.sha }} ./db
+
+      # caddy and redis are stock images that run in the stack, so they are
+      # scanned too. The reference comes from docker-compose.yml (tag and digest
+      # as Renovate keeps them), is pulled once here, and is tagged locally so the
+      # scan jobs get the same bytes from the shared artifact as for the others.
+      - name: Pull the pinned caddy and redis images
+        run: |
+          for name in caddy redis; do
+            ref="$(sed -n "s|^ *image: \(${name}:[^ ]*@sha256:[0-9a-f]\{64\}\) *$|\1|p" docker-compose.yml)"
+            if [ "$(printf '%s\n' "$ref" | grep -c .)" != 1 ]; then
+              echo "expected exactly one digest-pinned $name image in docker-compose.yml, found: '$ref'" >&2
+              exit 1
+            fi
+            docker pull "$ref"
+            docker tag "$ref" "doom-organizer-${name}:${{ github.sha }}"
+          done
+
       # Keep the exact candidate config digest and platform with the SBOM and
       # scan results; a commit tag alone is not an artifact identity.
       - name: Record candidate image identities
         run: |
           docker image inspect doom-organizer-app:${{ github.sha }} > candidate-image-inspect-app.json
           docker image inspect doom-organizer-clamav:${{ github.sha }} > candidate-image-inspect-clamav.json
+          docker image inspect doom-organizer-db:${{ github.sha }} > candidate-image-inspect-db.json
+          docker image inspect doom-organizer-caddy:${{ github.sha }} > candidate-image-inspect-caddy.json
+          docker image inspect doom-organizer-redis:${{ github.sha }} > candidate-image-inspect-redis.json
           mkdir -p shared
           {
             echo "doom-organizer-app:${{ github.sha }} $(docker image inspect --format '{{.Id}}' doom-organizer-app:${{ github.sha }})"
             echo "doom-organizer-clamav:${{ github.sha }} $(docker image inspect --format '{{.Id}}' doom-organizer-clamav:${{ github.sha }})"
+            echo "doom-organizer-db:${{ github.sha }} $(docker image inspect --format '{{.Id}}' doom-organizer-db:${{ github.sha }})"
+            echo "doom-organizer-caddy:${{ github.sha }} $(docker image inspect --format '{{.Id}}' doom-organizer-caddy:${{ github.sha }})"
+            echo "doom-organizer-redis:${{ github.sha }} $(docker image inspect --format '{{.Id}}' doom-organizer-redis:${{ github.sha }})"
           } > shared/image-ids.txt
           cat shared/image-ids.txt
 
@@ -452,11 +477,34 @@ jobs:
           path: candidate-image-inspect-clamav.json
           if-no-files-found: error
 
+      - name: Upload candidate db image identity
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: doom-organizer-db-image-${{ github.sha }}
+          path: candidate-image-inspect-db.json
+          if-no-files-found: error
+
+      - name: Upload candidate caddy image identity
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: doom-organizer-caddy-image-${{ github.sha }}
+          path: candidate-image-inspect-caddy.json
+          if-no-files-found: error
+
+      - name: Upload candidate redis image identity
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: doom-organizer-redis-image-${{ github.sha }}
+          path: candidate-image-inspect-redis.json
+          if-no-files-found: error
+
       # The images themselves, for the scan jobs. Short-lived: they exist only to
       # be scanned by this run.
       - name: Save the images for the scan jobs
         run: |
           docker save doom-organizer-app:${{ github.sha }} doom-organizer-clamav:${{ github.sha }} \
+            doom-organizer-db:${{ github.sha }} doom-organizer-caddy:${{ github.sha }} \
+            doom-organizer-redis:${{ github.sha }} \
             | gzip -1 > shared/images.tar.gz
           ls -l shared
 
@@ -503,7 +551,7 @@ jobs:
           fi
           if [ "$IMAGES" != "true" ]; then
             echo "scan=false" >> "$GITHUB_OUTPUT"
-            echo "No app/caddy/clamav/db change in this run - nothing built or scanned."
+            echo "No app/caddy/clamav/db/compose change in this run - nothing built or scanned."
             exit 0
           fi
           if [ "$BUILD" != "success" ]; then
@@ -549,6 +597,33 @@ jobs:
           output-file: sbom-clamav.cyclonedx.json
           artifact-name: doom-organizer-clamav-sbom.cyclonedx.json
 
+      - name: Generate SBOM for db image with syft
+        if: steps.gate.outputs.scan == 'true'
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
+        with:
+          image: doom-organizer-db:${{ github.sha }}
+          format: cyclonedx-json
+          output-file: sbom-db.cyclonedx.json
+          artifact-name: doom-organizer-db-sbom.cyclonedx.json
+
+      - name: Generate SBOM for caddy image with syft
+        if: steps.gate.outputs.scan == 'true'
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
+        with:
+          image: doom-organizer-caddy:${{ github.sha }}
+          format: cyclonedx-json
+          output-file: sbom-caddy.cyclonedx.json
+          artifact-name: doom-organizer-caddy-sbom.cyclonedx.json
+
+      - name: Generate SBOM for redis image with syft
+        if: steps.gate.outputs.scan == 'true'
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
+        with:
+          image: doom-organizer-redis:${{ github.sha }}
+          format: cyclonedx-json
+          output-file: sbom-redis.cyclonedx.json
+          artifact-name: doom-organizer-redis-sbom.cyclonedx.json
+
         # No fix-availability filter: an unavailable patch is still a risk.
         # Keep every severity visible in SARIF; HIGH+ fails until reviewed.
         # Bump this together with sbom-action above: a newer syft writes a newer
@@ -557,7 +632,7 @@ jobs:
         #
         # continue-on-error on both scan steps below is deliberate: without it,
         # a HIGH+ finding in the app image would stop the job before the
-        # clamav image was ever scanned. The "Fail if either scan gated" step
+        # clamav image was ever scanned. The "Fail if a gating image's scan gated" step
         # is what actually fails the job (and this required check) on either
         # image's finding; nothing here silently ignores one.
       - name: Scan app SBOM with grype
@@ -589,6 +664,45 @@ jobs:
           only-fixed: false
           output-format: sarif
 
+      - name: Scan db SBOM with grype
+        if: steps.gate.outputs.scan == 'true'
+        id: grype_db
+        continue-on-error: true
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6  # v7.4.3
+        with:
+          sbom: sbom-db.cyclonedx.json
+          fail-build: true
+          severity-cutoff: high
+          only-fixed: false
+          output-format: sarif
+
+        # caddy and redis are the upstream images, already at their newest digests,
+        # and carry findings the project cannot fix (D-64): they are scanned and
+        # reported, and the gate step below does not read them.
+      - name: Scan caddy SBOM with grype
+        if: steps.gate.outputs.scan == 'true'
+        id: grype_caddy
+        continue-on-error: true
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6  # v7.4.3
+        with:
+          sbom: sbom-caddy.cyclonedx.json
+          fail-build: true
+          severity-cutoff: high
+          only-fixed: false
+          output-format: sarif
+
+      - name: Scan redis SBOM with grype
+        if: steps.gate.outputs.scan == 'true'
+        id: grype_redis
+        continue-on-error: true
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6  # v7.4.3
+        with:
+          sbom: sbom-redis.cyclonedx.json
+          fail-build: true
+          severity-cutoff: high
+          only-fixed: false
+          output-format: sarif
+
         # The SARIF above goes only to the Security tab. Print the same
         # matches into this job's log too, so a failing gate can be read
         # from the run itself. Reads the files grype already wrote; it does
@@ -598,11 +712,15 @@ jobs:
         env:
           APP_SARIF: ${{ steps.grype_app.outputs.sarif }}
           CLAMAV_SARIF: ${{ steps.grype_clamav.outputs.sarif }}
+          DB_SARIF: ${{ steps.grype_db.outputs.sarif }}
+          CADDY_SARIF: ${{ steps.grype_caddy.outputs.sarif }}
+          REDIS_SARIF: ${{ steps.grype_redis.outputs.sarif }}
         run: |
           python3 - <<'PY'
           import json, os, re
 
-          for label, var in (("app", "APP_SARIF"), ("clamav", "CLAMAV_SARIF")):
+          for label, var in (("app", "APP_SARIF"), ("clamav", "CLAMAV_SARIF"), ("db", "DB_SARIF"),
+                              ("caddy", "CADDY_SARIF"), ("redis", "REDIS_SARIF")):
               path = os.environ.get(var, "")
               print(f"== {label} image ==")
               if not path or not os.path.isfile(path):
@@ -641,15 +759,43 @@ jobs:
           sarif_file: ${{ steps.grype_clamav.outputs.sarif }}
           category: 'grype-sbom-scan-clamav'
 
-      # The two scan steps above always run when scanning (continue-on-error) so
-      # both images are scanned and reported in every run. This is what actually
-      # gates the job: either image's HIGH+ finding fails it.
-      - name: Fail if either image's scan gated
+      - name: Upload db grype scan results to GitHub Security tab
+        if: steps.gate.outputs.scan == 'true'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          sarif_file: ${{ steps.grype_db.outputs.sarif }}
+          category: 'grype-sbom-scan-db'
+
+      - name: Upload caddy grype scan results to GitHub Security tab
+        if: steps.gate.outputs.scan == 'true'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          sarif_file: ${{ steps.grype_caddy.outputs.sarif }}
+          category: 'grype-sbom-scan-caddy'
+
+      - name: Upload redis grype scan results to GitHub Security tab
+        if: steps.gate.outputs.scan == 'true'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          sarif_file: ${{ steps.grype_redis.outputs.sarif }}
+          category: 'grype-sbom-scan-redis'
+
+      # The scan steps above always run when scanning (continue-on-error) so
+      # every image is scanned and reported in every run. This is what actually
+      # gates the job: any image's HIGH+ finding fails it.
+      - name: Fail if a gating image's scan gated
         if: steps.gate.outputs.scan == 'true'
         run: |
-          echo "app scan: ${{ steps.grype_app.outcome }}"
-          echo "clamav scan: ${{ steps.grype_clamav.outcome }}"
-          if [ "${{ steps.grype_app.outcome }}" != "success" ] || [ "${{ steps.grype_clamav.outcome }}" != "success" ]; then
+          failed=0
+          for pair in "app:${{ steps.grype_app.outcome }}" "clamav:${{ steps.grype_clamav.outcome }}" \
+                      "db:${{ steps.grype_db.outcome }}"; do
+            echo "${pair%%:*} scan: ${pair#*:}"
+            [ "${pair#*:}" = "success" ] || failed=1
+          done
+          # Stock images: scanned and reported (log and Security tab), not gating (D-64).
+          echo "caddy scan (reported, not gating): ${{ steps.grype_caddy.outcome }}"
+          echo "redis scan (reported, not gating): ${{ steps.grype_redis.outcome }}"
+          if [ "$failed" != 0 ]; then
             echo "At least one image's scan found a HIGH+ finding (or failed to run)." >&2
             exit 1
           fi
@@ -707,11 +853,14 @@ jobs:
           SCAN: ${{ steps.gate.outputs.scan }}
           APP_OUTCOME: ${{ steps.grype_app.outcome }}
           CLAMAV_OUTCOME: ${{ steps.grype_clamav.outcome }}
+          DB_OUTCOME: ${{ steps.grype_db.outcome }}
+          CADDY_OUTCOME: ${{ steps.grype_caddy.outcome }}
+          REDIS_OUTCOME: ${{ steps.grype_redis.outcome }}
         run: |
           if [ "$SCAN" != "true" ]; then
             echo "Scanner gate - not scanned (no image change in this run, or the gate step failed)." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "Scanner gate - app: $APP_OUTCOME, clamav: $CLAMAV_OUTCOME. Skipped/failure is not a clean scan. Unfixed vulnerabilities remain reportable." >> "$GITHUB_STEP_SUMMARY"
+            echo "Scanner gate - app: $APP_OUTCOME, clamav: $CLAMAV_OUTCOME, db: $DB_OUTCOME, caddy: $CADDY_OUTCOME, redis: $REDIS_OUTCOME. Skipped/failure is not a clean scan. Unfixed vulnerabilities remain reportable." >> "$GITHUB_STEP_SUMMARY"
           fi
 
   # Advisory today: it is not in the main branch ruleset. It gates on the same
@@ -750,7 +899,7 @@ jobs:
           fi
           if [ "$IMAGES" != "true" ]; then
             echo "scan=false" >> "$GITHUB_OUTPUT"
-            echo "No app/caddy/clamav/db change in this run - nothing built or scanned."
+            echo "No app/caddy/clamav/db/compose change in this run - nothing built or scanned."
             exit 0
           fi
           if [ "$BUILD" != "success" ]; then
@@ -791,7 +940,7 @@ jobs:
         # Scanning both images with Trivy. continue-on-error on both gate
         # steps is deliberate: without it, the app image's step failing on a
         # CRITICAL/HIGH finding would skip the clamav scan entirely -
-        # the "Fail if either image's scan gated" step below is what actually
+        # the "Fail if a gating image's scan gated" step below is what actually
         # fails the job on either image's finding.
       - name: Run Trivy scan on app image
         if: steps.gate.outputs.scan == 'true'
@@ -817,6 +966,43 @@ jobs:
           ignore-unfixed: 'false'
           severity: 'CRITICAL,HIGH'
           trivy-config: trivy-vex-clamav.yaml
+
+      - name: Run Trivy scan on db image
+        if: steps.gate.outputs.scan == 'true'
+        id: security_gate_db
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: doom-organizer-db:${{ github.sha }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: 'false'
+          severity: 'CRITICAL,HIGH'
+
+        # caddy and redis: reported, not gating (D-64); see the gate step below.
+      - name: Run Trivy scan on caddy image
+        if: steps.gate.outputs.scan == 'true'
+        id: security_gate_caddy
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: doom-organizer-caddy:${{ github.sha }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: 'false'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Run Trivy scan on redis image
+        if: steps.gate.outputs.scan == 'true'
+        id: security_gate_redis
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: doom-organizer-redis:${{ github.sha }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: 'false'
+          severity: 'CRITICAL,HIGH'
 
         # Generating SARIF reports with Trivy, every severity, for the
         # Security tab - independent of the gate steps' outcome above.
@@ -845,6 +1031,42 @@ jobs:
           skip-setup-trivy: 'true'
           trivy-config: trivy-vex-clamav.yaml
 
+      - name: Run Trivy and generate SARIF report for db image
+        if: steps.gate.outputs.scan == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: doom-organizer-db:${{ github.sha }}
+          format: 'sarif'
+          output: 'trivy-db-results.sarif'
+          severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+          ignore-unfixed: 'false'
+          exit-code: '0'
+          skip-setup-trivy: 'true'
+
+      - name: Run Trivy and generate SARIF report for caddy image
+        if: steps.gate.outputs.scan == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: doom-organizer-caddy:${{ github.sha }}
+          format: 'sarif'
+          output: 'trivy-caddy-results.sarif'
+          severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+          ignore-unfixed: 'false'
+          exit-code: '0'
+          skip-setup-trivy: 'true'
+
+      - name: Run Trivy and generate SARIF report for redis image
+        if: steps.gate.outputs.scan == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: doom-organizer-redis:${{ github.sha }}
+          format: 'sarif'
+          output: 'trivy-redis-results.sarif'
+          severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+          ignore-unfixed: 'false'
+          exit-code: '0'
+          skip-setup-trivy: 'true'
+
         # Uploading SARIF reports to GitHub Security tab
       - name: Upload app Trivy scan results to GitHub Security tab
         if: steps.gate.outputs.scan == 'true'
@@ -860,12 +1082,40 @@ jobs:
           sarif_file: 'trivy-clamav-results.sarif'
           category: 'trivy-container-scan-clamav'
 
-      - name: Fail if either image's scan gated
+      - name: Upload db Trivy scan results to GitHub Security tab
+        if: steps.gate.outputs.scan == 'true'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          sarif_file: 'trivy-db-results.sarif'
+          category: 'trivy-container-scan-db'
+
+      - name: Upload caddy Trivy scan results to GitHub Security tab
+        if: steps.gate.outputs.scan == 'true'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          sarif_file: 'trivy-caddy-results.sarif'
+          category: 'trivy-container-scan-caddy'
+
+      - name: Upload redis Trivy scan results to GitHub Security tab
+        if: steps.gate.outputs.scan == 'true'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          sarif_file: 'trivy-redis-results.sarif'
+          category: 'trivy-container-scan-redis'
+
+      - name: Fail if a gating image's scan gated
         if: steps.gate.outputs.scan == 'true'
         run: |
-          echo "app scan: ${{ steps.security_gate_app.outcome }}"
-          echo "clamav scan: ${{ steps.security_gate_clamav.outcome }}"
-          if [ "${{ steps.security_gate_app.outcome }}" != "success" ] || [ "${{ steps.security_gate_clamav.outcome }}" != "success" ]; then
+          failed=0
+          for pair in "app:${{ steps.security_gate_app.outcome }}" "clamav:${{ steps.security_gate_clamav.outcome }}" \
+                      "db:${{ steps.security_gate_db.outcome }}"; do
+            echo "${pair%%:*} scan: ${pair#*:}"
+            [ "${pair#*:}" = "success" ] || failed=1
+          done
+          # Stock images: scanned and reported (log and Security tab), not gating (D-64).
+          echo "caddy scan (reported, not gating): ${{ steps.security_gate_caddy.outcome }}"
+          echo "redis scan (reported, not gating): ${{ steps.security_gate_redis.outcome }}"
+          if [ "$failed" != 0 ]; then
             echo "At least one image has a CRITICAL/HIGH finding (or failed to scan)." >&2
             exit 1
           fi
@@ -923,9 +1173,12 @@ jobs:
           SCAN: ${{ steps.gate.outputs.scan }}
           APP_OUTCOME: ${{ steps.security_gate_app.outcome }}
           CLAMAV_OUTCOME: ${{ steps.security_gate_clamav.outcome }}
+          DB_OUTCOME: ${{ steps.security_gate_db.outcome }}
+          CADDY_OUTCOME: ${{ steps.security_gate_caddy.outcome }}
+          REDIS_OUTCOME: ${{ steps.security_gate_redis.outcome }}
         run: |
           if [ "$SCAN" != "true" ]; then
             echo "Scanner gate - not scanned (no image change in this run, or the gate step failed)." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "Scanner gate - app: $APP_OUTCOME, clamav: $CLAMAV_OUTCOME. Skipped/failure is not a clean scan. Unfixed vulnerabilities remain reportable." >> "$GITHUB_STEP_SUMMARY"
+            echo "Scanner gate - app: $APP_OUTCOME, clamav: $CLAMAV_OUTCOME, db: $DB_OUTCOME, caddy: $CADDY_OUTCOME, redis: $REDIS_OUTCOME. Skipped/failure is not a clean scan. Unfixed vulnerabilities remain reportable." >> "$GITHUB_STEP_SUMMARY"
           fi

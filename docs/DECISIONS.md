@@ -2661,3 +2661,30 @@ shipping or alerting; GlitchTip is on the host and is the likely target).
 
 **Not done:** TLS or a shared secret between `web` and the helper; the same helper as the egress for OIDC sign-in (#73), which the issue names as the natural next user.
 
+## D-64 - CI scans every image the stack runs, with both scanners; stock images are reported, not gating (#79)
+
+**Status: Accepted, 2026-12-26** (#79; the owner's picks of 2026-12-24: keep both Trivy and grype, scan `app`, `clamav`, `db`, `caddy` and `redis`). **The reporting-only
+part for `caddy` and `redis` was decided by the agent that built this, not by the owner: it is the one thing here to confirm or reverse (see Open).**
+
+- **Five images, built or pulled once.** `build-images` builds `app`, `clamav` and `db`, and pulls `caddy` and `redis` by the digest-pinned reference in
+  `docker-compose.yml` (found by pattern, so Renovate's digest bumps need no edit here). All five go into the one-day artifact with their image IDs, and
+  `sbom-scan` and `trivy-scan` load that artifact and refuse to scan if an ID differs, as for the first two (D-46). A test fails if the lists of images in the
+  three jobs drift apart.
+- **A compose change counts as an image change.** The caddy and redis pins live in `docker-compose.yml`, so the `changes` job now treats that file like
+  `caddy/` or `db/`. It is still not a documentation path (the docs-only skip is unchanged).
+- **Both scanners stay.** Trivy and grype read different vulnerability databases (Trivy: its own aggregate; grype: Anchore's, from a syft SBOM), so a finding
+  one misses the other often catches; both upload SARIF under their own category, one per image. The gate is unchanged: HIGH and CRITICAL fail, unfixed
+  included (POLICIES.md section 7). `sbom-scan` stays the required check; `trivy-scan` stays advisory.
+- **`db` was dirty and is fixed, not excepted.** The first scan of it found OS packages behind Alpine (busybox, krb5) and 30 findings in the gosu binary the
+  upstream image bundles, which carries an old Go standard library. `db/Dockerfile` now runs `apk upgrade` (as the app image does, D-39) and replaces gosu with
+  su-exec, the same job in C (drop to a user, then exec), under the name the official entrypoint calls; the bundled binary is deleted. Both scanners come back clean. The exact su-exec
+  version is an `ARG` with a Renovate comment, like the other apk pins.
+- **`caddy` and `redis` are scanned and reported, and do not gate.** They are the upstream images at their newest digests, and the first scan found HIGH findings the
+  project cannot fix from here: stale busybox in both, and in caddy also openssl, curl, zlib and Go dependencies, some with no fixed release. Nothing was added to a
+  VEX or exceptions file. The findings are in the job log and the Security tab, one category per image; the gate step prints their outcome and does not read it.
+  Wrapping either in a Dockerfile of ours would carry the fixable ones, and would also make the project responsible for a Caddy build.
+
+**Open (owner):** keep caddy and redis report-only, or have them gate (which turns the required check red until upstream ships clean images or they are wrapped
+with `apk upgrade`; the no-fix findings would still need an exception).
+
+**Not done:** scanning the helper (it is the app image, D-63, so it is covered); multi-arch scanning (#84).

@@ -37,7 +37,8 @@
       "description": "Exact 'apk add' pins. Each pin is an ARG with a '# renovate:' comment above it; Alpine's index keeps only the current revision of a package, so a stale pin stops resolving and the build fails.",
       "managerFilePatterns": [
         "/^app/Dockerfile$/",
-        "/^clamav/Dockerfile$/"
+        "/^clamav/Dockerfile$/",
+        "/^db/Dockerfile$/"
       ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>[a-z-]+?) depName=(?<depName>[^\\s]+?)(?: versioning=(?<versioning>[a-z-]+?))?\\s+ARG [A-Z_]+=(?<currentValue>[^\\s]+)"
