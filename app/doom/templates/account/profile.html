@@ -110,7 +110,10 @@
      owner out while keeping their own foothold — so a stolen cookie alone
      must not be enough (ASVS 3.3.4). #}
   <form method="post" action="{{ url_for('account.revoke_session') }}" novalidate>
-    {{ revoke_form.hidden_tag() }}
+    {# Only the token. hidden_tag() would also print the form's own empty
+       session_id field, and the select below posts a second one; the server
+       read the empty first value and answered "not found" (#293). #}
+    {{ revoke_form.csrf_token }}
     <div class="row">
       <div class="field">
         {{ revoke_form.password.label }}

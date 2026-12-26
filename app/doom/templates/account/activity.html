@@ -28,16 +28,18 @@
   </p>
 
   {% if entries %}
-    <table class="table">
+    {# Most rows carry no detail, so the column appears only when one does. #}
+    {% set has_detail = entries | map('first') | selectattr('detail') | list | length > 0 %}
+    <table class="table table-stack">
       <thead>
-        <tr><th>When ({{ local_zone() }})</th><th>Event</th><th>Detail</th><th>From</th></tr>
+        <tr><th>When ({{ local_zone() }})</th><th>Event</th>{% if has_detail %}<th>Detail</th>{% endif %}<th>From</th></tr>
       </thead>
       <tbody>
         {% for entry, description in entries %}
           <tr>
-            <td class="mono">{{ entry.created_at|local_time('%Y-%m-%d %H:%M:%S') }}</td>
+            <td class="mono nowrap">{{ entry.created_at|local_time('%Y-%m-%d %H:%M:%S') }}</td>
             <td>{{ description }}</td>
-            <td class="muted">{{ entry.detail or '' }}</td>
+            {% if has_detail %}<td class="muted">{{ entry.detail or '' }}</td>{% endif %}
             <td class="mono muted small">{{ entry.ip or '' }}</td>
           </tr>
         {% endfor %}

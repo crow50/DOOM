@@ -8,6 +8,8 @@
 <form method="post" novalidate>
   {{ form.hidden_tag() }}
   <div class="field">
+    {# A label for the screen reader. Not inputmode numeric: a PIN may carry letters. #}
+    {{ form.pin.label(class="visually-hidden") }}
     {{ form.pin(class="input", autofocus=true, autocomplete="off") }}
     {% if form.pin.errors %}
       <ul class="field-errors">
