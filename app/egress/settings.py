@@ -28,3 +28,7 @@ BARCODE_PROVIDERS = {
 LOOKUP_CONNECT_TIMEOUT = 3.0
 LOOKUP_READ_TIMEOUT = 5.0
 LOOKUP_MAX_BYTES = 256 * 1024
+
+#: The longest product name taken from a provider. Equal to doom.validation.ITEM_NAME_MAX,
+#: which a test checks, because the helper may not import doom to read it.
+ITEM_NAME_MAX = 120

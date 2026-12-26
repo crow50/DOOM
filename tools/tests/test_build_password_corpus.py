@@ -16,7 +16,10 @@ class PolicyBoundsTests(unittest.TestCase):
             return corpus.policy_bounds(path)
 
     def test_the_real_file_agrees_with_the_module_itself(self):
-        # validation.py imports only re and unicodedata, so running it here is safe.
+        # validation.py imports re, unicodedata and the dependency-free egress.settings
+        # (#92), so running it here is safe once app/ is on the path.
+        import sys
+        sys.path.insert(0, str(corpus.ROOT / "app"))
         namespace: dict = {}
         source = (corpus.ROOT / "app" / "doom" / "validation.py").read_text(encoding="utf-8")
         exec(compile(source, "validation.py", "exec"), namespace)  # noqa: S102

@@ -180,3 +180,9 @@ def test_with_no_provider_it_returns_nothing_as_before(app, client, alice, monke
     monkeypatch.setitem(app.config, "BARCODE_LOOKUP_PROVIDER", None)
     login(client, "alice")
     assert client.get(f"/items/barcode/{BARCODE}").get_json() == {"source": "none"}
+
+
+def test_the_helpers_name_limit_matches_the_apps():
+    from doom import validation
+    from egress import settings
+    assert settings.ITEM_NAME_MAX == validation.ITEM_NAME_MAX

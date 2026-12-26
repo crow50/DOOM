@@ -2638,3 +2638,26 @@ Three were **renewed for 90 days, to 2027-03-26**, by the owner, each keeping it
 login is a password; certificate login with the next planned deploy), **13.3.1** (no secrets manager) and **16.4.3** (no log
 shipping or alerting; GlitchTip is on the host and is the likely target).
 
+---
+
+## D-63 - Barcode lookup runs in a helper container; web keeps no route off the host
+
+**Status: Accepted, 2026-12-26** (#92; the owner's pick on the issue: a helper container that is the only part with internet access).
+
+`web` has no `edge` network, so a request-forgery bug in it reaches nothing. Lookup needs outbound HTTPS, and the old way to turn it on was to give
+`web` `edge` back, which gave up exactly that property. Now a small **`lookup` helper** has the route and `web` asks it.
+
+- **Same image, another command** (`python -m egress.helper`), so it is built, scanned and published once. The lookup code moved to a standalone
+  `egress` package that imports nothing from `doom`, so the helper runs without web's configuration, secrets or database.
+- **One question.** The helper answers `GET /lookup?barcode=<8 to 14 digits>`. The provider is the operator's `BARCODE_LOOKUP_PROVIDER` in the helper's
+  own environment, never the request's. Its outbound request keeps every control of T-40 and T-41 and the pinned address of CONTROL-1.3.6. It logs a status,
+  not the barcode.
+- **Opt-in.** The helper is in a Compose profile and starts only with `COMPOSE_PROFILES=lookup`; `web` uses it only when `BARCODE_LOOKUP_HELPER_URL` is
+  set (for example `http://lookup:8081`). With neither, nothing is ever sent anywhere, as before. The older in-process path remains for a deployment that
+  insists on giving `web` `edge`, and is discouraged.
+- **Plain HTTP on `internal`**, the second exception to internal TLS after the telemetry receivers (D-57): the network has no route off the host and holds only DOOM's containers.
+- **Tested in the rendered Compose model**: `web` is not on `edge`; the only services on `edge` are `caddy` and `lookup`; the helper publishes no port,
+  holds no secrets and is read-only with every capability dropped.
+
+**Not done:** TLS or a shared secret between `web` and the helper; the same helper as the egress for OIDC sign-in (#73), which the issue names as the natural next user.
+
