@@ -108,7 +108,10 @@ def test_links_without_a_class_have_a_theme_colour():
     assert re.search(r":where\(a:visited\)", css)
 
 
-def test_buttons_in_the_nav_keep_their_dark_text():
-    """``.nav a`` outranks ``.button`` and turned + Capture's label grey on orange (#207)."""
+def test_buttons_in_the_nav_keep_their_button_text():
+    """``.nav a`` outranks ``.button`` and turned the Add item label grey on orange (#207).
+
+    The button's text colour is a token now (#343), whose contrast is checked in test_theme_contrast.py.
+    """
     css = STYLESHEET.read_text()
-    assert re.search(r"\.nav a\.button[^{]*\{[^}]*color:\s*#1a1109", css)
+    assert re.search(r"\.nav a\.button[^{]*\{[^}]*color:\s*var\(--button-ink\)", css)

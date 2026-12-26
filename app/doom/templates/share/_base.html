@@ -3,6 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  {# Follows the device: dark or light (#343). The colours are tokens in doom.css. #}
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#1f2230" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f4f8" media="(prefers-color-scheme: light)">
   {# Belt and braces alongside the X-Robots-Tag header and robots.txt (T-21). #}
   <meta name="robots" content="noindex, nofollow, noarchive">
   <title>{% block title %}Shared{% endblock %} - DOOM</title>
