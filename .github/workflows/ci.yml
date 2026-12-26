@@ -149,7 +149,19 @@ jobs:
     # Skipped, and so reported as passed, when the diff is only documentation.
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    # Linux on amd64 and on arm64 (#84, D-65): the project runs on a Raspberry Pi,
+    # so a platform is certified only by this job passing on it. GitHub's hosted
+    # arm64 runner is free for a public repository; no self-hosted runner is used.
+    # Neither row is in the branch ruleset's required checks, and a red arm64 row
+    # does not cancel the amd64 one (fail-fast off), so each shows its own result.
+    name: test (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: amd64, runner: ubuntu-latest }
+          - { platform: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
     # Without this a hung step burns the default six hours of runner time before
     # anyone finds out. Nothing here legitimately takes more than a few minutes.
     timeout-minutes: 20
@@ -306,7 +318,19 @@ jobs:
     # As for test: nothing to restore-drill when only documentation changed.
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    # Linux on amd64 and on arm64 (#84, D-65): the project runs on a Raspberry Pi,
+    # so a platform is certified only by this job passing on it. GitHub's hosted
+    # arm64 runner is free for a public repository; no self-hosted runner is used.
+    # Neither row is in the branch ruleset's required checks, and a red arm64 row
+    # does not cancel the amd64 one (fail-fast off), so each shows its own result.
+    name: restore-drill (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: amd64, runner: ubuntu-latest }
+          - { platform: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     env:
       PUBLIC_BASE_URL: http://localhost
