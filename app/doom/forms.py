@@ -501,6 +501,11 @@ class ShareForm(FlaskForm):
         validators=[Optional(), Length(min=v.SHARE_PIN_MIN, max=v.SHARE_PIN_MAX)],
     )
     clear_pin = BooleanField("Remove the existing PIN")
+    #: Only asked for when sharing is being turned on (CONTROL-7.5.3); the route checks it.
+    current_password = PasswordField(
+        "Your password (needed to turn sharing on)", validators=[Optional()],
+        render_kw={"autocomplete": "current-password"},
+    )
     # Only meaningful when sharing is being switched off: it also retires the
     # link's token, so the old URL cannot be brought back by switching sharing
     # on again. Off by default, because a printed label carries that token.
@@ -694,6 +699,19 @@ class RevokeSessionForm(FlaskForm):
     )
     session_id = HiddenField()
     submit = SubmitField("End session")
+
+
+class StepUpForm(FlaskForm):
+    """CSRF plus the signed-in person's password (CONTROL-7.5.3).
+
+    For the few actions that cannot be undone or that put data on the public web: emptying
+    the trash, turning a share link on, issuing a new link, and deleting a location that
+    still holds items. A session alone is not enough for those.
+    """
+
+    current_password = PasswordField(
+        "Your password", validators=[InputRequired()], render_kw={"autocomplete": "current-password"},
+    )
 
 
 class ConfirmForm(FlaskForm):

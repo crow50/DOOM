@@ -28,12 +28,14 @@ from ..forms import (
     QuantityAdjustForm,
     ReturnForm,
     SearchForm,
+    StepUpForm,
 )
 from ..location_tree import LocationTree
 from ..models import Attachment, Checkout, DocLink, Item, Location, utcnow
 from ..workspaces import current_workspace_id
 from ..security.audit import record_audit
 from ..security.redirects import is_safe_redirect
+from ..security.reauth import reauthenticate
 from ..security.authz import (
     get_owned_for_update,
     get_owned_or_404,
@@ -805,7 +807,7 @@ def trash_view():
         rows=rows,
         eligible_count=sum(1 for _, _, due in rows if due),
         days=current_app.config["TRASH_RETENTION_DAYS"],
-        form=ConfirmForm(),
+        form=StepUpForm(),
     )
 
 
@@ -828,8 +830,13 @@ def restore(item_id: uuid.UUID):
 @login_required
 def trash_empty():
     """Purge what is past retention. Anything newer is left alone."""
-    if not ConfirmForm().validate_on_submit():
-        flash("That request could not be verified.", "error")
+    form = StepUpForm()
+    if not form.validate_on_submit():
+        flash("Enter your password to empty the trash.", "error")
+        return redirect(url_for("items.trash_view"))
+    # Purging is the one real deletion (D-58), so the password is asked again (CONTROL-7.5.3).
+    if not reauthenticate(form.current_password.data, action="trash_empty_denied"):
+        flash("That is not your password. Nothing was deleted.", "error")
         return redirect(url_for("items.trash_view"))
     purged = trash.purge_eligible(current_workspace_id())
     flash(
