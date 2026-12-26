@@ -2661,3 +2661,20 @@ shipping or alerting; GlitchTip is on the host and is the likely target).
 
 **Not done:** TLS or a shared secret between `web` and the helper; the same helper as the egress for OIDC sign-in (#73), which the issue names as the natural next user.
 
+## D-64 - CI scans every image the stack runs, with both scanners (#79)
+
+**Status: Accepted, 2026-12-26** (#79; the owner's picks of 2026-12-24: keep both Trivy and grype, scan `app`, `clamav`, `db`, `caddy` and `redis`).
+
+- **Five images, built or pulled once.** `build-images` builds `app`, `clamav` and `db`, and pulls `caddy` and `redis` by the digest-pinned reference in
+  `docker-compose.yml` (found by pattern, so Renovate's digest bumps need no edit here). All five go into the one-day artifact with their image IDs, and
+  `sbom-scan` and `trivy-scan` load that artifact and refuse to scan if an ID differs, as for the first two (D-46). A test fails if the lists of images in the
+  three jobs drift apart.
+- **A compose change counts as an image change.** The caddy and redis pins live in `docker-compose.yml`, so the `changes` job now treats that file like
+  `caddy/` or `db/`. It is still not a documentation path (the docs-only skip is unchanged).
+- **Both scanners stay.** Trivy and grype read different vulnerability databases (Trivy: its own aggregate; grype: Anchore's, from a syft SBOM), so a finding
+  one misses the other often catches; both upload SARIF under their own category, one per image. The gate is unchanged: HIGH and CRITICAL fail, unfixed
+  included (POLICIES.md section 7). `sbom-scan` stays the required check; `trivy-scan` stays advisory.
+- **No VEX for the new images.** Only clamav has one (D-43). Any finding in `db`, `caddy` or `redis` is listed in the pull request that introduces the scan, not
+  silently excepted.
+
+**Not done:** scanning the helper (it is the app image, D-63, so it is covered); multi-arch scanning (#84).

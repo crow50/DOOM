@@ -28,8 +28,8 @@ So this is now a record of what runs and, under Not yet, what does not.
 | **pip-audit** | Known CVEs in pinned dependencies | [`pip-audit.yml`](../.github/workflows/pip-audit.yml) | push and PR touching the lockfile, and **weekly**; **gates** |
 | **semgrep** | `p/flask` + `p/owasp-top-ten` over our own code | [`semgrep.yml`](../.github/workflows/semgrep.yml) | every push (a pull request sees the check on its head commit); **gates** (`--error`) |
 | **hadolint** | Dockerfile smells — root users, unpinned tags | [`hadolint-docker-linting.yml`](../.github/workflows/hadolint-docker-linting.yml) | push and PR touching `app/Dockerfile`; lints that one file, not the `clamav` or `db` Dockerfiles |
-| **trivy** | Image and OS-package CVEs; fails on HIGH/CRITICAL, uploads SARIF | [`ci.yml`](../.github/workflows/ci.yml) (`trivy-scan`) | every PR, push to `main` and **weekly**; the `changes` job skips the image build when the diff touches no `app/`, `caddy/`, `clamav/` or `db/` path or `ci.yml`. Scans the `app` and `clamav` images only: `db` is built by compose but never scanned, and `caddy` and `redis` are stock images nothing scans (#79). **Gates** on HIGH+, unfixed included, but is not a required check |
-| **syft** + **grype** | Third-party library inventory (CycloneDX SBOM), then known CVEs against it | [`ci.yml`](../.github/workflows/ci.yml) (`sbom-scan`) | every PR, push to `main` and **weekly** (same `changes` job as trivy); SBOM and scan cover the `app` and `clamav` images only, so a change under `db/` runs the job but builds and scans neither `db` nor `caddy` (#79). **Gates** on HIGH+, including unfixed, and is a required check. Uploads the SBOMs as a build artifact and SARIF to the Security tab |
+| **trivy** | Image and OS-package CVEs; fails on HIGH/CRITICAL, uploads SARIF | [`ci.yml`](../.github/workflows/ci.yml) (`trivy-scan`) | every PR, push to `main` and **weekly**; the `changes` job skips the image build when the diff touches no `app/`, `caddy/`, `clamav/`, `db/` path, `docker-compose.yml` or `ci.yml`. Scans five images: `app`, `clamav` and `db` (built here) and the digest-pinned stock `caddy` and `redis` (D-64). **Gates** on HIGH+, unfixed included, but is not a required check |
+| **syft** + **grype** | Third-party library inventory (CycloneDX SBOM), then known CVEs against it | [`ci.yml`](../.github/workflows/ci.yml) (`sbom-scan`) | every PR, push to `main` and **weekly** (same `changes` job as trivy); SBOM and scan cover the same five images as trivy (`app`, `clamav`, `db`, `caddy`, `redis`; D-64). Both scanners stay: they read different vulnerability databases and both feed the Security tab. **Gates** on HIGH+, including unfixed, and is a required check. Uploads the SBOMs as a build artifact and SARIF to the Security tab |
 | **Renovate** | Dependency currency — pinning as a maintained position, not a snapshot. One weekly non-major PR, one majors PR, a lock-file-maintenance PR, and a separate auto-merged PR for the exact `apk` pins (D-46) | [`renovate.json`](../.github/renovate.json) | weekly; `apk` pins at any time |
 | **Lockfile drift** | A hand-edited `requirements.txt` | [`ci.yml`](../.github/workflows/ci.yml) (`lint-and-compile`) | every PR and push to `main` |
 | **Hash-pinned installs** | A substituted artifact, not merely a wrong version | `app/requirements*.txt` and, for CI's own tools, `.github/requirements/*.txt`; every `pip install` in the image and the workflows passes `--require-hashes`. Not covered: the pip upgrade done by `venv --upgrade-deps`, and what the pip-audit action installs for itself | every build |
@@ -47,7 +47,7 @@ So this is now a record of what runs and, under Not yet, what does not.
 
 `ci.yml` holds `changes`, lint-and-compile, test, `smoke`, `restore-drill`, `build-images`,
 `sbom-scan` and `trivy-scan`, on pull requests, `main`, the weekly cron and manual runs.
-`build-images` builds the app and clamav images once; both scan jobs load that
+`build-images` builds the app, clamav and db images once and pulls the pinned caddy and redis images once; both scan jobs load that
 exact build (checked against its recorded image IDs) rather than building their
 own. The cheap scans (semgrep, gitleaks, bandit, hadolint, pip-audit) stay in
 their own files and run on every push as well, so a branch with no pull request
@@ -198,13 +198,12 @@ What was considered and declined is further down, under Deliberately not added.
 
 | # | Item | Issue |
 |---|---|---|
-| 1 | Scan the `db` image (and decide on `caddy` and `redis`); the app and clamav images are already built once per run and the duplicate triggers are gone | [#79](https://github.com/crow50/DOOM/issues/79) |
-| 2 | Publish every image the stack needs and ship a release bundle | [#80](https://github.com/crow50/DOOM/issues/80) |
-| 3 | Platform matrix and multi-arch publish | [#84](https://github.com/crow50/DOOM/issues/84) |
-| 4 | Sign and attest released images; a `release` environment | [#85](https://github.com/crow50/DOOM/issues/85) |
-| 5 | Manual real-device check (12.2.2) | [#88](https://github.com/crow50/DOOM/issues/88) |
-| 6 | Log shipping and alerting | [#77](https://github.com/crow50/DOOM/issues/77) |
-| 7 | Dependency licence check | [#86](https://github.com/crow50/DOOM/issues/86) |
+| 1 | Publish every image the stack needs and ship a release bundle | [#80](https://github.com/crow50/DOOM/issues/80) |
+| 2 | Platform matrix and multi-arch publish | [#84](https://github.com/crow50/DOOM/issues/84) |
+| 3 | Sign and attest released images; a `release` environment | [#85](https://github.com/crow50/DOOM/issues/85) |
+| 4 | Manual real-device check (12.2.2) | [#88](https://github.com/crow50/DOOM/issues/88) |
+| 5 | Log shipping and alerting | [#77](https://github.com/crow50/DOOM/issues/77) |
+| 6 | Dependency licence check | [#86](https://github.com/crow50/DOOM/issues/86) |
 
 ---
 
