@@ -95,6 +95,29 @@ def find_shared(token: str) -> Node | None:
     return None
 
 
+def find_by_label(code: str) -> Node | None:
+    """The node a printed label code names, whether or not it is shared (#294).
+
+    ``code`` is the 43-character link code or the 8-character short code under the QR.
+    Sharing and expiry are deliberately not looked at: this answers "which node is
+    this label", and the caller decides who may be told. It is used only for a
+    signed-in person, who is sent to the node's own page when they belong to its
+    workspace and told nothing otherwise. Never expose the result to a visitor.
+    """
+    code = (code or "").strip()
+    if len(code) == 8:
+        column, value = "short_code", code.upper()
+    else:
+        column, value = "share_token", code
+    for model in _MODELS.values():
+        node = db.session.execute(
+            select(model).where(getattr(model, column) == value)
+        ).scalar_one_or_none()
+        if node is not None:
+            return node
+    return None
+
+
 # -- document links ------------------------------------------------------
 
 

@@ -62,6 +62,11 @@ body {
   letter-spacing: 0.09em;
 }
 
+/* The address warning on the sheet page, which does not load doom.css. */
+.sheet-toolbar .flash-warning { margin: 0.5rem 0; padding: 0.5rem 0.75rem; background: #fff4e0; border-left: 4px solid #b26a00; }
+.sheet-toolbar .sheet-private { margin: 0.5rem 0; color: #444; }
+.sheet-toolbar code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
 @media print {
   /* Screen-only guidance must not consume a label row. */
   .sheet-toolbar { display: none; }
