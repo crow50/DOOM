@@ -6,7 +6,7 @@
 # hardware. Alpine's own clamav-daemon package is multi-arch, current, and
 # keeps this container on the same distro branch as db, cache and caddy.
 # ---------------------------------------------------------------------------
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 # Take security updates from the pinned Alpine branch before installing
 # clamav, the same way app/Dockerfile's runtime stage does, so fixed musl and
