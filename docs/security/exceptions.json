@@ -63,15 +63,6 @@
     "reassessment_trigger": "Closes when the planned secrets-manager integration ships; otherwise revisit no later than expiry."
   },
   {
-    "id": "EXC-CONTROL-14.2.8",
-    "finding_ids": ["CONTROL-14.2.8"],
-    "owner": "crow50",
-    "approved_by": "crow50",
-    "approval_evidence": ["docs/DECISIONS.md:1710"],
-    "expires": "2026-12-26",
-    "reassessment_trigger": "Reassess if PDF/document metadata stripping is implemented, or if uploaded documents start being re-shared outside their original uploader."
-  },
-  {
     "id": "EXC-CONTROL-16.2.2",
     "finding_ids": ["CONTROL-16.2.2"],
     "owner": "crow50",

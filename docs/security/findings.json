@@ -190,16 +190,17 @@
     "id": "CONTROL-14.2.8",
     "requirement": "v5.0.0-14.2.8",
     "level": 3,
-    "status": "open",
-    "residual_risk": "low",
-    "rationale": "Image metadata is stripped but PDF/document metadata is stored unchanged; no separate metadata consent workflow.",
-    "exploitability": "Image metadata is stripped, which is where GPS coordinates live. PDF and document metadata is stored as received, so an author name or a source path can travel with a file the owner uploaded and shares.",
-    "remediation": "Close the stated missing clauses or document residual impact for explicit time-limited acceptance; compliance status stays separate.",
-    "verification": "Inspect the full quoted requirement against the referenced implementation and rerun the container suite; deployment-specific claims require the recorded proxy/role probes.",
+    "status": "closed",
+    "residual_risk": "none",
+    "rationale": "Met. Photos are decoded and re-encoded, which drops EXIF including GPS. A PDF is now rewritten with its pages only (doom.security.uploads._strip_pdf_metadata): the Info dictionary (author, title, creator, producer, subject, keywords), the document and page XMP streams, page piece-info and thumbnails, and embedded attachments are not carried over; the only thing recorded is Producer: DOOM. Stored size and hash are those of the rewritten file. It fails closed: a PDF that cannot be read and rewritten, or is password-protected, is refused rather than stored as received. Plain text and Markdown carry no metadata. Nothing sensitive is retained, so there is no consent workflow to build: the requirement is met by removal, not by consent. Limit: stripping removes document-level metadata, not text in the visible content of a page.",
+    "exploitability": "Closed: a PDF shared or downloaded from DOOM no longer discloses who made it, with what, or any XMP the author left in it.",
+    "remediation": "Implemented: app/doom/security/uploads.py (_strip_pdf_metadata), app/tests/test_pdf_metadata.py.",
+    "verification": "pytest app/tests/test_pdf_metadata.py",
     "evidence": [
-      "app/doom/security/uploads.py"
+      "app/doom/security/uploads.py",
+      "app/tests/test_pdf_metadata.py"
     ],
-    "exception": "EXC-CONTROL-14.2.8"
+    "exception": null
   },
   {
     "id": "CONTROL-16.2.2",
