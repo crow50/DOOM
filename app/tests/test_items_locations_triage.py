@@ -112,6 +112,17 @@ class TestDueDates:
         assert alice_item.quantity_out == 1
 
 
+class TestUploadLimitsAreFilledIn:
+    """The macro printed "Up to MB each" because an imported macro has no context (#297)."""
+
+    def test_item_and_location_pages_say_the_limit(self, client, alice, alice_item, alice_bin):
+        login(client, "alice")
+        for path in (f"/items/{alice_item.id}", f"/locations/{alice_bin.id}"):
+            page = client.get(path).get_data(as_text=True)
+            assert re.search(r"[Uu]p to \d+ MB each", page), path
+            assert not re.search(r"[Uu]p to\s+MB", page), path
+
+
 class TestPanelsKeepTheirGap:
     def test_nothing_sits_between_two_panels_on_the_item_page(self, client, alice, alice_item):
         """A datalist between Photos and Custody took the second panel out of ``.panel ~ .panel`` reach."""
