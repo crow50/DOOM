@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 import uuid
 
@@ -61,6 +62,10 @@ def test_one_unavailable_item_means_none_are_checked_out_and_it_is_named(client,
     assert AuditLog.query.filter_by(action="item_checked_out").count() == 1   # only Sam's
 
 
+def _without_csrf(html):
+    return re.sub(r'(name="csrf_token"[^>]*value=")[^"]*', r'\1', html)
+
+
 def test_a_foreign_id_is_reported_exactly_like_a_missing_one(client, alice, bob):
     (mine,) = _items(alice, ("Drill", 2))
     (theirs,) = _items(bob, ("Bob's saw", 2))
@@ -68,7 +73,9 @@ def test_a_foreign_id_is_reported_exactly_like_a_missing_one(client, alice, bob)
     foreign = _batch(client, [mine.id, theirs.id])
     missing = _batch(client, [mine.id, uuid.uuid4()])
     assert foreign.status_code == missing.status_code == 409
-    assert foreign.get_data(as_text=True) == missing.get_data(as_text=True)
+    # The page carries a CSRF token that embeds the second it was made in, so two
+    # requests either side of a second boundary differ in that value only.
+    assert _without_csrf(foreign.get_data(as_text=True)) == _without_csrf(missing.get_data(as_text=True))
     assert "Bob" not in foreign.get_data(as_text=True)
     assert _open(mine, theirs) == []
 
