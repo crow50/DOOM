@@ -45,7 +45,13 @@
 {% else %}
   <section class="panel">
     {{ empty_state("No locations yet. Start with a site - a place with an address - then add zones, shelves and bins inside it.") }}
-    {% if can('edit') %}<p><a class="button" href="{{ url_for('locations.create') }}">Create your first location</a></p>{% endif %}
+    {% if can('edit') %}
+      <p><a class="button" href="{{ url_for('locations.create') }}">Create your first location</a></p>
+      <p class="muted small">
+        Or skip this for now: <a href="{{ url_for('items.quick') }}">add an item</a> with just a photo or a name,
+        and file it somewhere later.
+      </p>
+    {% endif %}
   </section>
 {% endif %}
 

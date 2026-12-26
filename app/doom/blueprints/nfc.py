@@ -28,7 +28,7 @@ from sqlalchemy import select
 
 from .. import nodes
 from ..extensions import db
-from ..models import NfcTag
+from ..models import Item, Location, NfcTag
 from ..workspaces import current_workspace_id
 from ..security.audit import record_audit
 
@@ -50,7 +50,24 @@ def index():
         .order_by(NfcTag.written_at.desc())
         .limit(200)
     ).scalars().all()
-    return render_template("nfc/index.html", tags=tags)
+    # What each tag points at, by name, so the list can say so and link to it (#308).
+    # Two lookups for the whole page, scoped to this workspace like the tags are.
+    wanted_items = {t.item_id for t in tags if t.item_id}
+    wanted_places = {t.location_id for t in tags if t.location_id}
+    items = {
+        i.id: i for i in db.session.execute(
+            select(Item).where(
+                Item.id.in_(wanted_items), Item.workspace_id == current_workspace_id(),
+                Item.deleted_at.is_(None),
+            )
+        ).scalars()
+    } if wanted_items else {}
+    places = {
+        l.id: l for l in db.session.execute(
+            select(Location).where(Location.id.in_(wanted_places), Location.workspace_id == current_workspace_id())
+        ).scalars()
+    } if wanted_places else {}
+    return render_template("nfc/index.html", tags=tags, items=items, places=places)
 
 
 @bp.route("/register/<node_type>/<uuid:node_id>", methods=["POST"])

@@ -9,6 +9,16 @@
     A photo or a name is enough. File it and count it later — or don't.
   </p>
 
+  {% if added %}
+    {# Where to go next, under the "Added ..." message the redirect flashed (#305). #}
+    <p class="added-links small">
+      <a href="{{ url_for('items.detail', item_id=added.item.id) }}">Open {{ added.item.display_name }}</a>
+      {% if added.location %}
+        &middot; filed in <a href="{{ url_for('locations.detail', location_id=added.location.id) }}">{{ added.location_path }}</a>
+      {% endif %}
+    </p>
+  {% endif %}
+
   {% if putaway %}
     {# Put-away (#212): every capture goes here until the person stops. #}
     <div class="putaway" role="status">
@@ -34,6 +44,13 @@
              multiple accept="image/jpeg,image/png,image/webp"
              capture="environment">
     </label>
+
+    {# Filled in by capture.js when photos are chosen: the page showed no change at all
+       after the camera app returned, so the photo looked lost (#306). #}
+    <div class="capture-picked" id="capture-picked" aria-live="polite" hidden>
+      <p class="capture-picked-count small" id="capture-picked-count"></p>
+      <ul class="capture-picked-list" id="capture-picked-list"></ul>
+    </div>
 
     <p class="capture-or muted small">or just name it</p>
     {{ field(form.name, placeholder="Blue tote from the hallway") }}
@@ -71,5 +88,6 @@
 {% endblock %}
 
 {% block scripts %}
+  <script src="{{ url_for('static', filename='js/capture.js') }}"></script>
   <script src="{{ url_for('static', filename='js/scan.js') }}"></script>
 {% endblock %}

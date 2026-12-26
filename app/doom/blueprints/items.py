@@ -115,6 +115,30 @@ def _owned_location(tree: LocationTree, raw: str | None) -> Location | None:
         return None
 
 
+def _just_added(tree: LocationTree):
+    """The item the last Add item made, for the links under the confirmation (#305).
+
+    ``?added=<id>`` is only a pointer: the item is looked up inside the person's own
+    workspace like any other, and an id that is not theirs, not an id, or an item since
+    trashed shows nothing instead of an error.
+    """
+    try:
+        wanted = uuid.UUID(request.args.get("added", ""))
+    except ValueError:
+        return None
+    item = db.session.execute(
+        owned_query(Item).where(Item.id == wanted, Item.deleted_at.is_(None))
+    ).scalar_one_or_none()
+    if item is None:
+        return None
+    where = tree.get(item.location_id) if item.location_id else None
+    return {
+        "item": item,
+        "location": where,
+        "location_path": tree.path_label(where.id) if where else "",
+    }
+
+
 def _path_labeller(items):
     """``location_id -> "Garage / Shelf 2 / Blue tote"`` for a list of items.
 
@@ -318,6 +342,7 @@ def quick():
         return render_template(
             "items/quick.html", form=form, putaway=putaway,
             putaway_path=tree.path_label(putaway.id) if putaway else "",
+            added=_just_added(tree) if request.method == "GET" else None,
         )
 
     if form.validate_on_submit():
@@ -392,8 +417,8 @@ def quick():
         # A capture that was filed keeps its location for the next one, so
         # filing ten things into one bin is one choice, not ten (#212).
         if form.location_id.data:
-            return redirect(url_for("items.quick", into=form.location_id.data))
-        return redirect(url_for("items.quick"))
+            return redirect(url_for("items.quick", into=form.location_id.data, added=item.id))
+        return redirect(url_for("items.quick", added=item.id))
 
     return page()
 

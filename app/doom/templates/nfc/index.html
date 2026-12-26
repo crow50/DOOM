@@ -17,6 +17,13 @@
       {% for tag in tags %}
         <li>
           <code>{{ tag.tag_uid }}</code>
+          {% if tag.item_id and items.get(tag.item_id) %}
+            <span>opens <a href="{{ url_for('items.detail', item_id=tag.item_id) }}">{{ items[tag.item_id].display_name }}</a> <span class="muted small">(item)</span></span>
+          {% elif tag.location_id and places.get(tag.location_id) %}
+            <span>opens <a href="{{ url_for('locations.detail', location_id=tag.location_id) }}">{{ places[tag.location_id].display_name }}</a> <span class="muted small">(location)</span></span>
+          {% else %}
+            <span class="muted small">its item or location is gone</span>
+          {% endif %}
           <span class="muted small">{{ tag.written_at|local_time('%Y-%m-%d') }}</span>
         </li>
       {% endfor %}

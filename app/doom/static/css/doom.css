@@ -475,7 +475,10 @@ textarea { min-height: 6rem; resize: vertical; }
 input[type="file"] { padding: 0.45rem; }
 
 /* ---------- nfc ---------- */
-.nfc-status { margin: 0.75rem 0; font-family: ui-monospace, monospace; }
+/* Not monospace: the letter spacing detached the full stop from "Ready" (#308). */
+.nfc-status { margin: 0.75rem 0; }
+.nfc-lock-confirm { margin: 0.75rem 0; padding: 0.8rem 1rem; border: 1px solid var(--danger-line); border-radius: var(--radius); }
+.nfc-lock-confirm p { margin: 0 0 0.5rem; }
 .nfc-status.ok { color: var(--ok); }
 .nfc-status.error { color: var(--danger); }
 
@@ -593,6 +596,12 @@ input[type="file"] { padding: 0.45rem; }
 .capture-icon { font-size: 2rem; }
 .capture-label { font-weight: 600; }
 .capture-input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.capture-picked { margin: 0.5rem 0; }
+.capture-picked-list { list-style: none; margin: 0.4rem 0 0; padding: 0; display: grid; gap: 0.4rem; }
+.capture-picked-item { display: flex; align-items: center; gap: 0.6rem; }
+.capture-picked-item img { border-radius: 6px; object-fit: cover; border: 1px solid var(--line); background: var(--surface-2); }
+.capture-picked-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.added-links { margin: 0 0 0.75rem; }
 .capture-or { text-align: center; margin: 0.75rem 0 0.4rem; }
 .capture-more { margin: 1rem 0; }
 .capture-more summary { cursor: pointer; color: var(--ink-muted); font-size: 0.9rem; }
@@ -602,6 +611,8 @@ input[type="file"] { padding: 0.45rem; }
 .scan-row { display: flex; gap: 0.5rem; }
 .scan-row .input { flex: 1; }
 .scan-video { width: 100%; max-height: 14rem; border-radius: 8px; margin-top: 0.6rem; background: var(--video-bg); }
+/* Room for two lines, so a message appearing does not push Scan and Add item down under a thumb (#307). */
+.scan-status { min-height: 2.9em; margin: 0.4rem 0 0; }
 .scan-status.ok { color: var(--ok); }
 .scan-status.error { color: var(--danger); }
 
