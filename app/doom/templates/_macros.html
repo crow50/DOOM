@@ -357,14 +357,47 @@
     <h2>History</h2>
 
     {% if events %}
+      {# An item with a long past made the page thousands of pixels tall, with Delete at the
+         far end (#302): the latest few show, the rest open on request. #}
+      {% set shown = 10 %}
       <ul class="timeline">
-        {% for e in events %}
+        {% for e in events[:shown] %}{{ tl_row(e) }}{% endfor %}
+      </ul>
+      {% if events|length > shown %}
+        <details class="timeline-more">
+          <summary>Show {{ events|length - shown }} earlier event{{ 's' if events|length - shown != 1 }}</summary>
+          <ul class="timeline">
+            {% for e in events[shown:] %}{{ tl_row(e) }}{% endfor %}
+          </ul>
+        </details>
+      {% endif %}
+      <p class="muted small">
+        Failed and blocked events appear here too - a run of them is what an
+        attack looks like from the inside.
+      </p>
+    {% else %}
+      <p class="empty">{{ empty_message }}</p>
+    {% endif %}
+  </section>
+{% endmacro %}
+
+{% macro read_only_note() %}
+  {# The write controls are hidden for this role; say why, so the page does not just look broken (#296). #}
+  {% if not can('edit') %}
+    <p class="read-only-note muted small" role="note">
+      You can look but not change anything here: your role in this workspace is read-only.
+      Ask a member, manager or owner to make the change.
+    </p>
+  {% endif %}
+{% endmacro %}
+
+{% macro tl_row(e) %}
           <li class="tl tl-{{ e.kind }}{% if e.anonymous %} tl-anon{% endif %}">
             <span class="tl-time">{{ e.at|local_time }}</span>
             <span class="tl-body">
               <span class="tl-summary">{{ e.summary }}</span>
               {% if e.delta %}
-                <span class="tl-delta">{{ '%+d'|format(e.delta) }}</span>
+                <span class="tl-delta"><span aria-hidden="true">&middot;</span> count {{ '%+d'|format(e.delta) }}</span>
               {% endif %}
               {% if e.detail %}<span class="muted"> - {{ e.detail }}</span>{% endif %}
             </span>
@@ -376,16 +409,6 @@
               {% endif %}
             </span>
           </li>
-        {% endfor %}
-      </ul>
-      <p class="muted small">
-        Failed and blocked events appear here too - a run of them is what an
-        attack looks like from the inside.
-      </p>
-    {% else %}
-      <p class="empty">{{ empty_message }}</p>
-    {% endif %}
-  </section>
 {% endmacro %}
 
 
