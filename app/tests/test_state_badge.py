@@ -84,3 +84,27 @@ def test_a_panel_head_balances_the_gaps_around_its_buttons():
 
 def test_the_last_child_of_a_panel_adds_no_bottom_margin_to_its_padding():
     assert re.search(r"\.panel > :last-child \{ margin-bottom: 0; \}", CSS)
+
+
+def test_stacked_form_controls_share_one_gap():
+    rule = re.search(r"\.stack-form \{([^}]*)\}", CSS).group(1)
+    assert "display: grid" in rule and "gap: 0.5rem" in rule
+    assert re.search(r"\.stack-form \.button \{ margin-top: 0; \}", CSS), "the button's stacked margin would add a second gap"
+
+
+def test_a_note_under_a_button_is_on_its_own_line():
+    assert re.search(r"\.form-note \{[^}]*display: block", CSS)
+
+
+def test_a_button_that_cannot_be_used_looks_unavailable_in_a_checked_colour():
+    rule = re.search(r"\.button:disabled, \.button:disabled:hover \{([^}]*)\}", CSS).group(1)
+    assert "var(--surface-2)" in rule and "var(--ink-muted)" in rule and "dashed" in rule and "not-allowed" in rule
+
+
+def test_the_members_role_form_is_a_stack_and_the_leave_note_is_plain(app, client, alice):
+    login(client, "alice")
+    page = client.get("/workspaces/").get_data(as_text=True)
+    assert "You're the only owner. Make someone else an owner before you leave." in page
+    assert "so you cannot leave" not in page
+    assert re.search(r'<button class="button button-quiet" type="submit" disabled aria-describedby="leave-note">Leave this workspace', page)
+    assert '<p class="form-note muted small" id="leave-note">' in page

@@ -62,7 +62,7 @@
             {% if member.locked_at %}<span class="badge">locked out: inactive</span>{% endif %}</td>
           <td>
             {% if can('manage_members') %}
-              <form class="inline-form" method="post"
+              <form class="stack-form" method="post"
                     action="{{ url_for('workspaces.member_role', user_id=person.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <select class="input" name="role" aria-label="Role of {{ person.label }}">
@@ -71,7 +71,7 @@
                   {% endfor %}
                 </select>
                 <input class="input" type="password" name="current_password"
-                       autocomplete="current-password" placeholder="Password, to make an owner"
+                       autocomplete="current-password" placeholder="Password, for an owner"
                        aria-label="Your password, needed only to make someone an owner">
                 <button class="button button-small button-quiet" type="submit">Change</button>
               </form>
@@ -108,9 +108,11 @@
 
   <form method="post" action="{{ url_for('workspaces.leave') }}">
     {{ action_form.hidden_tag() }}
-    <button class="button button-quiet" type="submit">Leave this workspace</button>
     {% if role == 'owner' and owner_count <= 1 %}
-      <span class="muted small">You are the only owner, so you cannot leave until someone else is one.</span>
+      <button class="button button-quiet" type="submit" disabled aria-describedby="leave-note">Leave this workspace</button>
+      <p class="form-note muted small" id="leave-note">You're the only owner. Make someone else an owner before you leave.</p>
+    {% else %}
+      <button class="button button-quiet" type="submit">Leave this workspace</button>
     {% endif %}
   </form>
 </section>
