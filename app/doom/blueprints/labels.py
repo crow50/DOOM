@@ -28,11 +28,12 @@ from sqlalchemy import select
 from .. import nodes
 from .. import validation as v
 from ..extensions import db
-from ..forms import ConfirmForm, ShareForm
+from ..forms import ConfirmForm, StepUpForm, ShareForm
 from ..models import Item, Location, new_share_token, new_short_code, utcnow
 from ..security.audit import record_audit
 from ..security.authz import get_owned_or_404
 from ..security.passwords import hash_share_pin
+from ..security.reauth import reauthenticate
 from ..security.redirects import safe_referrer_path
 
 logger = logging.getLogger(__name__)
@@ -132,6 +133,15 @@ def label(node_type: str, node_id: uuid.UUID):
                 "Nothing was saved.",
                 "error",
             )
+            return redirect(url_for("labels.label", node_type=node_type, node_id=node.id))
+
+        # Turning a link on puts the item or location on the public web: the password is
+        # asked again (CONTROL-7.5.3). Editing a PIN or expiry on a link that is already
+        # on does not ask.
+        if form.enabled.data and not node.is_shared and not reauthenticate(
+            form.current_password.data, action="share_enable_denied",
+        ):
+            flash("Enter your password to turn sharing on. Nothing was saved.", "error")
             return redirect(url_for("labels.label", node_type=node_type, node_id=node.id))
 
         retired = False
@@ -278,7 +288,7 @@ def rotate(node_type: str, node_id: uuid.UUID):
     if request.method == "GET":
         name = getattr(node, "display_name", None) or node.name
         return render_template(
-            "confirm.html", form=ConfirmForm(),
+            "confirm.html", form=StepUpForm(), ask_password=True,
             verb="Issue a new link for", subject=name,
             consequences=[
                 f"The current link for {name} stops working immediately.",
@@ -291,10 +301,14 @@ def rotate(node_type: str, node_id: uuid.UUID):
             cancel_url=url_for("labels.label", node_type=node_type, node_id=node.id),
         )
 
-    form = ShareForm()
+    form = StepUpForm()
+    again = redirect(url_for("labels.rotate", node_type=node_type, node_id=node.id))
     if not form.validate_on_submit():
-        flash("That request could not be verified.", "error")
-        return redirect(url_for("labels.label", node_type=node_type, node_id=node.id))
+        flash("Enter your password to issue a new link.", "error")
+        return again
+    if not reauthenticate(form.current_password.data, action="share_rotate_denied"):
+        flash("That is not your password. Nothing was changed.", "error")
+        return again
 
     _issue_new_token(node)
 

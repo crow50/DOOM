@@ -343,9 +343,10 @@ internal-TLS rule recorded in D-57.
 Enabling `BARCODE_LOOKUP_PROVIDER` requires adding the `edge` network back to
 the `web` service in `docker-compose.yml`. That is deliberately a change an
 operator has to make and a reviewer can see, rather than a capability that is
-always present and merely unused. Until DNS rebinding is closed in the lookup
-path — address validation and connection perform separate resolutions — the
-recommendation in the release assessment stands: leave it unset.
+always present and merely unused. DNS rebinding in the lookup path is closed:
+the name is resolved once, validated, and the connection is made to that
+validated address (CONTROL-1.3.6). The `edge` change remains the gate, and #92
+replaces it with an egress-only helper container.
 
 **`clamav` is the one exception that is not operator-opt-in.** It sits on its
 own `clamav_updates` network — a real route off the host, unlike every other

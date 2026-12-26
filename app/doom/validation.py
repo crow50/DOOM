@@ -421,6 +421,11 @@ SHORT_CODE_LENGTH = 8
 # ---------------------------------------------------------------------------
 
 LOGIN_RATE_LIMIT = "10 per 15 minutes"
+#: Same budget for the reset form: it is an unauthenticated guessing surface too.
+RESET_RATE_LIMIT = "10 per 15 minutes"
+#: How long an issued reset code works, and how many wrong tries burn it.
+RESET_CODE_MINUTES = 60
+RESET_CODE_MAX_ATTEMPTS = 5
 REGISTER_RATE_LIMIT = "5 per hour"
 SHARE_RATE_LIMIT = "30 per minute;300 per hour"
 

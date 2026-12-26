@@ -118,7 +118,7 @@ def test_the_flows_log_no_content(app, client, logs):
     })
 
     # Sharing with a PIN, then checking out and returning.
-    client.post(f"/labels/item/{item.id}", data={"enabled": "y", "pin": mark("pin") + "1",
+    client.post(f"/labels/item/{item.id}", data={"enabled": "y", "pin": mark("pin") + "1", "current_password": PASSWORD,
                                                   "expires": "keep"})
     client.post(f"/items/{item.id}/checkout", data={
         "holder_name": mark("holder"), "quantity": "1", "note": mark("note"),

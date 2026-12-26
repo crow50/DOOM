@@ -31,7 +31,8 @@ class TestDestinationIsNeverUserControlled:
             lookup_barcode("4006381333931", "http://evil.example/")
 
     def test_invalid_barcode_never_reaches_the_network(self):
-        with mock.patch("doom.security.lookup.requests.get") as get:
+        with mock.patch("doom.security.lookup._pinned_session") as session:
+            get = session.return_value.get
             with pytest.raises(LookupUnavailable):
                 lookup_barcode("'; DROP TABLE items;--", "openfoodfacts")
             get.assert_not_called()
@@ -84,8 +85,10 @@ class TestRedirectsRefused:
         response = mock.Mock(status_code=302, is_redirect=True)
         response.close = mock.Mock()
 
-        with mock.patch("doom.security.lookup._assert_public_address"), \
-             mock.patch("doom.security.lookup.requests.get", return_value=response) as get:
+        with mock.patch("doom.security.lookup._assert_public_address", return_value=["104.18.32.1"]), \
+             mock.patch("doom.security.lookup._pinned_session") as session:
+            session.return_value.get.return_value = response
+            get = session.return_value.get
             with pytest.raises(LookupUnavailable, match="redirect"):
                 lookup_barcode("4006381333931", "openfoodfacts")
 
@@ -95,8 +98,10 @@ class TestRedirectsRefused:
         response = mock.Mock(status_code=404, is_redirect=False)
         response.close = mock.Mock()
 
-        with mock.patch("doom.security.lookup._assert_public_address"), \
-             mock.patch("doom.security.lookup.requests.get", return_value=response) as get:
+        with mock.patch("doom.security.lookup._assert_public_address", return_value=["104.18.32.1"]), \
+             mock.patch("doom.security.lookup._pinned_session") as session:
+            session.return_value.get.return_value = response
+            get = session.return_value.get
             with pytest.raises(LookupUnavailable):
                 lookup_barcode("4006381333931", "openfoodfacts")
 
@@ -113,8 +118,10 @@ class TestOversizedResponse:
         response.iter_content = mock.Mock(return_value=iter(flood))
         response.close = mock.Mock()
 
-        with mock.patch("doom.security.lookup._assert_public_address"), \
-             mock.patch("doom.security.lookup.requests.get", return_value=response):
+        with mock.patch("doom.security.lookup._assert_public_address", return_value=["104.18.32.1"]), \
+             mock.patch("doom.security.lookup._pinned_session") as session:
+            session.return_value.get.return_value = response
+
             with pytest.raises(LookupUnavailable, match="too large"):
                 lookup_barcode("4006381333931", "openfoodfacts")
 

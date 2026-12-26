@@ -313,8 +313,9 @@ adding a test also had to edit a document.
 
 **"Why no password reset email?"** - Self-hosted can't assume SMTP, and a
 reset flow is the most attacked path in web auth: an unauthenticated endpoint
-whose purpose is handing out account access. Recovery is a shell command. See
-D-12.
+whose purpose is handing out account access. Recovery is a shell command: the
+operator issues a one-time reset code that still requires the second factor. See
+D-12 and D-62.
 
 **"Isn't the 15-minute lockout cap weak?"** - Five attempts per quarter hour
 against a 12-character minimum is not a viable attack. Uncapped lockout *is* a

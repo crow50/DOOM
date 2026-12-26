@@ -356,7 +356,11 @@ def store_upload(storage: FileStorage, upload_dir: str, *, owner_id=None,
         )
         kind = "photo"
     else:
-        payload = data
+        # A PDF carries who made it, with what, and when, in its Info dictionary and
+        # an XMP stream; a photo's EXIF is stripped by the re-encode, and this is
+        # the same promise for documents (ASVS 5.0.0-14.2.8). Plain text and
+        # Markdown have no metadata to carry.
+        payload = _strip_pdf_metadata(data, original_name) if content_type == "application/pdf" else data
         thumb_payload = None
         extension = v.ALLOWED_DOC_TYPES[content_type]
         kind = "document"
@@ -413,6 +417,51 @@ def store_upload(storage: FileStorage, upload_dir: str, *, owner_id=None,
         sha256=digest,
         kind=kind,
     )
+
+
+#: Pages a stored PDF may have. Rewriting is done in memory, so this bounds the work.
+MAX_PDF_PAGES = 2000
+
+
+def _strip_pdf_metadata(data: bytes, original_name: str) -> bytes:
+    """The PDF rewritten with its pages only: no Info, XMP, attachments or page metadata.
+
+    Fails closed: a PDF that cannot be read and rewritten is refused, never stored
+    as received, because storing it unchanged is exactly what this exists to stop.
+    An encrypted PDF cannot be rewritten, so it is refused with a message that says
+    what to do.
+    """
+    import io
+
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.generic import NameObject
+
+    try:
+        reader = PdfReader(io.BytesIO(data), strict=False)
+        if reader.is_encrypted:
+            raise UploadRejected(
+                f"{original_name} is password-protected. Remove the password and upload it again."
+            )
+        if len(reader.pages) > MAX_PDF_PAGES:
+            raise UploadRejected(f"{original_name} has more than {MAX_PDF_PAGES:,} pages.")
+        writer = PdfWriter()
+        for page in reader.pages:
+            for key in ("/Metadata", "/PieceInfo", "/Thumb"):
+                if NameObject(key) in page:
+                    del page[NameObject(key)]
+            writer.add_page(page)
+        # What a new writer records about itself, and nothing about the person.
+        writer.add_metadata({"/Producer": "DOOM"})
+        out = io.BytesIO()
+        writer.write(out)
+    except UploadRejected:
+        raise
+    except Exception as exc:  # pypdf raises a wide family on malformed input
+        logger.warning("pdf_metadata_strip_failed", extra={"extra_fields": {"error": type(exc).__name__}})
+        raise UploadRejected(
+            f"{original_name} could not be read as a PDF, so it cannot be stored."
+        ) from exc
+    return out.getvalue()
 
 
 def _write_file(path: str, payload: bytes) -> None:

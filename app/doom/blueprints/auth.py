@@ -19,7 +19,7 @@ from sqlalchemy import select
 
 from .. import validation as v
 from ..extensions import db, limiter, login_manager
-from ..forms import ChangePasswordForm, LoginForm, RegisterForm, TotpForm
+from ..forms import ChangePasswordForm, LoginForm, RegisterForm, ResetPasswordForm, TotpForm
 from ..models import User, UserSession, utcnow
 from ..security.audit import record_audit
 from ..security import mfa
@@ -339,6 +339,68 @@ def _pending_user() -> User | None:
         session.pop(PENDING_KEY, None)
         return None
     return user
+
+
+#: One answer for every way a reset can fail, so it cannot be used to learn which
+#: usernames exist, which have a code out, or how close a guess was.
+GENERIC_RESET_FAILURE = "That code was not accepted. Ask the person who runs this instance for a new one."
+
+
+@bp.route("/reset", methods=["GET", "POST"])
+@limiter.limit(v.RESET_RATE_LIMIT, methods=["POST"])
+def reset():
+    """Set a new password with a one-time code the operator issued (CONTROL-6.4.3).
+
+    DOOM sends no email, so there is no self-service reset link. The operator runs
+    ``flask issue-reset-code USERNAME`` on the host, hands the code over in person, and
+    the person enters it here. A code works once, for an hour, and is burned by five wrong
+    tries. **It never touches the second factor**: the next sign-in still asks for a code
+    from the authenticator, so a stolen reset code alone gets nobody in.
+    """
+    if current_user.is_authenticated:
+        return redirect(url_for("main.index"))
+
+    form = ResetPasswordForm()
+    if form.validate_on_submit():
+        user = db.session.execute(
+            select(User).where(User.username == form.username.data)
+        ).scalar_one_or_none()
+        live = (
+            user is not None
+            and user.reset_code_hash is not None
+            and user.reset_code_expires_at is not None
+            and user.reset_code_expires_at > utcnow()
+            and user.reset_code_attempts < v.RESET_CODE_MAX_ATTEMPTS
+        )
+        # A dummy verification when there is nothing to check, so every answer takes as
+        # long as a real one.
+        ok = verify_password(user.reset_code_hash if live else None, form.code.data) and live
+        if ok:
+            user.password_hash = hash_password(form.new_password.data)
+            user.session_version += 1                      # every session issued before this dies
+            user.reset_code_hash = None
+            user.reset_code_expires_at = None
+            user.reset_code_attempts = 0
+            user.failed_login_count = 0
+            user.locked_until = None
+            record_audit(action="password_reset_by_code", object_type="user",
+                         object_id=str(user.id), actor_id=user.id)
+            db.session.commit()
+            flash("Your password was changed. Sign in with it"
+                  + (" and your authenticator code." if user.has_totp else "."), "success")
+            return redirect(url_for("auth.login"))
+
+        if user is not None and user.reset_code_hash is not None:
+            user.reset_code_attempts += 1
+            if user.reset_code_attempts >= v.RESET_CODE_MAX_ATTEMPTS:
+                user.reset_code_hash = None                # burned: the operator issues a new one
+                user.reset_code_expires_at = None
+        record_audit(action="password_reset_code_refused",
+                     object_type="user" if user else None,
+                     object_id=str(user.id) if user else None, commit=True)
+        form.code.errors.append(GENERIC_RESET_FAILURE)
+
+    return render_template("auth/reset.html", form=form)
 
 
 @bp.route("/login/verify", methods=["GET", "POST"])
