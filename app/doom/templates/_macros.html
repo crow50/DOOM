@@ -63,6 +63,11 @@
 {% endmacro %}
 
 
+{# An on/off state as a word in a pill, not as bold text or a colour alone (#340). #}
+{% macro state_badge(on) %}
+  <span class="state state-{{ 'on' if on else 'off' }}">{{ 'On' if on else 'Off' }}</span>
+{% endmacro %}
+
 {% macro kind_badge(kind) %}
   <span class="badge badge-{{ kind }}">{{ kind }}</span>
 {% endmacro %}

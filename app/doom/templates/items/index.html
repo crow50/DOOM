@@ -6,13 +6,13 @@
 {{ holder_datalist(holders) }}
 <div class="page-head">
   <h1>Items</h1>
-  <span>
+  <div class="actions">
     <a class="button button-quiet" href="{{ url_for('items.trash_view') }}">Trash</a>
     {% if can('edit') %}
     <a class="button button-quiet" href="{{ url_for('imports.index') }}">Import</a>
     <a class="button" href="{{ url_for('items.create') }}">New item</a>
     {% endif %}
-  </span>
+  </div>
 </div>
 
 <section class="panel">
