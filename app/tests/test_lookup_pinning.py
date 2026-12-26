@@ -59,7 +59,8 @@ def tls_server(tmp_path):
     def start(cert_name):
         cert, key = _certificate(tmp_path, cert_name)
         server = http.server.HTTPServer(("127.0.0.1", 0), _Handler)
-        context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)   # TLS 1.2 or later
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(cert, key)
         server.socket = context.wrap_socket(server.socket, server_side=True)
         threading.Thread(target=server.serve_forever, daemon=True).start()
