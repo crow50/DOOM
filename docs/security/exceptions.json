@@ -1,14 +1,5 @@
 [
   {
-    "id": "EXC-CONTROL-1.3.6",
-    "finding_ids": ["CONTROL-1.3.6"],
-    "owner": "crow50",
-    "approved_by": "crow50",
-    "approval_evidence": ["docs/DECISIONS.md:1710"],
-    "expires": "2026-12-26",
-    "reassessment_trigger": "Reassess before BARCODE_LOOKUP_PROVIDER is ever set, or if the web container's egress route is restored; either change reopens the DNS-rebinding path this acceptance assumes is unreachable."
-  },
-  {
     "id": "EXC-CONTROL-6.4.3",
     "finding_ids": ["CONTROL-6.4.3"],
     "owner": "crow50",

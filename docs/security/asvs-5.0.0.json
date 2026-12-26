@@ -251,12 +251,13 @@
       "id": "v5.0.0-1.3.6",
       "level": 2,
       "requirement": "Verify that the application protects against Server-side Request Forgery (SSRF) attacks, by validating untrusted data against an allowlist of protocols, domains, paths and ports and sanitizing potentially dangerous characters before using the data to call another service.",
-      "status": "Compensating",
-      "rationale": "Two layers, and the outer one is now the load-bearing part. At the application layer the lookup pins the scheme, host and path from a dict in code, refuses redirects, and validates resolved addresses against private ranges - but the DNS name is resolved once for validation and again by the transport when connecting, so a rebinding attack between the two remains open and is not closed by this review. What has changed is the layer beneath: the application container no longer has any route off the host, so a successful SSRF reaches nothing. The feature is also off unless an operator sets BARCODE_LOOKUP_PROVIDER, which requires adding the edge network back and is therefore a reviewable change rather than a default. Recorded as a finding; the rebinding defect is real and unfixed.",
+      "status": "Met",
+      "rationale": "Met. The only outbound request is the barcode lookup (off unless BARCODE_LOOKUP_PROVIDER is set), and the user supplies a digits-only parameter, never a destination: the scheme, host and path come from a dict in code, the barcode is validated twice and quoted, redirects are refused, and every resolved address must be public. The DNS-rebinding gap is closed: the name is resolved once, validated, and the connection is then made to that validated address through a pinned transport (doom.security.lookup._PinnedAdapter), with the TLS server name and certificate check still the provider's hostname and the Host header set by hand. A later DNS answer is never asked for, and no proxy from the environment is used. Tests: a local TLS server reached only through the pinned address while the name is made unresolvable, a mismatched certificate refused, a changing DNS answer not changing where it connects, IPv4 and IPv6, redirects still refused. The web container also has no route off the host, which stays the outer layer. Reassess when the lookup helper container of #92 is built, since it moves this code.",
       "evidence": [
-        "docker-compose.yml",
         "app/doom/security/lookup.py",
         "app/tests/test_lookup.py",
+        "app/tests/test_lookup_pinning.py",
+        "docker-compose.yml",
         "docs/security/POLICIES.md"
       ],
       "verification": "Pin validated addresses in the transport with correct TLS hostname verification, then add regression tests for a changing DNS answer, IPv6 and redirect behaviour. Until then, confirm docker-compose keeps `web` off the edge network and BARCODE_LOOKUP_PROVIDER unset.",
