@@ -45,10 +45,21 @@
     {# Rendered inline as a data: URI, which the CSP allows for images. #}
     <p><img class="qr" src="{{ qr }}" alt="Enrolment QR code" width="240" height="240"></p>
 
+    {# On the phone that will hold the codes there is nothing to scan: the link
+       hands the same otpauth address the QR encodes to the installed
+       authenticator app (#309). A scheme other than https is a plain link
+       for the CSP, which restricts what a page loads and posts, not where a
+       link goes. #}
+    <p>
+      <a class="button button-small" href="{{ otpauth_uri }}">Open in your authenticator app</a>
+    </p>
+
     <p class="muted small">
       Cannot scan? Enter this key by hand:<br>
-      <code>{{ secret }}</code>
+      <code id="totp-key">{{ secret }}</code>
+      <button class="button button-small button-quiet" type="button" data-copy-target="totp-key" hidden>Copy key</button>
     </p>
+    <script src="{{ url_for('static', filename='js/copy-text.js') }}" defer></script>
 
     <form method="post" action="{{ url_for('account.two_factor_confirm') }}" novalidate>
       {{ confirm_form.hidden_tag() }}

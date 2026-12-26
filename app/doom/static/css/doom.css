@@ -484,6 +484,7 @@ input[type="file"] { padding: 0.45rem; }
 .stat-num { font-size: 1.8rem; font-weight: 700; line-height: 1; }
 .stat-label { font-size: 0.78rem; color: var(--ink-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-top: 0.2rem; }
 
+[hidden] { display: none !important; }
 .table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
 .table th {
   text-align: left; font-size: 0.72rem; text-transform: uppercase;
@@ -492,6 +493,17 @@ input[type="file"] { padding: 0.45rem; }
 }
 .table td { padding: 0.5rem 0.6rem 0.5rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 .table tr:last-child td { border-bottom: 0; }
+/* A table that becomes a stack of cards on a phone: the first column of the activity table was too narrow
+ * for a timestamp, which broke across three lines (#310). */
+.table .nowrap { white-space: nowrap; }
+@media (max-width: 40rem) {
+  .table-stack, .table-stack tbody, .table-stack tr, .table-stack td { display: block; width: 100%; }
+  .table-stack thead { position: absolute; left: -9999px; }
+  .table-stack tr { padding: 0.6rem 0; border-bottom: 1px solid var(--line); }
+  .table-stack tr:last-child { border-bottom: 0; }
+  .table-stack td { padding: 0.1rem 0; border-bottom: 0; overflow-wrap: anywhere; }
+  .table-stack td:empty { display: none; }
+}
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82rem; }
 
 /* Wide tables scroll inside their own box rather than the page. */
