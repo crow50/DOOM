@@ -133,6 +133,13 @@ rebuild after approval. The current assessment has no approved registry
 candidate. See [the review procedure](security/README.md) for evidence fields
 and the publication gate.
 
+The two images the stack builds itself are published beside it, as
+`ghcr.io/crow50/doom-db` and `ghcr.io/crow50/doom-clamav`, on every push to main with the
+same branch and `main-<sha>` tags (#80, slice A). **Release tags do not carry them yet**: a
+tag promotes only the reviewed app image, and `db` and `clamav` join the release gate, the
+reviewed-candidate file and the release bundle in later slices. They are `linux/amd64` only
+until multi-arch publishing (#84).
+
 | Tag | What it is |
 |---|---|
 | `:0.1.0` | An exact release, from a `v0.1.0` git tag |
