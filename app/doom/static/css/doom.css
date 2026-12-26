@@ -334,12 +334,13 @@ h1, h2, .list li, .tree-link, .breadcrumb, .crumb-current, .notes, .field-errors
 
 /* A finger needs about 44px, and a mouse does not (#299). Only where the main pointer is coarse. */
 @media (pointer: coarse) {
-  .button, .icon-button, .linkish, .pw-reveal, .masthead-search .input { min-height: 44px; }
+  .button, .icon-button, .linkish, .pw-reveal, .input { min-height: 44px; }
   .icon-button { min-width: 44px; }
   .button { display: inline-flex; align-items: center; justify-content: center; }
   .nav a, .brand, .breadcrumb a { display: inline-flex; align-items: center; min-height: 44px; }
   .form-switch a { display: inline-block; padding: 0.8rem 0.25rem; }
-  .pw-reveal { top: 1.85rem; padding: 0 0.7rem; }
+  /* Level with a 44px field: the label above it is about 1.7rem tall. */
+  .field .pw-reveal { top: 1.7rem; padding: 0 0.7rem; }
 }
 
 /* ---------- badges ---------- */
