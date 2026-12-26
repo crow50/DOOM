@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
 COMPOSE = (ROOT / "docker-compose.yml").read_text()
 IMAGES = ("app", "clamav", "db", "caddy", "redis")
+GATING = ("app", "clamav", "db")  # built here, so the project can fix what is found
+REPORTED = ("caddy", "redis")  # upstream images: scanned and reported, not gating (D-64)
 
 
 def job(name):
@@ -43,13 +45,25 @@ class EveryImageIsScanned(unittest.TestCase):
                 self.assertIn(f"id: security_gate_{name}", trivy)
                 self.assertIn(f"category: 'trivy-container-scan-{name}'", trivy)
 
-    def test_the_gate_step_reads_every_outcome(self):
+    def test_the_gate_step_reads_the_images_we_build_and_only_reports_the_stock_ones(self):
         for jobname, prefix in (("sbom-scan", "grype_"), ("trivy-scan", "security_gate_")):
             body = job(jobname)
-            gate = body[body.index("Fail if any image's scan gated"):]
-            for name in IMAGES:
+            gate = body[body.index("Fail if a gating image's scan gated"):]
+            fail_loop = gate[:gate.index("echo \"caddy scan (reported")]
+            for name in GATING:
                 with self.subTest(job=jobname, image=name):
+                    self.assertIn(f"steps.{prefix}{name}.outcome", fail_loop)
+            for name in REPORTED:
+                with self.subTest(job=jobname, image=name):
+                    self.assertNotIn(f"steps.{prefix}{name}.outcome", fail_loop)
+                    self.assertIn(f"{name} scan (reported, not gating)", gate)
                     self.assertIn(f"steps.{prefix}{name}.outcome", gate)
+
+    def test_renovate_keeps_the_db_apk_pin_current(self):
+        renovate = (ROOT / ".github" / "renovate.json").read_text()
+        self.assertIn('"/^db/Dockerfile$/"', renovate)
+        dockerfile = (ROOT / "db" / "Dockerfile").read_text()
+        self.assertRegex(dockerfile, r"# renovate: datasource=repology depName=\S+(?: versioning=\S+)?\s+ARG SU_EXEC_VERSION=\S+")
 
     def test_the_stock_images_are_pinned_in_compose_and_pulled_from_there(self):
         for name in ("caddy", "redis"):

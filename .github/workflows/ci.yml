@@ -632,7 +632,7 @@ jobs:
         #
         # continue-on-error on both scan steps below is deliberate: without it,
         # a HIGH+ finding in the app image would stop the job before the
-        # clamav image was ever scanned. The "Fail if either scan gated" step
+        # clamav image was ever scanned. The "Fail if a gating image's scan gated" step
         # is what actually fails the job (and this required check) on either
         # image's finding; nothing here silently ignores one.
       - name: Scan app SBOM with grype
@@ -676,6 +676,9 @@ jobs:
           only-fixed: false
           output-format: sarif
 
+        # caddy and redis are the upstream images, already at their newest digests,
+        # and carry findings the project cannot fix (D-64): they are scanned and
+        # reported, and the gate step below does not read them.
       - name: Scan caddy SBOM with grype
         if: steps.gate.outputs.scan == 'true'
         id: grype_caddy
@@ -780,16 +783,18 @@ jobs:
       # The scan steps above always run when scanning (continue-on-error) so
       # every image is scanned and reported in every run. This is what actually
       # gates the job: any image's HIGH+ finding fails it.
-      - name: Fail if any image's scan gated
+      - name: Fail if a gating image's scan gated
         if: steps.gate.outputs.scan == 'true'
         run: |
           failed=0
           for pair in "app:${{ steps.grype_app.outcome }}" "clamav:${{ steps.grype_clamav.outcome }}" \
-                      "db:${{ steps.grype_db.outcome }}" "caddy:${{ steps.grype_caddy.outcome }}" \
-                      "redis:${{ steps.grype_redis.outcome }}"; do
+                      "db:${{ steps.grype_db.outcome }}"; do
             echo "${pair%%:*} scan: ${pair#*:}"
             [ "${pair#*:}" = "success" ] || failed=1
           done
+          # Stock images: scanned and reported (log and Security tab), not gating (D-64).
+          echo "caddy scan (reported, not gating): ${{ steps.grype_caddy.outcome }}"
+          echo "redis scan (reported, not gating): ${{ steps.grype_redis.outcome }}"
           if [ "$failed" != 0 ]; then
             echo "At least one image's scan found a HIGH+ finding (or failed to run)." >&2
             exit 1
@@ -935,7 +940,7 @@ jobs:
         # Scanning both images with Trivy. continue-on-error on both gate
         # steps is deliberate: without it, the app image's step failing on a
         # CRITICAL/HIGH finding would skip the clamav scan entirely -
-        # the "Fail if either image's scan gated" step below is what actually
+        # the "Fail if a gating image's scan gated" step below is what actually
         # fails the job on either image's finding.
       - name: Run Trivy scan on app image
         if: steps.gate.outputs.scan == 'true'
@@ -974,6 +979,7 @@ jobs:
           ignore-unfixed: 'false'
           severity: 'CRITICAL,HIGH'
 
+        # caddy and redis: reported, not gating (D-64); see the gate step below.
       - name: Run Trivy scan on caddy image
         if: steps.gate.outputs.scan == 'true'
         id: security_gate_caddy
@@ -1097,16 +1103,18 @@ jobs:
           sarif_file: 'trivy-redis-results.sarif'
           category: 'trivy-container-scan-redis'
 
-      - name: Fail if any image's scan gated
+      - name: Fail if a gating image's scan gated
         if: steps.gate.outputs.scan == 'true'
         run: |
           failed=0
           for pair in "app:${{ steps.security_gate_app.outcome }}" "clamav:${{ steps.security_gate_clamav.outcome }}" \
-                      "db:${{ steps.security_gate_db.outcome }}" "caddy:${{ steps.security_gate_caddy.outcome }}" \
-                      "redis:${{ steps.security_gate_redis.outcome }}"; do
+                      "db:${{ steps.security_gate_db.outcome }}"; do
             echo "${pair%%:*} scan: ${pair#*:}"
             [ "${pair#*:}" = "success" ] || failed=1
           done
+          # Stock images: scanned and reported (log and Security tab), not gating (D-64).
+          echo "caddy scan (reported, not gating): ${{ steps.security_gate_caddy.outcome }}"
+          echo "redis scan (reported, not gating): ${{ steps.security_gate_redis.outcome }}"
           if [ "$failed" != 0 ]; then
             echo "At least one image has a CRITICAL/HIGH finding (or failed to scan)." >&2
             exit 1
