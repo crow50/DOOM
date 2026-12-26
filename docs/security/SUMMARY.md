@@ -10,17 +10,16 @@ risk decision: see [findings](findings.json) for what is open and
 
 | Scope | Met | Partial | Compensating | Not met | N/A | Not assessed |
 |---|---:|---:|---:|---:|---:|---:|
-| L1 | 58 | 0 | 1 | 0 | 11 | 0 |
-| L2 | 112 | 0 | 5 | 2 | 64 | 0 |
-| selected L3 | 2 | 3 | 0 | 0 | 0 | 0 |
+| L1 | 59 | 0 | 0 | 0 | 11 | 0 |
+| L2 | 116 | 0 | 1 | 2 | 64 | 0 |
+| selected L3 | 5 | 0 | 0 | 0 | 0 | 0 |
 
 ## Findings
 
-12 open, 10 closed.
+4 open, 18 closed.
 
 | Residual risk | Open |
 |---|---:|
-| medium | 6 |
-| low | 6 |
+| medium | 4 |
 
 No ASVS level is claimed.

@@ -104,7 +104,7 @@ class TestDefaultIsNoExpiry:
 
     def test_sharing_without_choosing_sets_no_expiry(self, client, alice, alice_item):
         login(client, "alice")
-        client.post(f"/labels/item/{alice_item.id}", data={"enabled": "y"})
+        client.post(f"/labels/item/{alice_item.id}", data={"enabled": "y", "current_password": "a-long-enough-passphrase"})
         db.session.refresh(alice_item)
         assert alice_item.visibility == "shared"
         assert alice_item.share_expires_at is None
@@ -112,7 +112,7 @@ class TestDefaultIsNoExpiry:
 
 class TestChoosingAnExpiry:
     def _save(self, client, node_type, node, **data):
-        return client.post(f"/labels/{node_type}/{node.id}", data=data)
+        return client.post(f"/labels/{node_type}/{node.id}", data={"current_password": "a-long-enough-passphrase", **data})
 
     def test_a_number_of_days_counts_from_the_save(self, client, alice, alice_item):
         login(client, "alice")
@@ -178,7 +178,7 @@ class TestChoosingAnExpiry:
         self._save(client, "item", alice_item, enabled="y", expires="7")
         db.session.refresh(alice_item)
         end = alice_item.share_expires_at
-        client.post(f"/labels/item/{alice_item.id}/rotate", data={})
+        client.post(f"/labels/item/{alice_item.id}/rotate", data={"current_password": "a-long-enough-passphrase"})
         db.session.refresh(alice_item)
         assert alice_item.share_expires_at == end
 
@@ -243,7 +243,7 @@ class TestRetiringTheLink:
     """Switching sharing off can also retire the token for good (D-51)."""
 
     def _save(self, client, node, **data):
-        return client.post(f"/labels/item/{node.id}", data=data)
+        return client.post(f"/labels/item/{node.id}", data={"current_password": "a-long-enough-passphrase", **data})
 
     def test_without_the_option_the_same_link_comes_back(self, client, alice, alice_item):
         login(client, "alice")
@@ -310,7 +310,7 @@ class TestRetiringTheLink:
         self._save(client, alice_item, enabled="y")
         db.session.refresh(alice_item)
         old = alice_item.share_token
-        client.post(f"/labels/item/{alice_item.id}/rotate", data={})
+        client.post(f"/labels/item/{alice_item.id}/rotate", data={"current_password": "a-long-enough-passphrase"})
         db.session.refresh(alice_item)
         assert alice_item.share_token != old
         assert alice_item.visibility == "shared"

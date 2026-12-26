@@ -15,11 +15,12 @@ from sqlalchemy import func, select
 
 from .. import checkout_ops, movements, validation as v
 from ..extensions import db, limiter
-from ..forms import ConfirmForm, DocLinkForm, LocationForm
+from ..forms import ConfirmForm, DocLinkForm, LocationForm, StepUpForm
 from ..location_tree import LocationTree, TreeError, child_depth
 from ..models import Attachment, DocLink, Item, Location
 from ..workspaces import current_workspace_id
 from ..security.audit import record_audit
+from ..security.reauth import reauthenticate
 from ..security.authz import get_owned_or_404, owned_query
 from ..security.uploads import blobs_of, delete_orphaned
 from ..timeline import location_timeline
@@ -270,16 +271,18 @@ def edit(location_id: uuid.UUID):
 def delete(location_id: uuid.UUID):
     """GET shows what will be lost; only the POST, with its CSRF token, deletes (T-09)."""
     location = get_owned_or_404(Location, location_id)
-    form = ConfirmForm()
+    tree = LocationTree.load(current_user.id)
+    subtree = tree.descendants(location.id)
+    items = db.session.scalar(
+        select(func.count()).select_from(Item).where(Item.location_id.in_(subtree))
+    )
+    # A location that still holds items is the one that is hard to take back, so it asks
+    # for the password again (CONTROL-7.5.3). An empty one keeps the plain confirmation.
+    form = StepUpForm() if items else ConfirmForm()
 
     if request.method == "GET":
         # The confirmation step (#211). Reading it changes nothing.
-        tree = LocationTree.load(current_user.id)
-        subtree = tree.descendants(location.id)
         inside = len(subtree) - 1
-        items = db.session.scalar(
-            select(func.count()).select_from(Item).where(Item.location_id.in_(subtree))
-        )
         consequences = [f"{tree.path_label(location.id)} is deleted."]
         if inside:
             consequences.append(f"The {inside} location(s) inside it are deleted too.")
@@ -289,7 +292,7 @@ def delete(location_id: uuid.UUID):
             )
         consequences.append("This cannot be undone.")
         return render_template(
-            "confirm.html", form=form,
+            "confirm.html", form=form, ask_password=bool(items),
             verb="Delete", subject=location.name,
             consequences=consequences,
             action=url_for("locations.delete", location_id=location.id),
@@ -297,7 +300,11 @@ def delete(location_id: uuid.UUID):
         )
 
     if not form.validate_on_submit():
-        flash("That request could not be verified.", "error")
+        flash("Enter your password to delete a location that holds items." if items
+              else "That request could not be verified.", "error")
+        return redirect(url_for("locations.detail", location_id=location.id))
+    if items and not reauthenticate(form.current_password.data, action="location_delete_denied"):
+        flash("That is not your password. Nothing was deleted.", "error")
         return redirect(url_for("locations.detail", location_id=location.id))
 
     parent_id = location.parent_id
@@ -306,8 +313,6 @@ def delete(location_id: uuid.UUID):
     # The delete takes the whole subtree with it and would leave every Item in
     # it unfiled with nothing recorded, so say so first.  The path goes in the
     # note because the Movements' own Location ends are about to be nulled.
-    tree = LocationTree.load(current_user.id)
-    subtree = tree.descendants(location.id)
     movements.unfile_all(
         current_user.id,
         subtree,

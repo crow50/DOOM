@@ -19,6 +19,13 @@
   </ul>
   <form method="post" action="{{ action }}">
     {{ form.hidden_tag() }}
+    {% if ask_password %}
+      <div class="field">
+        {{ form.current_password.label }}
+        {{ form.current_password(class="input", autofocus=true) }}
+        <p class="field-hint">Asked again because this cannot be undone.</p>
+      </div>
+    {% endif %}
     <div class="actions">
       <button class="button button-danger" type="submit">{{ confirm_label }}</button>
       <a class="button button-quiet" href="{{ cancel_url }}">Cancel</a>

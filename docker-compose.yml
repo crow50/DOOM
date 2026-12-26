@@ -1,5 +1,13 @@
 name: doom
 
+# Docker's default json-file driver never rotates, so a chatty container fills the host disk
+# and an old log lives forever (ASVS 5.0.0-16.4.2). Every service takes this cap.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   # ---------------------------------------------------------------------------
   # caddy - TLS termination.  The ONLY service that publishes a port.
@@ -8,6 +16,7 @@ services:
   # host over a LAN IP is not one.  TLS is a functional requirement here.
   # ---------------------------------------------------------------------------
   caddy:
+    logging: *default-logging
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
     ports:
@@ -96,6 +105,7 @@ services:
   # web - the application.  Reachable only through caddy.
   # ---------------------------------------------------------------------------
   web:
+    logging: *default-logging
     # Named so `migrate` below runs the very same image without building it a
     # second time. This is the name Compose would have chosen anyway.
     image: doom-web
@@ -229,6 +239,7 @@ services:
   # successfully, so it stays down. `make upgrade` is the explicit re-run.
   # ---------------------------------------------------------------------------
   migrate:
+    logging: *default-logging
     image: doom-web
     # No `build:` - web builds the image; Compose builds it first on `up`.
     pull_policy: never
@@ -302,6 +313,7 @@ services:
   # tests set their own SECRET_KEY and never touch Redis.
   # ---------------------------------------------------------------------------
   test:
+    logging: *default-logging
     profiles: ["test"]
     build:
       context: ./app
@@ -353,6 +365,7 @@ services:
   # db - postgres.  No published port; internal network only.
   # ---------------------------------------------------------------------------
   db:
+    logging: *default-logging
     build:
       context: ./db
     restart: unless-stopped
@@ -408,6 +421,7 @@ services:
   # defence in depth costs one flag here.
   # ---------------------------------------------------------------------------
   cache:
+    logging: *default-logging
     image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     restart: unless-stopped
     # requirepass lives in a mounted config file, not on the command line.
@@ -478,6 +492,7 @@ services:
   # than opened stack-wide.
   # ---------------------------------------------------------------------------
   clamav:
+    logging: *default-logging
     build:
       context: ./clamav
     restart: unless-stopped

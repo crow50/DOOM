@@ -158,6 +158,14 @@ class User(UUIDMixin, TimestampMixin, db.Model):
     _totp_secret_legacy: Mapped[str | None] = mapped_column("totp_secret", String(64))
     totp_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    # A one-time reset code issued by the operator (CONTROL-6.4.3): the hash of the
+    # code, when it stops working, and wrong tries so far. All empty unless one is out.
+    reset_code_hash: Mapped[str | None] = mapped_column(String(255))
+    reset_code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reset_code_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+
     # The last time step a code was accepted for. A drift tolerance is also a
     # replay window; recording the step consumed is what closes it.
     totp_last_step: Mapped[int | None] = mapped_column(BigInteger)

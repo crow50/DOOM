@@ -218,7 +218,7 @@ class TestLocationDeleteRoute:
         db.session.commit()
         login(client, "alice")
 
-        client.post(f"/locations/{shelf.id}/delete", data={}, follow_redirects=True)
+        client.post(f"/locations/{shelf.id}/delete", data={"current_password": "a-long-enough-passphrase"}, follow_redirects=True)
 
         sync()
         for item in (on_shelf, in_bin):

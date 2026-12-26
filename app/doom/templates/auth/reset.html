@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import field, submit %}
+{% block title %}Reset your password - DOOM{% endblock %}
+
+{% block content %}
+<section class="panel panel-narrow">
+  <h1>Reset your password</h1>
+  <p class="muted small">
+    DOOM sends no email. Ask the person who runs this instance for a one-time reset code:
+    it works once, for an hour. Your second factor is not changed, so you still use your
+    authenticator when you sign in.
+  </p>
+  <form method="post" novalidate>
+    {{ form.hidden_tag() }}
+    {{ field(form.username, autofocus=true) }}
+    {{ field(form.code) }}
+    {{ field(form.new_password) }}
+    {{ field(form.confirm) }}
+    {{ submit(form.submit) }}
+  </form>
+</section>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/password-meter.js') }}" defer></script>
+{% endblock %}
