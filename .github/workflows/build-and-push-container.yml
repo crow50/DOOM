@@ -156,3 +156,69 @@ jobs:
           done <<< "$RELEASE_TAGS"
           test "${#args[@]}" -gt 0
           docker buildx imagetools create --prefer-index=false "${args[@]}" "$VERIFIED_IMAGE"
+
+  # ---------------------------------------------------------------------------
+  # The two other images the stack builds itself, published beside the app image (#80).
+  #
+  # docker-compose.yml builds db and clamav from local directories, so a published
+  # version could not be run without a checkout. They now get the same branch and sha
+  # tags as the app image on every push to main. This is slice A of #80: it does not
+  # touch the release gate. A tag still promotes only the reviewed app image
+  # (docs/security/release-candidate.json), so db and clamav do not appear on a
+  # release until that file and the assessment carry them (slice B).
+  #
+  # linux/amd64 only, like the app job above; multi-arch is #84. Both Dockerfiles pin
+  # their base image by digest.
+  # ---------------------------------------------------------------------------
+  build-and-push-support-images:
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write  # push the images to GHCR
+    strategy:
+      fail-fast: false      # one image failing must not stop the other from being published
+      matrix:
+        target: [db, clamav]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: ./.github/actions/docker-hub-mirror
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+        with:
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/doom-${{ matrix.target }}
+          tags: |
+            type=ref,event=branch
+            type=sha,prefix={{branch}}-
+
+      - name: Build and push the ${{ matrix.target }} image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: ./${{ matrix.target }}
+          file: ./${{ matrix.target }}/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+
