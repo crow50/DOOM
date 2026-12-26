@@ -204,7 +204,9 @@ def detail(item_id: uuid.UUID):
     # Without the item's own location: Move preselects the first choice, and
     # that was often where the item already was (#210).
     move_form = MoveItemForm()
-    move_form.location_id.choices = _location_choices(
+    # A first empty choice so that Move never relocates on one tap with a place nobody
+    # picked: the menu used to open on the most recent destination (#302).
+    move_form.location_id.choices = [("", "Choose where it goes")] + _location_choices(
         include_unassigned=False, exclude=item.location_id
     )
 
@@ -495,7 +497,10 @@ def adjust(item_id: uuid.UUID):
     form = QuantityAdjustForm()
 
     if not form.validate_on_submit():
-        flash("That adjustment was not valid.", "error")
+        # The field's own words ("Enter a whole number", "Enter a change that is not zero"),
+        # not a generic line that does not say what to fix (#302).
+        reasons = [msg for errors in form.errors.values() for msg in errors]
+        flash(reasons[0] if reasons else "That adjustment was not valid.", "error")
         return redirect(url_for("items.detail", item_id=item.id))
 
     try:
@@ -529,7 +534,10 @@ def move(item_id: uuid.UUID):
     form.location_id.choices = _location_choices()[1:]
 
     if not form.validate_on_submit():
-        flash("That move was not valid.", "error")
+        if not (form.location_id.data or "").strip():
+            flash("Choose where to move it, then press Move.", "error")
+        else:
+            flash("That move was not valid.", "error")
         return redirect(url_for("items.detail", item_id=item.id))
 
     try:

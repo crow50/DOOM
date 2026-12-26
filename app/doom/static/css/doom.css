@@ -269,7 +269,7 @@ code {
 }
 
 /* Stacked panels keep one gap, including a panel that follows a grid of panels (the account page). */
-.panel + .panel, .columns + .panel { margin-top: 1.25rem; }
+.panel ~ .panel, .columns ~ .panel { margin-top: 1.25rem; }
 /* Even padding inside: the last paragraph's own bottom margin sat on top of the panel's padding. */
 .panel > :last-child { margin-bottom: 0; }
 .panel-narrow { max-width: 32rem; margin: 2rem auto; }
@@ -613,6 +613,9 @@ input[type="file"] { padding: 0.45rem; }
 }
 .pw-reveal:hover { border-color: var(--accent-dim); color: var(--ink); }
 .pw-meter { margin-top: 0.4rem; }
+.pw-meter-text:empty { display: none; }
+.timeline-more { margin-top: 0.75rem; }
+.timeline-more summary { cursor: pointer; color: var(--ink-muted); font-size: 0.9rem; margin-bottom: 0.5rem; }
 .pw-meter-track {
   height: 4px; border-radius: 2px; background: var(--surface-2);
   overflow: hidden;

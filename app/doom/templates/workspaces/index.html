@@ -169,7 +169,7 @@
   </p>
   <form method="post" action="{{ url_for('workspaces.settings') }}" novalidate>
     {{ settings_form.hidden_tag() }}
-    <div class="field">
+    <div class="field checkbox">
       {{ settings_form.inactivity_lockout_enabled() }}
       {{ settings_form.inactivity_lockout_enabled.label }}
     </div>

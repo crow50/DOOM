@@ -348,6 +348,32 @@ class BarcodeField(StringField):
         self.data = candidate
 
 
+class WholeNumberField(IntegerField):
+    """An integer field that says one thing when the text is not a number.
+
+    WTForms runs the range check even after the text failed to parse, so "abc" gave
+    "Not a valid integer value." followed by "Number must be between 0 and 1000000."
+    One clear sentence replaces both (#302).
+    """
+
+    def process_formdata(self, valuelist):
+        try:
+            super().process_formdata(valuelist)
+        except ValueError:
+            self.data = None
+            raise ValueError("Enter a whole number, such as 3.") from None
+
+    def validate(self, form, extra_validators=()):
+        blank = not any(str(raw).strip() for raw in (self.raw_data or []))
+        if self.process_errors and not blank:
+            self.errors = list(self.process_errors)
+            return False
+        if blank:
+            # An empty box is not a bad number: Optional and InputRequired decide what it means.
+            self.process_errors = ()
+        return super().validate(form, extra_validators)
+
+
 class QuickCaptureForm(FlaskForm):
     """The one Add item form (#342): a photo and a name, with details on request.
 
@@ -363,7 +389,7 @@ class QuickCaptureForm(FlaskForm):
     name = StringField(
         "Name", filters=OPTIONAL_TEXT, validators=[Optional(), Length(max=v.ITEM_NAME_MAX)]
     )
-    quantity = IntegerField(
+    quantity = WholeNumberField(
         "Quantity",
         validators=[Optional(), NumberRange(min=v.QUANTITY_MIN, max=v.QUANTITY_MAX)],
         default=1,
@@ -386,7 +412,7 @@ class ItemForm(FlaskForm):
         "Description", filters=OPTIONAL_TEXT,
         validators=[Optional(), Length(max=v.DESCRIPTION_MAX)],
     )
-    quantity = IntegerField(
+    quantity = WholeNumberField(
         "Quantity",
         validators=[
             InputRequired(),
@@ -405,13 +431,17 @@ class QuantityAdjustForm(FlaskForm):
     simultaneous scans of the same bin cannot lose an update (T-15).
     """
 
-    delta = IntegerField(
+    delta = WholeNumberField(
         "Change by",
         validators=[
-            InputRequired(),
+            InputRequired(message="Enter how much to add or take away, such as -1 or +5."),
             NumberRange(min=-v.QUANTITY_MAX, max=v.QUANTITY_MAX),
         ],
     )
+
+    def validate_delta(self, field) -> None:
+        if field.data == 0:
+            raise ValidationError("Enter a change that is not zero, such as -1 or +5.")
     reason = StringField(
         "Reason", filters=OPTIONAL_TEXT,
         validators=[Optional(), Length(max=v.MOVEMENT_REASON_MAX)],
@@ -432,7 +462,7 @@ class CheckoutForm(FlaskForm):
         filters=REQUIRED_TEXT,
         validators=[DataRequired(), Length(min=1, max=v.HOLDER_NAME_MAX)],
     )
-    quantity = IntegerField(
+    quantity = WholeNumberField(
         "How many",
         validators=[InputRequired(), NumberRange(min=1, max=v.QUANTITY_MAX)],
         default=1,
@@ -449,6 +479,11 @@ class CheckoutForm(FlaskForm):
         # the year 9999, which then sorts oddly and never alerts.
         if field.data is None:
             return
+        # Today as the signed-in person counts it: a due date is the end of their local day.
+        from .localtime import _current_zone_name, to_local
+        from .models import utcnow
+        if field.data < to_local(utcnow(), _current_zone_name()).date():
+            raise ValidationError("That due date has already passed.")
         limit = date.today() + timedelta(days=v.CHECKOUT_MAX_DAYS)
         if field.data > limit:
             raise ValidationError("That due date is too far in the future.")

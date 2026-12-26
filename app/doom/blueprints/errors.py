@@ -113,6 +113,7 @@ def _render(
     *,
     message: tuple[str, str] | None = None,
     back_url: str | None = None,
+    back_label: str | None = None,
 ):
     title, detail = message or _MESSAGES.get(status, _MESSAGES[500])
 
@@ -131,6 +132,7 @@ def _render(
                 detail=detail,
                 correlation_id=correlation_id,
                 back_url=back_url,
+                back_label=back_label,
             ),
             status,
         )
@@ -236,6 +238,11 @@ def init_app(app: Flask) -> None:
                 "reason": str(exc.description)[:300],
             }},
         )
+        if status == 403 and not _wants_json():
+            # Back to the page the refused form was on, not only to the start page (#296).
+            back = safe_referrer_path("main.index")
+            if back != request.full_path.rstrip("?") and back != request.path:
+                return _render(status, back_url=back, back_label="Go back")
         return _render(status, message=_rate_limit_message() if status == 429 else None)
 
     @app.errorhandler(Exception)
