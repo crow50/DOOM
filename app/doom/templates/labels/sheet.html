@@ -1,4 +1,4 @@
-{% from "_macros.html" import count_of -%}
+{% from "_macros.html" import count_of, base_url_note -%}
 <!doctype html>
 <html lang="en">
 <head>
@@ -14,6 +14,15 @@
       Avery 5160 / 30-per-page. Print at 100% scale with margins set to none.
       {{ labels|length }} label{{ 's' if labels|length != 1 }} queued.
     </p>
+    {{ base_url_note(base_notice) }}
+    {% if private_names %}
+      <p class="sheet-private">
+        {{ private_names|length }} of these {{ 'is' if private_names|length == 1 else 'are' }} not shared:
+        {{ private_names[:8]|join(', ') }}{% if private_names|length > 8 %} and {{ private_names|length - 8 }} more{% endif %}.
+        Scanning one opens it for a signed-in member of this workspace. For anyone else it leads nowhere
+        until sharing is turned on from its Label &amp; sharing page.
+      </p>
+    {% endif %}
     {% for noun, shown, total in node_types if total > shown %}
       <p>{{ count_of(shown, total, noun, showing="Showing") }}; {{ total - shown }} left off.</p>
     {% endfor %}

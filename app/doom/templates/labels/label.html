@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import field, nfc_panel %}
+{% from "_macros.html" import field, nfc_panel, base_url_note %}
 {% block title %}Label - {{ node.display_name }} - DOOM{% endblock %}
 
 {% block scripts %}
@@ -28,6 +28,7 @@
       <p class="muted small break">{{ share_link }}</p>
     </div>
   </div>
+  {{ base_url_note(base_notice) }}
 
   <p class="muted small">
     This label is permanent. It identifies the {{ node_type }} itself, not its

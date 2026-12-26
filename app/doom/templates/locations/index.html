@@ -8,6 +8,10 @@
       {% set preview = previews.get(node.id, {'count': 0, 'photos': []}) %}
       <li>
         <div class="tree-row">
+          {% if can('edit') %}
+            <input class="batch-select" type="checkbox" name="location" value="{{ node.id }}"
+                   form="print-labels" aria-label="Select {{ node.name }} for printing">
+          {% endif %}
           <a class="tree-link" href="{{ url_for('locations.detail', location_id=node.id) }}">
             {{ node.name }}
           </a>
@@ -41,7 +45,16 @@
 </div>
 
 {% if roots %}
-  <section class="panel">{{ tree(roots) }}</section>
+  <section class="panel">
+    {{ tree(roots) }}
+    {% if can('edit') %}
+      {# Pick the places to print labels for (#303). A GET: the sheet reads ?location= and
+         looks each one up as the person's own. #}
+      <form id="print-labels" class="batch-bar" method="get" action="{{ url_for('labels.sheet') }}">
+        <button class="button button-small button-quiet" type="submit">Print labels for ticked</button>
+      </form>
+    {% endif %}
+  </section>
 {% else %}
   <section class="panel">
     {{ empty_state("No locations yet. Start with a site - a place with an address - then add zones, shelves and bins inside it.") }}

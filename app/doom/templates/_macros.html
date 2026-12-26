@@ -83,7 +83,7 @@
    forms cannot nest. #}
 {% macro batch_select(item) %}
   <input class="batch-select" type="checkbox" name="item_id" value="{{ item.id }}"
-         form="batch-checkout" aria-label="Select {{ item.display_name }} for checkout">
+         form="batch-checkout" aria-label="Select {{ item.display_name }}">
 {% endmacro %}
 
 
@@ -97,6 +97,10 @@
     <input class="input" id="batch-holder" type="text" name="holder_name" required
            maxlength="120" list="holder-suggestions" autocomplete="off" placeholder="Who has them?">
     <button class="button button-small" type="submit">Check out ticked</button>
+    {# The same ticked boxes, a different action: a sheet of labels for them (#303). The holder
+       box is required for checkout only, hence formnovalidate. #}
+    <button class="button button-small button-quiet" type="submit" formnovalidate
+            formaction="{{ url_for('labels.sheet') }}">Print labels for ticked</button>
   </form>
 {% endif %}
 {% endmacro %}
@@ -306,6 +310,19 @@
   </section>
 {% endmacro %}
 
+
+{% macro base_url_note(notice) %}
+  {# Which address the QR codes and NFC tags carry, said before anything is printed (#311). #}
+  <p class="label-base muted small">Labels open <code>{{ notice.base }}/t/</code>.</p>
+  {% if notice.differs %}
+    <p class="flash flash-warning" role="alert">
+      Labels point at <strong>{{ notice.base }}</strong>, but you are using <strong>{{ notice.here }}</strong>.
+      A label opens only where {{ notice.base }} can be reached, so one printed now may not
+      work for anyone else. If that name is not meant to be reached yet, run
+      <code>make verify-public-reachability</code> on the host before you print.
+    </p>
+  {% endif %}
+{% endmacro %}
 
 {% macro nfc_panel(node_type, node, share_link) %}
   <section class="panel" id="nfc-panel"

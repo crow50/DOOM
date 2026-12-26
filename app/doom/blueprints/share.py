@@ -50,12 +50,12 @@ from .. import nodes
 from .. import validation as v
 from ..extensions import db, limiter
 from ..forms import SharePinForm, ShareTokenForm
-from ..models import DocLink, Item, Location
+from ..models import DocLink, Item, Location, WorkspaceMember
 from ..security.audit import record_audit
 from ..security.passwords import verify_share_pin
 from ..security.sessions import DIGEST
 from ..security.serializers import public_item, public_location
-from ..workspaces import current_workspace_id
+from ..workspaces import SESSION_KEY, current_workspace_id
 
 logger = logging.getLogger(__name__)
 
@@ -156,6 +156,39 @@ def _owner_landing(node) -> str | None:
     """
     if not current_user.is_authenticated or node.workspace_id != current_workspace_id():
         return None
+    if isinstance(node, Item):
+        return url_for("items.detail", item_id=node.id)
+    return url_for("locations.detail", location_id=node.id)
+
+
+def _member_landing(node) -> str | None:
+    """Where a signed-in member of the node's workspace goes when they scan its label (#294).
+
+    Whether the node is shared does not matter: the label identifies it, the
+    membership decides. A member acting in a different workspace is switched to the
+    one that owns the node, which is audited like any switch, because the label is
+    theirs and the alternative was a page that said nothing was there. Anyone who is
+    not a member of that workspace gets None and the same answer as for any code that
+    matches nothing.
+    """
+    if not current_user.is_authenticated:
+        return None
+    if node.workspace_id != current_workspace_id():
+        member = db.session.execute(
+            select(WorkspaceMember).where(
+                WorkspaceMember.user_id == current_user.id,
+                WorkspaceMember.workspace_id == node.workspace_id,
+                WorkspaceMember.locked_at.is_(None),
+            )
+        ).scalar_one_or_none()
+        if member is None:
+            return None
+        session[SESSION_KEY] = str(member.workspace_id)
+        record_audit(
+            action="workspace_switched", object_type="workspace",
+            object_id=str(member.workspace_id), workspace_id=member.workspace_id,
+            detail=f"as {member.role}, by scanning a label", commit=True,
+        )
     if isinstance(node, Item):
         return url_for("items.detail", item_id=node.id)
     return url_for("locations.detail", location_id=node.id)
@@ -295,6 +328,11 @@ def open_share():
         return render_template("share/unlock.html", form=form), 400
 
     token = form.token.data.strip()
+    if current_user.is_authenticated:
+        mine = nodes.find_by_label(token)
+        landing = _member_landing(mine) if mine is not None else None
+        if landing:
+            return redirect(landing, code=303)
     try:
         node = _resolve(token)  # audits a well-formed miss before anything is stored
     except NotFound:

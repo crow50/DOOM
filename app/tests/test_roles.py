@@ -84,6 +84,7 @@ MINIMUM_ROLE = {
     ("search.index", "GET"): "read_only",
 
     ("labels.sheet", "GET"): "read_only",
+    ("labels.sheet", "POST"): "read_only",
     ("labels.label", "GET"): "read_only",
     ("labels.label", "POST"): "manager",
     ("labels.rotate", "GET"): "manager",
