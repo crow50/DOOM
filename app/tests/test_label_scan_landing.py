@@ -127,9 +127,11 @@ class TestBaseUrlNotice:
         login(client, "alice")
         return lambda: client.get(f"/labels/location/{alice_bin.id}").get_data(as_text=True)
 
-    def test_a_different_address_is_called_out(self, page):
-        text = page()          # the test client reads "localhost"; the base is test.invalid
-        assert "Labels open <code>https://test.invalid/t/</code>" in text
+    def test_a_different_address_is_called_out(self, app, page, monkeypatch):
+        # Pinned, not read from the environment: CI sets its own PUBLIC_BASE_URL.
+        monkeypatch.setitem(app.config, "PUBLIC_BASE_URL", "https://labels.example")
+        text = page()          # the test client reads "localhost"
+        assert "Labels open <code>https://labels.example/t/</code>" in text
         assert "Labels point at" in text and "localhost" in text
         assert "make verify-public-reachability" in text
 
