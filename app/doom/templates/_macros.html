@@ -321,7 +321,22 @@
     <div class="actions">
       <button class="button button-small" type="button" id="nfc-write">Write tag</button>
       <button class="button button-small button-quiet" type="button" id="nfc-scan">Scan a tag</button>
+      <button class="button button-small button-quiet" type="button" id="nfc-stop" hidden>Stop scanning</button>
       <button class="button button-small button-danger" type="button" id="nfc-lock">Write &amp; lock</button>
+    </div>
+    {# The lock confirmation lives in the page, not in a browser dialog: the rest of
+       the app asks on a page of its own, and a dialog is styled and worded by the
+       browser (#308). Revealed by nfc.js; nothing here works without it. #}
+    <div class="nfc-lock-confirm" id="nfc-lock-confirm" role="alertdialog" aria-labelledby="nfc-lock-title" hidden>
+      <p id="nfc-lock-title"><strong>Lock this tag for good?</strong></p>
+      <p class="muted small">
+        Locking is permanent and cannot be undone. The tag will point at this {{ node_type }}
+        for the rest of its life.
+      </p>
+      <div class="actions">
+        <button class="button button-small button-danger" type="button" id="nfc-lock-yes">Write and lock the tag</button>
+        <button class="button button-small button-quiet" type="button" id="nfc-lock-no">Cancel</button>
+      </div>
     </div>
     <p class="nfc-status muted small" id="nfc-status">Ready.</p>
     <p class="muted small">
