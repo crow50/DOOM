@@ -119,7 +119,7 @@ class TestQuickCapture:
         login(client, "alice")
         files = [_png(f"p{i}.png") for i in range(6)]
         page = _post_files(client, "/items/quick", files, name="Batch")
-        assert "Captured Batch. Kept 5 file(s)." in page
+        assert "Added Batch. Kept 5 file(s)." in page
         assert "Dropped 1: only the first 5 files are taken at once." in page
 
     def test_kept_is_what_was_stored(self, client, alice):
@@ -133,14 +133,14 @@ class TestQuickCapture:
         login(client, "alice")
         files = [_not_an_image(f"x{i}.png") for i in range(6)]
         page = _post_files(client, "/items/quick", files)
-        assert "Captured" not in page
+        assert "flash-success" not in page
         assert "Dropped 1:" in page
 
     def test_says_nothing_about_a_upload_that_fits(self, client, alice):
         login(client, "alice")
         files = [_png(f"p{i}.png") for i in range(5)]
         page = _post_files(client, "/items/quick", files, name="Batch")
-        assert "Captured Batch." in page
+        assert "Added Batch." in page
         assert "Dropped" not in page
 
 

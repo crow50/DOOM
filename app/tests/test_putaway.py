@@ -25,10 +25,10 @@ def _items(owner):
 
 
 class TestFromALocation:
-    def test_the_location_page_offers_capture_here(self, client, alice, alice_bin):
+    def test_the_location_page_offers_add_item_into_it(self, client, alice, alice_bin):
         login(client, "alice")
         html = client.get(f"/locations/{alice_bin.id}").get_data(as_text=True)
-        assert f'href="/items/quick?into={alice_bin.id}">Capture here</a>' in html
+        assert f'href="/items/quick?into={alice_bin.id}">Add item</a>' in html
 
     def test_several_captures_go_into_the_bin_without_choosing_again(self, client, alice):
         tote = _bin(alice)

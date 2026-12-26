@@ -34,8 +34,7 @@
     <div class="actions">
       {% if can('edit') %}
       <a class="button button-small" href="{{ url_for('locations.create', parent=location.id) }}">Add sublocation</a>
-      <a class="button button-small" href="{{ url_for('items.quick', into=location.id) }}">Capture here</a>
-      <a class="button button-small button-quiet" href="{{ url_for('items.create', location=location.id) }}">Add item</a>
+      <a class="button button-small" href="{{ url_for('items.quick', into=location.id) }}">Add item</a>
       {% endif %}
     </div>
   </div>

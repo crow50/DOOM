@@ -90,8 +90,7 @@ def _item(page, base):
     page.get_by_role("link", name="Cordless drill").first.click()
 
 
-shot("capture", "Quick capture: photo and a name, filed later.", "Capture")(go("/items/quick"))
-shot("item-new", "The new item form.", "New item")(go("/items/new"))
+shot("add-item", "Add item: a photo and a name, details on request.", "Add item")(go("/items/quick"))
 shot("location-new", "The new location form.", "New location")(go("/locations/new"))
 shot("search", "Search results for 'drill'.", "Cordless drill")(go("/search?q=drill"))
 shot("account", "Account: profile, sessions, recent activity (build info and audit hash masked).",

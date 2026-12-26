@@ -137,7 +137,7 @@ def test_capture_share_and_open(browser, owner, size):
         # phone the keyboard's Go key sends the form, so do that.
         page.locator("#name").press("Enter")
     else:
-        page.get_by_role("button", name="Capture").click()
+        page.get_by_role("button", name="Add item").click()
     page.wait_for_load_state()
     assert page.locator(".flash-success").filter(has_text=thing).count() == 1, (
         page.locator(".flashes").inner_text() if page.locator(".flashes").count() else page.content()[:2000]

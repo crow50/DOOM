@@ -349,20 +349,32 @@ class BarcodeField(StringField):
 
 
 class QuickCaptureForm(FlaskForm):
-    """Capture with nothing required.
+    """The one Add item form (#342): a photo and a name, with details on request.
 
     Every required field is a decision, and decisions are the scarce resource -
     that is the whole premise of the name. The one rule is enforced in the
     view rather than here, because it spans two tables: an item needs a name
     OR a photo, and the photo lives in ``attachments``.
+
+    Quantity, description, location and barcode sit under "More details" and
+    all are optional; an empty quantity means one.
     """
 
     name = StringField(
         "Name", filters=OPTIONAL_TEXT, validators=[Optional(), Length(max=v.ITEM_NAME_MAX)]
     )
-    location_id = SelectField("Where", choices=[], validators=[Optional()])
+    quantity = IntegerField(
+        "Quantity",
+        validators=[Optional(), NumberRange(min=v.QUANTITY_MIN, max=v.QUANTITY_MAX)],
+        default=1,
+    )
+    description = TextAreaField(
+        "Description", filters=OPTIONAL_TEXT,
+        validators=[Optional(), Length(max=v.DESCRIPTION_MAX)],
+    )
+    location_id = SelectField("Location", choices=[], validators=[Optional()])
     barcode = BarcodeField("Barcode", validators=[Optional()])
-    submit = SubmitField("Capture")
+    submit = SubmitField("Add item")
 
 
 class ItemForm(FlaskForm):

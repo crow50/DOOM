@@ -2771,3 +2771,14 @@ with `apk upgrade`; the no-fix findings would still need an exception).
   release, or a new **draft** if there is none. The owner publishes it, because the publish gate of automated releases is still open (#44). It is the only job that can write repository contents.
 - **What this does not prove.** The job tests the commit's bundle on main, not the reviewed images a release names; those are checked by `release_candidate.py verify` and have not been through a release yet,
   because `support_images` is null until a pull request records them. Backup, restore and upgrade from a bundle are #89.
+
+## D-71 - One Add item button and one form (#342)
+
+**Status: Accepted, 2026-12-26** (EJ chose option 1 of #342).
+
+- **One button, one form.** DOOM had two ways to make an item that looked alike: Capture (a photo or a name) and New item or Add item (the full form). Both are now **Add item**, which opens the form that was Capture: a photo and a
+  name, and a "More details" control for quantity, description, location and barcode on the same page. The endpoint stays `items.quick` and the URL `/items/quick`, so roles, telemetry and the authorisation map do not change.
+- **The rules stay.** An item needs a name or a photo (D-31); an empty quantity is one; `?into=<location>` still puts away into one place until the person stops (#212); a photo-only add is still one action.
+- **The audit label stays accurate.** An item added with a quantity other than one, or a description, is recorded as CREATED, as the full form always did; a bare photo or name is CAPTURED.
+- **Old links keep working.** GET `/items/new` redirects to the form and keeps `?location=` as `into=`. The POST on `/items/new` (`items.create`) stays for old forms and tests, and a follow-up removes it.
+- **Every entry point says Add item:** the header, the dashboard (button and empty state), the items list and a location page, which had two buttons (Capture here, Add item) and now has one.

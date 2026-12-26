@@ -38,8 +38,8 @@ A thing recorded in the system, kept in a Location or Unfiled. It needs a name o
 _Avoid_: Asset, product
 
 **Capture**:
-Recording an Item in a single action, typically one photograph, with naming, counting and Filing all deferred.
-_Avoid_: Add, create, entry
+Recording an Item in a single action, typically one photograph, with naming, counting and Filing all deferred. The one button for it is labelled Add item (D-71); an add with a photo or a name and nothing else is a Capture.
+_Avoid_: create, entry
 
 **Unfiled Item**:
 An Item that has been captured but has no Location yet. The in-app form of a Doom pile.

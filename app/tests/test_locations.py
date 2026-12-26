@@ -40,7 +40,7 @@ class TestTaxonomy:
         db.session.commit()
 
         login(client, "alice")
-        body = client.get("/items/new").data
+        body = client.get("/items/quick").data
         for kind in v.LOCATION_KINDS:
             assert f"My {kind}".encode() in body
 
