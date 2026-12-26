@@ -290,7 +290,8 @@ applicable.
 | Caddy | `web:8000` | HTTPS, verify-full against the internal CA, over an internal-only Docker network | TLS certificate (CN=web) | every request |
 | `web` | `db:5432` | PostgreSQL, TLS required (`hostssl`), verify-full | restricted role + file-mounted password + TLS certificate (CN=db) | every request |
 | `web` | `cache:6379` | Redis, TLS-only (`port 0`), verify-full | file-mounted password + TLS certificate (CN=cache) | rate-limit checks |
-| `web` | a barcode provider | HTTPS | none (public API) | **only** when `BARCODE_LOOKUP_PROVIDER` is set |
+| `web` | `lookup:8081` (the egress helper) | HTTP on the internal-only network (D-57, D-63) | none; the helper holds no secrets and answers one question | **only** when `BARCODE_LOOKUP_HELPER_URL` is set |
+| `lookup` | a barcode provider | HTTPS to a pinned, validated address | none (public API) | **only** when the helper is started (`COMPOSE_PROFILES=lookup`) and a provider is set |
 | Caddy | an ACME directory | HTTPS | ACME account key | **only** when `DOOM_DOMAIN` is a public name |
 | `clamav` | database.clamav.net | HTTPS | ClamAV's own CVD signature verification | signature updates, periodic |
 | `web` | `clamav:3310` | clamd `INSTREAM` protocol over an internal-only Docker network | — | every upload |
@@ -340,13 +341,13 @@ and APIs, both behind their own logins, which is the price of not building a
 relay; the traffic is plain HTTP inside that network, an exception to the
 internal-TLS rule recorded in D-57.
 
-Enabling `BARCODE_LOOKUP_PROVIDER` requires adding the `edge` network back to
-the `web` service in `docker-compose.yml`. That is deliberately a change an
-operator has to make and a reviewer can see, rather than a capability that is
-always present and merely unused. DNS rebinding in the lookup path is closed:
-the name is resolved once, validated, and the connection is made to that
-validated address (CONTROL-1.3.6). The `edge` change remains the gate, and #92
-replaces it with an egress-only helper container.
+Barcode lookup needs outbound HTTPS, and `web` does not get it. A small helper container,
+`lookup`, is the only service besides `caddy` on `edge`: it runs the same image with another
+command (`python -m egress.helper`), holds no secrets, database access or user data, answers one
+question for one operator-chosen provider, and makes its request to a validated, pinned address
+with timeouts, a size cap and redirects refused. `web` asks it over `internal`. `web` still has
+no `edge` network, so a request-forgery bug in `web` has nowhere to go; `tools/tests/test_compose_egress.py`
+fails if that changes. The helper is opt-in (D-63).
 
 **`clamav` is the one exception that is not operator-opt-in.** It sits on its
 own `clamav_updates` network — a real route off the host, unlike every other

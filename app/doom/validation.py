@@ -168,29 +168,14 @@ TIMELINE_PAGE_SIZE = 40
 #:
 #: A code that fails this is REJECTED, never stored - a stored hostile value is
 #: only a delayed one.
-BARCODE_RE = re.compile(r"^[0-9]{8,14}$")
-BARCODE_MAX = 14
-
-#: Providers for the optional lookup. A dict in code, never a request
-#: parameter: the user supplies the barcode, never the destination (T-40).
-BARCODE_PROVIDERS = {
-    "openfoodfacts": {
-        "label": "Open Food Facts",
-        "url": "https://world.openfoodfacts.org/api/v2/product/{barcode}.json",
-        "note": "Open data, no account needed. Food and household goods.",
-    },
-    "upcitemdb": {
-        "label": "UPCitemdb (trial)",
-        "url": "https://api.upcitemdb.com/prod/trial/lookup?upc={barcode}",
-        "note": "General merchandise. Rate limited.",
-    },
-}
-
-#: Bounds on the outbound call. A hostile or merely broken upstream must not be
-#: able to hold a worker open or stream us out of memory (T-41).
-LOOKUP_CONNECT_TIMEOUT = 3.0
-LOOKUP_READ_TIMEOUT = 5.0
-LOOKUP_MAX_BYTES = 256 * 1024
+from egress.settings import (  # noqa: E402,F401  (the lookup constants live with the helper that uses them)
+    BARCODE_MAX,
+    BARCODE_PROVIDERS,
+    BARCODE_RE,
+    LOOKUP_CONNECT_TIMEOUT,
+    LOOKUP_MAX_BYTES,
+    LOOKUP_READ_TIMEOUT,
+)
 LOOKUP_RATE_LIMIT = "20 per hour"
 
 # ---------------------------------------------------------------------------

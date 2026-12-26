@@ -291,6 +291,9 @@ class Config:
     # code. It is not a URL, and no request can make it one: the user supplies
     # a barcode (a parameter), never a destination (T-40).
     BARCODE_LOOKUP_PROVIDER = os.environ.get("BARCODE_LOOKUP_PROVIDER", "").strip() or None
+    # Where the egress helper listens (#92), e.g. http://lookup:8081. Set, web asks the helper and
+    # needs no route off the host; unset, web would have to make the request itself.
+    BARCODE_LOOKUP_HELPER_URL = os.environ.get("BARCODE_LOOKUP_HELPER_URL", "").strip() or None
 
     # --- telemetry (opt-in, off by default) ---------------------------------
     # Empty means nothing is sent. See doom/telemetry.py for what is and is
