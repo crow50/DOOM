@@ -30,6 +30,9 @@ from dataclasses import dataclass
 from urllib.parse import quote, urlparse
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.connection import HTTPSConnection
+from urllib3.connectionpool import HTTPSConnectionPool
 
 from .. import validation as v
 
@@ -53,7 +56,7 @@ class ProductSuggestion:
     provider: str
 
 
-def _assert_public_address(hostname: str) -> None:
+def _assert_public_address(hostname: str) -> list[str]:
     """Refuse hosts that resolve anywhere internal.
 
     Even with the destination pinned in code, DNS is not ours. A provider whose
@@ -68,9 +71,10 @@ def _assert_public_address(hostname: str) -> None:
     (100.64.0.0/10: carrier-grade NAT, Tailscale) sets no flag, while
     multicast and 64:ff9b::/96 count as global.
 
-    KNOWN LIMITATION: this resolves and then lets requests connect, which
-    leaves a DNS-rebinding window between the two. Closing it fully needs a
-    transport adapter pinned to the validated IP. Recorded rather than hidden.
+    Returns the validated addresses. The caller connects to one of **these**
+    (``_pinned_session``) rather than letting the transport resolve the name a
+    second time, which is what closes the DNS-rebinding window between checking
+    and connecting (CONTROL-1.3.6).
     """
     try:
         infos = socket.getaddrinfo(hostname, 443, proto=socket.IPPROTO_TCP)
@@ -98,6 +102,48 @@ def _assert_public_address(hostname: str) -> None:
             raise LookupUnavailable(
                 "the lookup provider resolved to an internal address"
             )
+    return [info[4][0] for info in infos]
+
+
+class _PinnedAdapter(HTTPAdapter):
+    """Connects to one address that was already validated, whatever DNS says now.
+
+    The URL keeps the provider's hostname, so the TLS handshake still sends it as
+    the server name and the certificate is still checked against it. Only the
+    socket's destination is replaced. A second DNS answer, however it changes,
+    is never asked for.
+    """
+
+    def __init__(self, address: str, **kwargs):
+        self._address = address
+        super().__init__(**kwargs)
+
+    def init_poolmanager(self, connections, maxsize, block=False, **pool_kwargs):
+        super().init_poolmanager(connections, maxsize, block=block, **pool_kwargs)
+        address = self._address
+
+        class _Connection(HTTPSConnection):
+            def __init__(self, host, *args, **kwargs):
+                # The TLS server name (and so the certificate check) stays the provider's
+                # hostname; only the address the socket dials is replaced.
+                kwargs.setdefault("server_hostname", host)
+                super().__init__(host, *args, **kwargs)
+                self._dns_host = address
+
+        class _Pool(HTTPSConnectionPool):
+            ConnectionCls = _Connection
+
+        self.poolmanager.pool_classes_by_scheme = {
+            **self.poolmanager.pool_classes_by_scheme, "https": _Pool,
+        }
+
+
+def _pinned_session(address: str) -> requests.Session:
+    session = requests.Session()
+    # No proxy from the environment: a proxy would resolve and connect for us.
+    session.trust_env = False
+    session.mount("https://", _PinnedAdapter(address))
+    return session
 
 
 def _read_capped(response: requests.Response) -> bytes:
@@ -154,10 +200,10 @@ def lookup_barcode(barcode: str, provider_key: str) -> ProductSuggestion:
     # segment even if the regex above were ever loosened.
     url = provider["url"].format(barcode=quote(barcode, safe=""))
     hostname = urlparse(url).hostname
-    _assert_public_address(hostname)
+    addresses = _assert_public_address(hostname)
 
     try:
-        response = requests.get(
+        response = _pinned_session(addresses[0]).get(
             url,
             timeout=(v.LOOKUP_CONNECT_TIMEOUT, v.LOOKUP_READ_TIMEOUT),
             # THE critical flag. A redirect is exactly how a pinned host turns
@@ -166,7 +212,10 @@ def lookup_barcode(barcode: str, provider_key: str) -> ProductSuggestion:
             # chooses the real destination.
             allow_redirects=False,
             stream=True,
-            headers={"Accept": "application/json", "User-Agent": "DOOM-inventory/1.0"},
+            # Host is set by hand because the connection now dials an address, and the
+            # provider routes by this header.
+            headers={"Accept": "application/json", "User-Agent": "DOOM-inventory/1.0",
+                     "Host": hostname},
         )
     except requests.RequestException as exc:
         raise LookupUnavailable("the lookup provider did not respond") from exc
