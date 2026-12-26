@@ -15,7 +15,6 @@ on:
   push:
     branches:
       - main
-      - ci/84-multiarch-publish  # TEMPORARY: proves the run before merge; removed in the next commit
     tags:
       - 'v*.*.*'
 

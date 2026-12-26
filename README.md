@@ -202,8 +202,8 @@ already names the test behind each control.
 runs it). That claim is the CI result, not an intention: the whole test job (the
 suite, `verify-db-roles`, `verify-secrets`, `verify-internal-tls`, the audit chain
 check) and the backup restore drill pass on each platform on every change (D-65).
-Other platforms and operating systems are not claimed. Published images are amd64
-only for now.
+Other platforms and operating systems are not claimed. The published images
+(`doom-organizer`, `doom-db`, `doom-clamav`) are multi-arch indexes for both.
 
 **Ports.** Defaults are 8080/8443 so the stack starts under rootless Docker,
 which refuses to bind below 1024. On a rootful daemon, set `HTTP_PORT=80`

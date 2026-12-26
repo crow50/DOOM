@@ -2701,3 +2701,19 @@ with `apk upgrade`; the no-fix findings would still need an exception).
   are not added. A red arm64 row therefore does not block a merge by itself, and a platform that stays red should come out of the README, not be explained away.
 - **Not covered:** the browser smoke test stays on amd64 (it needs Playwright's Chromium, and it tests the app, not the platform), and the image scans run on the amd64 build.
 
+## D-66 - Images are published as multi-arch indexes built natively, one runner per architecture (#84)
+
+**Status: Accepted, 2026-12-26** (#84; follows D-65).
+
+- **Native, not emulated.** The app, `db` and `clamav` images are each built once per platform on a runner of that architecture (`ubuntu-latest`, and the hosted `ubuntu-24.04-arm`), pushed by
+  digest with no tag, and then joined by a merge job into one image index carrying the branch and sha tags. Emulation would have run the app's compiled wheels and `apk` steps under QEMU for
+  many minutes; the arm64 runner builds in about the time amd64 does (app 102 s against 101 s).
+- **The merge fails unless it finds exactly two digests**, so a missing platform cannot publish a single-platform image under a name that claims both.
+- **`build-and-push` keeps its name**, because the tag ruleset requires that check. On a branch it makes the app index; on a tag it promotes the reviewed image exactly as before.
+  Nothing else runs on a tag, so the release gate is unchanged.
+- **Proved before merging** by pushing this branch with a temporary trigger: the run was green and `docker buildx imagetools inspect` showed `linux/amd64` and `linux/arm64` on all three
+  indexes (the `unknown/unknown` entries are BuildKit's provenance attestations).
+- **What this does not do:** the release candidate (`docs/security/release-candidate.json`) still names a single-platform image id for the app, and `db` and `clamav` are not in it; that is
+  slice B of #80, which has to decide what the reviewed identity of an index is (its digest, plus an image id per platform). The scans still run on the amd64 build. New GHCR packages
+  start private, so check each one's visibility if the bundle is to be pulled without a login.
+
