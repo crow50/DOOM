@@ -2688,3 +2688,16 @@ part for `caddy` and `redis` was decided by the agent that built this, not by th
 with `apk upgrade`; the no-fix findings would still need an exception).
 
 **Not done:** scanning the helper (it is the app image, D-63, so it is covered); multi-arch scanning (#84).
+
+## D-65 - The certified platforms are Linux amd64 and arm64, and a platform is certified by its CI row (#84)
+
+**Status: Accepted, 2026-12-26** (#84; the owner's pick of 2026-12-24: a free hosted arm64 runner is acceptable, a self-hosted one is not).
+
+- **Certification is the test passing on the platform.** The `test` job (the suite, `verify-db-roles`, `verify-secrets`, `verify-internal-tls`, `audit-verify`) and the
+  `restore-drill` job run as a matrix over `ubuntu-latest` (amd64) and GitHub's hosted `ubuntu-24.04-arm` (arm64), which is free for a public repository. `fail-fast`
+  is off so each row reports on its own. The first run on arm64 was green on both jobs (test 298 s, restore drill 200 s, against 281 s and 224 s on amd64).
+- **The README claims exactly the rows that are green** (amd64, arm64) and says published images are amd64 only until they are published multi-arch (the next slice of #84).
+- **Not required checks.** The branch ruleset requires `sbom-scan`, `trivy-scan` and the secret and code scans; `test` and `restore-drill` never were, and the renamed rows
+  are not added. A red arm64 row therefore does not block a merge by itself, and a platform that stays red should come out of the README, not be explained away.
+- **Not covered:** the browser smoke test stays on amd64 (it needs Playwright's Chromium, and it tests the app, not the platform), and the image scans run on the amd64 build.
+
