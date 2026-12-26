@@ -111,6 +111,10 @@ ROUTE_ACCESS: dict[str, str | dict[str, str]] = {
     "items.batch_checkout": "edit",
     "items.check_in": "edit",
     "checkouts.index": "view",
+    "imports.index": "edit",
+    "imports.template": "edit",
+    "imports.preview": "edit",
+    "imports.commit": "edit",
     "items.barcode_lookup": "edit",
     "items.delete": "delete",
     # The trash: anyone who can see the workspace can see what is in it; putting an item

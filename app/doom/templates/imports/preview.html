@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Check the import - DOOM{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Check the import</h1>
+</div>
+
+<section class="panel">
+  <p>
+    {{ total }} {{ 'row' if total == 1 else 'rows' }} read.
+    {% if bad %}
+      <strong>{{ bad }} {{ 'has' if bad == 1 else 'have' }} problems, so nothing will be imported.</strong>
+      Fix the file and check it again.
+    {% else %}
+      Every row passes the same checks as an item typed in by hand.
+    {% endif %}
+  </p>
+  {% if ignored %}
+    <p class="muted small">Ignored columns: {{ ignored|join(', ') }}.</p>
+  {% endif %}
+
+  {% if failed %}
+    <h2>Problems</h2>
+    <ul class="list">
+      {% for row in failed[:100] %}
+        <li>
+          <strong>Line {{ row.number }}</strong>
+          <span>{{ row.errors|join(' ') }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+    {% if failed|length > 100 %}<p class="muted small">Showing the first 100 of {{ failed|length }} rows with problems.</p>{% endif %}
+  {% endif %}
+
+  <h2>Rows</h2>
+  <ul class="list">
+    {% for row in rows %}
+      <li>
+        <span class="muted small">{{ row.number }}</span>
+        <strong>{{ row.values.name }}</strong>
+        <span class="muted small">x{{ row.values.quantity or 1 }}</span>
+        {% if row.values.location %}<span class="muted small">in {{ row.values.location }}</span>{% endif %}
+        {% if row.errors %}<span class="badge badge-overdue">problem</span>{% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+  {% if total > rows|length %}<p class="muted small">Showing the first {{ rows|length }} of {{ total }} rows.</p>{% endif %}
+
+  <div class="actions">
+    {% if not bad %}
+      {# The file travels back as text and is read and checked again in full; nothing
+         the preview showed is trusted. #}
+      <form method="post" action="{{ url_for('imports.commit') }}">
+        {{ form.hidden_tag() }}
+        <textarea name="csv_text" hidden>{{ text }}</textarea>
+        <button class="button" type="submit">Import {{ total }} {{ 'item' if total == 1 else 'items' }}</button>
+      </form>
+    {% endif %}
+    <a class="button button-quiet" href="{{ url_for('imports.index') }}">Choose another file</a>
+  </div>
+</section>
+{% endblock %}

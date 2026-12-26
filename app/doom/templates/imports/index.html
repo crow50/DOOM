@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Import items - DOOM{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Import items</h1>
+</div>
+
+<section class="panel">
+  <p>
+    Bring items in from a CSV file instead of retyping them. You see every row checked
+    before anything is written, and a file with any problem imports nothing.
+  </p>
+  <p>
+    Columns: <strong>name</strong> (required), quantity (default 1), description, barcode
+    (8 to 14 digits) and location. A location is an existing one, written as the location
+    picker shows it, for example <code>Garage / Shelf 2</code>; leave it blank for unassigned.
+    Import never creates locations, and never fetches pictures or documents from a link: add
+    those to each item afterwards.
+  </p>
+  <p><a href="{{ url_for('imports.template') }}">Download a template</a>. Up to {{ max_rows }} rows and {{ max_kb }} KB per file.</p>
+
+  <form method="post" enctype="multipart/form-data" action="{{ url_for('imports.preview') }}">
+    {{ form.hidden_tag() }}
+    <input class="input" type="file" name="file" accept=".csv,text/csv" required
+           aria-label="Choose a CSV file">
+    <button class="button" type="submit">Check the file</button>
+  </form>
+</section>
+{% endblock %}

@@ -45,6 +45,10 @@ MINIMUM_ROLE = {
 
     ("items.index", "GET"): "read_only",
     ("checkouts.index", "GET"): "read_only",
+    ("imports.index", "GET"): "member",
+    ("imports.template", "GET"): "member",
+    ("imports.preview", "POST"): "member",
+    ("imports.commit", "POST"): "member",
     ("items.detail", "GET"): "read_only",
     ("items.create", "GET"): "member",
     ("items.create", "POST"): "member",
