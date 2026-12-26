@@ -22,6 +22,7 @@ cryptography
 
 # --- content handling ---
 Pillow
+pypdf
 python-magic
 qrcode
 
