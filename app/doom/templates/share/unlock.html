@@ -29,5 +29,15 @@
   {{ form.open(class="button") }}
 </form>
 
+{% if form.token.errors %}
+{% if not current_user.is_authenticated %}
+<p class="muted small" id="share-signin-hint">
+  Your own label? You are not signed in at <strong>{{ request.host }}</strong>, and signing in at
+  another address does not carry over to this one. <a href="{{ url_for('auth.login') }}">Sign in here</a>,
+  then scan the label again and it opens without a code.
+</p>
+{% endif %}
+{% endif %}
+
 <script src="{{ url_for('static', filename='js/share-unlock.js') }}" defer></script>
 {% endblock %}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import kind_badge, empty_state %}
+{% from "_macros.html" import kind_badge, empty_state, pick_buttons, label_bar %}
 {% block title %}Locations - DOOM{% endblock %}
 
 {% macro tree(nodes) %}
@@ -10,7 +10,7 @@
         <div class="tree-row">
           {% if can('edit') %}
             <input class="batch-select" type="checkbox" name="location" value="{{ node.id }}"
-                   form="print-labels" aria-label="Select {{ node.name }} for printing">
+                   form="label-bar" aria-label="Select {{ node.name }} for printing">
           {% endif %}
           <a class="tree-link" href="{{ url_for('locations.detail', location_id=node.id) }}">
             {{ node.name }}
@@ -41,18 +41,21 @@
 {% block content %}
 <div class="page-head">
   <h1>Locations</h1>
-  {% if can('edit') %}<a class="button" href="{{ url_for('locations.create') }}">New location</a>{% endif %}
+  <div class="actions">
+    {% if roots %}{{ pick_buttons() }}{% endif %}
+    {% if can('edit') %}<a class="button" href="{{ url_for('locations.create') }}">New location</a>{% endif %}
+  </div>
 </div>
 
 {% if roots %}
   <section class="panel">
     {{ tree(roots) }}
+    {{ label_bar() }}
     {% if can('edit') %}
-      {# Pick the places to print labels for (#303). A GET: the sheet reads ?location= and
-         looks each one up as the person's own. #}
-      <form id="print-labels" class="batch-bar" method="get" action="{{ url_for('labels.sheet') }}">
-        <button class="button button-small button-quiet" type="submit">Print labels for ticked</button>
-      </form>
+      {# Without script there is no label mode, so the ticks stay on show and this button sends them (#303). #}
+      <noscript>
+        <p><button class="button button-small button-quiet" type="submit" form="label-bar">Print labels for ticked</button></p>
+      </noscript>
     {% endif %}
   </section>
 {% else %}
@@ -79,4 +82,8 @@
     </p>
   </section>
 {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/pick-mode.js') }}"></script>
 {% endblock %}

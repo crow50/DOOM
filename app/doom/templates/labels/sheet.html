@@ -15,13 +15,35 @@
       {{ labels|length }} label{{ 's' if labels|length != 1 }} queued.
     </p>
     {{ base_url_note(base_notice) }}
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+      <p class="flash-{{ category }}" role="status">{{ message }}</p>
+    {% endfor %}
     {% if private_names %}
       <p class="sheet-private">
         {{ private_names|length }} of these {{ 'is' if private_names|length == 1 else 'are' }} not shared:
         {{ private_names[:8]|join(', ') }}{% if private_names|length > 8 %} and {{ private_names|length - 8 }} more{% endif %}.
         Scanning one opens it for a signed-in member of this workspace. For anyone else it leads nowhere
-        until sharing is turned on from its Label &amp; sharing page.
+        until sharing is turned on.
       </p>
+      {% if can('share') %}
+        {# Turn sharing on for just these, here (CONTROL-7.5.3: the password is asked again). #}
+        <form class="sheet-share" method="post" action="{{ url_for('labels.share_sheet') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="back" value="{{ back_url }}">
+          {% for id in picked.location %}<input type="hidden" name="location" value="{{ id }}">{% endfor %}
+          {% for id in picked.item %}<input type="hidden" name="item" value="{{ id }}">{% endfor %}
+          <label for="sheet-share-password">Your password</label>
+          <input id="sheet-share-password" type="password" name="current_password" required
+                 autocomplete="current-password">
+          <button type="submit">Turn sharing on for {{ private_names|length }} label{{ 's' if private_names|length != 1 }}</button>
+          <p class="sheet-hint">
+            Anyone holding the link can then open {{ 'it' if private_names|length == 1 else 'them' }},
+            with no PIN and no end date. Add either later from a label's own Label &amp; sharing page.
+          </p>
+        </form>
+      {% else %}
+        <p class="sheet-hint">Turning sharing on needs the manager role or above.</p>
+      {% endif %}
     {% endif %}
     {% for noun, shown, total in node_types if total > shown %}
       <p>{{ count_of(shown, total, noun, showing="Showing") }}; {{ total - shown }} left off.</p>

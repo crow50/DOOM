@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import read_only_note, breadcrumb, kind_badge, field, empty_state, attachments_panel, history_panel, links_panel, photo_adder, quick_checkout, holder_datalist, batch_select, batch_bar %}
+{% from "_macros.html" import read_only_note, breadcrumb, kind_badge, field, empty_state, attachments_panel, history_panel, links_panel, photo_adder, quick_checkout, holder_datalist, batch_select, batch_bar, pick_buttons, label_bar %}
 {% block title %}{{ location.name }} - DOOM{% endblock %}
 
 {% block content %}
@@ -36,6 +36,7 @@
   <div class="panel-head">
     <h2>Inside</h2>
     <div class="actions">
+      {% if children or items %}{{ pick_buttons(checkout=items|length > 0) }}{% endif %}
       {% if can('edit') %}
       <a class="button button-small" href="{{ url_for('locations.create', parent=location.id) }}">Add sublocation</a>
       <a class="button button-small" href="{{ url_for('items.quick', into=location.id) }}">Add item</a>
@@ -77,9 +78,10 @@
     </ul>
   {% endif %}
 
-  {# Items and places share one bar: check out the ticked items, or print labels for any ticked (#303). #}
+  {# Items and places share the ticks: check out the ticked items, or print labels for any ticked (#303, D-72). #}
   {% if items or children %}
     {{ batch_bar(request.full_path.rstrip("?"), checkout=items|length > 0) }}
+    {{ label_bar() }}
   {% endif %}
 
   {% if not children and not items %}
@@ -108,4 +110,5 @@
 
 {% block scripts %}
   <script src="{{ url_for('static', filename='js/photo-add.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/pick-mode.js') }}"></script>
 {% endblock %}

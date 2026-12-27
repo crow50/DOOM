@@ -19,4 +19,11 @@
   </div>
   {{ form.submit(class="button") }}
 </form>
+{% if not current_user.is_authenticated %}
+<p class="muted small" id="share-signin-hint">
+  Your own label? You are not signed in at <strong>{{ request.host }}</strong>, and signing in at
+  another address does not carry over to this one. <a href="{{ url_for('auth.login') }}">Sign in here</a>,
+  then scan the label again and it opens without a code.
+</p>
+{% endif %}
 {% endblock %}
