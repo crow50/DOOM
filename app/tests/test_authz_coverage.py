@@ -143,6 +143,7 @@ SCOPING: dict[str, str] = {
     "account.two_factor_confirm": NO_OBJECT,
     "account.two_factor_disable": NO_OBJECT,
     "account.regenerate_recovery_codes": NO_OBJECT,
+    "account.delete": NO_OBJECT,
 
     # The token is the credential (T-36). Unauthenticated by design, and the
     # response is built from a reduced dict with no owner in it.

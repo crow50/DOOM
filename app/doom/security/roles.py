@@ -93,6 +93,7 @@ ROUTE_ACCESS: dict[str, str | dict[str, str]] = {
     "account.two_factor_confirm": SELF,
     "account.two_factor_disable": SELF,
     "account.regenerate_recovery_codes": SELF,
+    "account.delete": SELF,
 
     "locations.index": "view",
     "locations.detail": "view",

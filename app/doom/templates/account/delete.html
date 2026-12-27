@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Delete your account - DOOM{% endblock %}
+
+{% block content %}
+{# The deliberate second step before something that cannot be undone (#304, D-73). A page, not a
+   dialog: the CSP allows no inline script and this has to work with JavaScript off. #}
+<section class="panel panel-narrow panel-danger">
+  <h1>Delete your account?</h1>
+
+  <h2>What goes</h2>
+  <ul class="list">
+    <li>Your username, password, email, display name, two-factor setup and recovery codes, and every
+      device you are signed in on. The account can never sign in again.</li>
+    {% for gone in plan.erased %}
+      <li>The workspace <strong>{{ gone.workspace.name }}</strong>, because you are the only member:
+        {{ gone.items }} item{{ 's' if gone.items != 1 }},
+        {{ gone.locations }} location{{ 's' if gone.locations != 1 }} and
+        {{ gone.files }} file{{ 's' if gone.files != 1 }}, with no way back.</li>
+    {% endfor %}
+  </ul>
+
+  <h2>What stays</h2>
+  <ul class="list">
+    {% for workspace in plan.left %}
+      <li>The workspace <strong>{{ workspace.name }}</strong> and everything in it. You stop being a member;
+        what you added there stays with the workspace.</li>
+    {% endfor %}
+    <li>The activity record keeps the username you had, so the history still reads. Nothing else about you
+      is kept.</li>
+  </ul>
+
+  <form method="post" action="{{ url_for('account.delete') }}">
+    {{ form.hidden_tag() }}
+    <div class="field">
+      {{ form.current_password.label }}
+      {{ form.current_password(class="input", autofocus=true) }}
+      <p class="field-hint">Asked again because this cannot be undone.</p>
+    </div>
+    <div class="actions">
+      <button class="button button-danger" type="submit">Delete my account</button>
+      <a class="button button-quiet" href="{{ url_for('account.profile') }}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

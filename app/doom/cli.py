@@ -122,6 +122,45 @@ def register_cli(app: Flask) -> None:
         db.session.commit()
         click.echo(f"Password updated for {name}. All sessions invalidated.")
 
+    @app.cli.command("delete-account")
+    @click.argument("username")
+    @click.option("--yes", is_flag=True, help="Do it without asking.")
+    def delete_account_command(username: str, yes: bool) -> None:
+        """Delete an account: erase the identity, keep the history (#304, D-73).
+
+        Removes the username, password, email, second factor and every session, and the
+        account can never sign in again. What the person added to a workspace stays with
+        the workspace, and the audit trail keeps the name it was written under. A
+        workspace where they were the only member goes with them, files included. Refused,
+        with nothing changed, while they are the only owner of a workspace that has other
+        members: make someone else an owner first.
+        """
+        from .security.account_deletion import AccountBlocked, delete_account, plan_for
+
+        user = _user_or_fail(username)
+        name = user.username
+        plan = plan_for(user)
+        if plan.blocked:
+            names = ", ".join(f"{w.name!r}" for w in plan.blocked)
+            click.echo(f"Refused: {name} is the only owner of {names}, which has other members.")
+            click.echo("Make someone else an owner (or remove the members) and run this again.")
+            raise SystemExit(1)
+        for gone in plan.erased:
+            click.echo(
+                f"Goes with the account: workspace {gone.workspace.name!r} "
+                f"({gone.items} items, {gone.locations} locations, {gone.files} files)."
+            )
+        for workspace in plan.left:
+            click.echo(f"Left in place: workspace {workspace.name!r} (they stop being a member).")
+        if not yes:
+            click.confirm(f"Delete the account {name}? This cannot be undone.", abort=True)
+        try:
+            delete_account(user, how="by the operator")
+        except AccountBlocked as exc:     # someone changed a role while this was open
+            click.echo(f"Refused: {exc}")
+            raise SystemExit(1) from exc
+        click.echo(f"Deleted {name}. The history stays; the identity is gone.")
+
     @app.cli.command("issue-reset-code")
     @click.argument("username")
     def issue_reset_code(username: str) -> None:

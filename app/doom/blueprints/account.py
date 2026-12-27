@@ -23,7 +23,7 @@ from flask import (
     Blueprint, Response, current_app, flash, redirect, render_template, request,
     session as flask_session, url_for,
 )
-from flask_login import current_user, login_required
+from flask_login import current_user, login_required, logout_user
 from sqlalchemy import func, select
 
 from .. import validation as v
@@ -32,6 +32,7 @@ from ..build_info import build_info
 from ..extensions import db
 from ..forms import (
     ChangePasswordForm,
+    StepUpForm,
     ProfileForm,
     RevokeSessionForm,
     TotpConfirmForm,
@@ -40,6 +41,7 @@ from ..forms import (
 )
 from ..models import Attachment, AuditLog, Item, Location, UserSession, utcnow
 from ..workspaces import current_workspace_id
+from ..security.account_deletion import AccountBlocked, delete_account, plan_for
 from ..security.audit import chain_head_hash, record_audit
 from ..security.authz import coerce_uuid
 from ..security.revocation import end_sessions
@@ -534,3 +536,44 @@ def _sign_out_other_sessions() -> None:
         current_user, action="other_sessions_ended",
         keep=coerce_uuid(mine) if mine else None, audit_empty=False,
     )
+
+
+@bp.route("/delete", methods=["GET", "POST"])
+@login_required
+def delete():
+    """Delete this account: erase the identity, keep the history (#304, D-73).
+
+    A page first, because this cannot be undone: it says what goes (the workspaces
+    where this person is the only member, with their data), what stays (everything
+    they added to a workspace that has other people in it, and the audit trail), and
+    asks for the password again (CONTROL-7.5.3). While the person is the only owner of
+    a workspace that has other members the page says so and offers nothing to press:
+    someone else has to be made an owner first.
+    """
+    plan = plan_for(current_user)
+
+    if request.method == "GET":
+        if plan.blocked:
+            return render_template("account/delete_blocked.html", blocked=plan.blocked)
+        return render_template("account/delete.html", plan=plan, form=StepUpForm())
+
+    form = StepUpForm()
+    again = redirect(url_for("account.delete"))
+    if not form.validate_on_submit():
+        flash("Enter your password to delete the account. Nothing was changed.", "error")
+        return again
+    if not reauthenticate(form.current_password.data, action="account_delete_denied"):
+        flash("That is not your password. Nothing was changed.", "error")
+        return again
+
+    try:
+        delete_account(current_user._get_current_object(), how="by the person")
+    except AccountBlocked:
+        db.session.rollback()
+        flash("You are the only owner of a workspace that has other members. Nothing was changed.", "error")
+        return again
+
+    logout_user()
+    flask_session.clear()
+    flash("Your account was deleted. What you added to shared workspaces stays with them.", "info")
+    return redirect(url_for("auth.login"))
