@@ -47,6 +47,10 @@
     <ul class="list">
       {% for child in children %}
         <li>
+          {% if can('edit') %}
+            <input class="batch-select" type="checkbox" name="location" value="{{ child.id }}"
+                   form="batch-checkout" aria-label="Select {{ child.name }} for printing">
+          {% endif %}
           <a href="{{ url_for('locations.detail', location_id=child.id) }}">{{ child.name }}</a>
           {{ kind_badge(child.kind) }}
         </li>
@@ -71,7 +75,11 @@
         </li>
       {% endfor %}
     </ul>
-    {{ batch_bar(request.full_path.rstrip("?")) }}
+  {% endif %}
+
+  {# Items and places share one bar: check out the ticked items, or print labels for any ticked (#303). #}
+  {% if items or children %}
+    {{ batch_bar(request.full_path.rstrip("?"), checkout=items|length > 0) }}
   {% endif %}
 
   {% if not children and not items %}
