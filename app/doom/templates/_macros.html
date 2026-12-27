@@ -237,11 +237,8 @@
                 {% endif %}
               {% endif %}
               {% if can('delete') %}
-              <form class="inline-form" method="post"
-                    action="{{ url_for('files.delete', attachment_id=a.id) }}">
-                {{ confirm_form.hidden_tag() }}
-                <button class="linkish danger" type="submit">remove</button>
-              </form>
+                {# A page that asks first: removing a file cannot be undone (#302). #}
+                <a class="linkish danger" href="{{ url_for('files.delete', attachment_id=a.id) }}">remove</a>
               {% endif %}
             </figcaption>
           </figure>

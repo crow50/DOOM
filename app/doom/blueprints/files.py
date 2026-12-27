@@ -20,6 +20,7 @@ from flask import (
     flash,
     jsonify,
     redirect,
+    render_template,
     request,
     send_file,
     url_for,
@@ -278,18 +279,31 @@ def set_cover(attachment_id: uuid.UUID):
     return redirect(_back("item", item.id))
 
 
-@bp.route("/<uuid:attachment_id>/delete", methods=["POST"])
+@bp.route("/<uuid:attachment_id>/delete", methods=["GET", "POST"])
 @login_required
 def delete(attachment_id: uuid.UUID):
     attachment = get_owned_or_404(Attachment, attachment_id)
     form = ConfirmForm()
 
+    node_type = "item" if attachment.item_id else "location"
+    node_id = attachment.item_id or attachment.location_id
+
+    if request.method == "GET":
+        # The second step before a file is gone for good (#302). Reading it changes nothing.
+        return render_template(
+            "confirm.html", form=form, ask_password=False,
+            verb="Remove", subject=attachment.original_name,
+            consequences=[
+                f"{attachment.original_name} is removed from this {node_type}.",
+                "The file is deleted from the server. This cannot be undone.",
+            ],
+            action=url_for("files.delete", attachment_id=attachment.id),
+            cancel_url=_back(node_type, node_id),
+        )
+
     if not form.validate_on_submit():
         flash("That request could not be verified.", "error")
         return redirect(url_for("locations.index"))
-
-    node_type = "item" if attachment.item_id else "location"
-    node_id = attachment.item_id or attachment.location_id
 
     if attachment.item_id and attachment.kind == "photo":
         # Take the Item's row lock before counting, so two requests deleting its
