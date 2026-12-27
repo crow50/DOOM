@@ -108,6 +108,7 @@ SCOPING: dict[str, str] = {
 
     "labels.label": NODE,
     "labels.sheet": VETTED,
+    "labels.share_sheet": VETTED,               # get_owned_or_404 per id, then the password
     "labels.rotate": NODE,
 
     "links.add": NODE,

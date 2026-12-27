@@ -142,6 +142,7 @@ ROUTE_ACCESS: dict[str, str | dict[str, str]] = {
     # what leaves the workspace.
     "labels.sheet": "view",
     "labels.label": {"GET": "view", "POST": "share"},
+    "labels.share_sheet": "share",
     "labels.rotate": "share",
 }
 

@@ -82,15 +82,20 @@
    list by its form attribute, because a row already holds forms of its own and
    forms cannot nest. #}
 {% macro batch_select(item) %}
+{% if can('edit') %}
   <input class="batch-select" type="checkbox" name="item_id" value="{{ item.id }}"
          form="batch-checkout" aria-label="Select {{ item.display_name }}">
+{% endif %}
 {% endmacro %}
 
 
 {% macro batch_bar(next_url, checkout=True) %}
 {% if can('edit') %}
-  <form id="batch-checkout" class="batch-bar" method="post"
-        action="{{ url_for('items.batch_checkout') }}">
+  {# With script, this bar stays out of sight until "Check out several" is pressed, and its
+     own print button is replaced by label mode (pick-mode.js). Without script it is the
+     old always-visible bar, so nothing is lost. #}
+  <form id="batch-checkout" class="batch-bar pick-bar" method="post"
+        action="{{ url_for('items.batch_checkout') }}" data-pick-bar="checkout">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="next" value="{{ next_url }}">
     {% if checkout %}
@@ -101,8 +106,35 @@
     {% endif %}
     {# The same ticked boxes, a different action: a sheet of labels for them (#303). The holder
        box is required for checkout only, hence formnovalidate. #}
-    <button class="button button-small button-quiet" type="submit" formnovalidate
+    <button class="button button-small button-quiet batch-print" type="submit" formnovalidate
             formaction="{{ url_for('labels.sheet') }}">Print labels for ticked</button>
+    <button class="button button-small button-quiet" type="button" data-pick-cancel hidden>Cancel</button>
+  </form>
+{% endif %}
+{% endmacro %}
+
+
+{# Label mode (D-72). Browsing shows no tick boxes. "Print labels" turns them on and
+   raises a bar at the foot of the screen: "Print N labels" and Cancel. The ticks
+   themselves stay where each page puts them; pick-mode.js shows and hides them and
+   builds the sheet address from whatever is ticked. #}
+{% macro pick_buttons(checkout=False) %}
+{% if can('edit') %}
+  <button class="button button-quiet" type="button" data-pick-start="labels" hidden>Print labels</button>
+  {% if checkout %}
+  <button class="button button-quiet" type="button" data-pick-start="checkout" hidden>Check out several</button>
+  {% endif %}
+{% endif %}
+{% endmacro %}
+
+
+{% macro label_bar() %}
+{% if can('edit') %}
+  <form id="label-bar" class="batch-bar pick-bar" method="get" action="{{ url_for('labels.sheet') }}"
+        data-pick-bar="labels" aria-label="Print labels" hidden>
+    <span class="muted" data-pick-hint>Tick what to print.</span>
+    <button class="button" type="submit" data-pick-print disabled>Print 0 labels</button>
+    <button class="button button-quiet" type="button" data-pick-cancel>Cancel</button>
   </form>
 {% endif %}
 {% endmacro %}

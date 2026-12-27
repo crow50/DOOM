@@ -36,7 +36,7 @@ from ..security.audit import record_audit
 from ..security.authz import get_owned_or_404
 from ..security.passwords import hash_share_pin
 from ..security.reauth import reauthenticate
-from ..security.redirects import safe_referrer_path
+from ..security.redirects import is_safe_redirect, safe_referrer_path
 
 logger = logging.getLogger(__name__)
 
@@ -295,16 +295,91 @@ def sheet():
     # Send the user back where they came from rather than always to the
     # location list - the sheet is reachable from a location, an item, or a
     # label page. The referrer is validated against PUBLIC_BASE_URL and
-    # reduced to a relative path before use.
+    # reduced to a relative path before use. Turning sharing on from the sheet
+    # reloads it, which would make the referrer the sheet itself, so that route
+    # hands the original address back as ?back= (same allowlist as any next).
+    back = request.values.get("back")
     return render_template(
-        "labels/sheet.html", labels=labels, back_url=safe_referrer_path(),
+        "labels/sheet.html", labels=labels,
+        back_url=back if is_safe_redirect(back) else safe_referrer_path(),
         base_notice=base_url_notice(),
         private_names=[label["name"] for label in labels if not label["shared"]],
+        # What the "turn sharing on" form posts back: the same picks, each one
+        # looked up as the person's own again when it is used.
+        picked={
+            "location": [str(i) for i in location_ids],
+            "item": [str(i) for i in item_ids],
+        },
+        share_form=StepUpForm(),
         node_types=(
             ("location", len(location_ids), len(requested_locations)),
             ("item", len(item_ids), len(requested_items)),
         ),
     )
+
+
+@bp.route("/sheet/share", methods=["POST"])
+@login_required
+def share_sheet():
+    """Turn sharing on for the labels on a sheet that are not shared yet.
+
+    The sheet warns that unshared labels lead nowhere for anyone but a signed-in member,
+    and used to send the person to each node's own page to fix that. This does it for
+    the ones on the sheet in one step, with the same safeguards as the single switch:
+    the password is asked again (CONTROL-7.5.3), every id is looked up as the person's
+    own, and each node gets its own audit row. No PIN and no expiry are set; those stay
+    on the node's own Label & sharing page. Nodes already shared are left exactly as
+    they are, so their PIN and expiry survive.
+    """
+    form = StepUpForm()
+    locations = request.form.getlist("location")[:SHEET_MAX_PER_TYPE]
+    items = request.form.getlist("item")[:SHEET_MAX_PER_TYPE]
+    back = request.form.get("back")
+    back_to = redirect(url_for(
+        "labels.sheet", location=locations, item=items,
+        **({"back": back} if is_safe_redirect(back) else {}),
+    ))
+
+    if not (locations or items):
+        flash("Nothing was picked, so nothing was changed.", "info")
+        return redirect(url_for("locations.index"))
+    if not form.validate_on_submit():
+        flash("Enter your password to turn sharing on. Nothing was saved.", "error")
+        return back_to
+    # Resolved before the password is judged or anything is changed: one stranger's id
+    # in the list is a 404 for the whole request, as it is on the sheet.
+    nodes_picked = (
+        [("location", get_owned_or_404(Location, raw)) for raw in locations]
+        + [("item", get_owned_or_404(Item, raw)) for raw in items]
+    )
+    if not reauthenticate(form.current_password.data, action="share_enable_denied"):
+        flash("That is not your password. Nothing was saved.", "error")
+        return back_to
+
+    turned_on = 0
+    for node_type, node in nodes_picked:
+        if node.is_shared:
+            continue
+        ensure_label(node)
+        node.visibility = "shared"
+        node.share_expires_at = None
+        record_audit(
+            action="share_updated", object_type=node_type, object_id=str(node.id),
+            detail="shared, from the label sheet",
+        )
+        turned_on += 1
+    db.session.commit()
+
+    if turned_on:
+        flash(
+            f"Sharing is on for {turned_on} label{'s' if turned_on != 1 else ''}. Anyone "
+            "holding the link can open them, with no PIN and no end date. Add either from "
+            "a label's own Label & sharing page.",
+            "success",
+        )
+    else:
+        flash("Every label on this sheet was already shared.", "info")
+    return back_to
 
 
 @bp.route("/<node_type>/<uuid:node_id>/rotate", methods=["GET", "POST"])

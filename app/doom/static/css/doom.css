@@ -769,3 +769,14 @@ input[type="file"] { padding: 0.45rem; }
 /* ---------- the box a scan lands on (#276) ---------- */
 .who-has-it { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin: 0 0 1rem; }
 .who-has-it .input { flex: 1 1 12rem; min-width: 0; }
+
+/* Label mode (D-72): the bar for picking sits at the foot of the screen while a mode is on. */
+.pick-bar { justify-content: center; }
+.pick-bar[hidden] { display: none; }
+.picking .pick-bar:not([hidden]) {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; margin: 0;
+  padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+  background: var(--surface-2); border-top: 1px solid var(--line-strong);
+}
+.picking .pick-bar .button { min-height: 44px; }
+.picking main { padding-bottom: 7rem; }

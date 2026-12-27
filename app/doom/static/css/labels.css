@@ -65,6 +65,13 @@ body {
 /* The address warning on the sheet page, which does not load doom.css. */
 .sheet-toolbar .flash-warning { margin: 0.5rem 0; padding: 0.5rem 0.75rem; background: #fff4e0; border-left: 4px solid #b26a00; }
 .sheet-toolbar .sheet-private { margin: 0.5rem 0; color: #444; }
+.sheet-toolbar .flash-success, .sheet-toolbar .flash-info, .sheet-toolbar .flash-error { margin: 0.5rem 0; padding: 0.5rem 0.75rem; background: #fff; border-left: 4px solid #444; }
+.sheet-toolbar .flash-error { border-left-color: #a00; }
+.sheet-toolbar .sheet-share { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.5rem 0 1rem; }
+.sheet-toolbar .sheet-share input[type="password"] { min-height: 44px; padding: 0 0.5rem; font: inherit; }
+.sheet-toolbar .sheet-share button { min-height: 44px; padding: 0 1rem; font: inherit; }
+.sheet-toolbar .sheet-share .sheet-hint { flex: 1 1 100%; margin: 0; color: #444; }
+.sheet-toolbar .sheet-hint { color: #444; }
 .sheet-toolbar code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 
 @media print {

@@ -88,6 +88,7 @@ MINIMUM_ROLE = {
     ("labels.sheet", "POST"): "read_only",
     ("labels.label", "GET"): "read_only",
     ("labels.label", "POST"): "manager",
+    ("labels.share_sheet", "POST"): "manager",
     ("labels.rotate", "GET"): "manager",
     ("labels.rotate", "POST"): "manager",
 

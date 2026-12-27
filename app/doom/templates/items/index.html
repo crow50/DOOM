@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import empty_state, count_of, photo_adder, quick_checkout, holder_datalist, batch_select, batch_bar %}
+{% from "_macros.html" import empty_state, count_of, photo_adder, quick_checkout, holder_datalist, batch_select, batch_bar, pick_buttons, label_bar %}
 {% block title %}Items - DOOM{% endblock %}
 
 {% block content %}
@@ -7,6 +7,7 @@
 <div class="page-head">
   <h1>Items</h1>
   <div class="actions">
+    {% if items %}{{ pick_buttons(checkout=True) }}{% endif %}
     <a class="button button-quiet" href="{{ url_for('items.trash_view') }}">Trash</a>
     {% if can('edit') %}
     <a class="button button-quiet" href="{{ url_for('imports.index') }}">Import</a>
@@ -70,6 +71,7 @@
       {% endfor %}
     </ul>
     {{ batch_bar(request.full_path.rstrip("?")) }}
+    {{ label_bar() }}
   {% else %}
     {{ empty_state("Nothing found.") }}
   {% endif %}
@@ -78,4 +80,5 @@
 
 {% block scripts %}
   <script src="{{ url_for('static', filename='js/photo-add.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/pick-mode.js') }}"></script>
 {% endblock %}

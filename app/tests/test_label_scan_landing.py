@@ -184,17 +184,47 @@ class TestTheSheet:
 
 
 class TestPickingLabels:
-    def test_the_locations_page_has_boxes_and_a_print_button(self, client, alice, alice_bin):
+    """Label mode (D-72): ticks are written into each list, and pick-mode.js shows them only
+    while picking. The server side is the markup the script needs and the sheet address."""
+
+    def test_the_locations_page_has_boxes_a_button_and_a_bar(self, client, alice, alice_bin):
         login(client, "alice")
         text = client.get("/locations/").get_data(as_text=True)
-        assert re.search(rf'name="location" value="{alice_bin.id}"[^>]*form="print-labels"', text)
-        assert 'id="print-labels"' in text and "Print labels for ticked" in text
+        assert re.search(rf'name="location" value="{alice_bin.id}"[^>]*form="label-bar"', text)
+        assert 'data-pick-start="labels"' in text and ">Print labels<" in text
+        assert re.search(r'<form id="label-bar"[^>]*action="/labels/sheet"[^>]*method="get"|'
+                         r'<form id="label-bar"[^>]*method="get"[^>]*action="/labels/sheet"', text)
+        assert "Print 0 labels" in text and "data-pick-cancel" in text
+        assert "pick-mode.js" in text
 
-    def test_the_items_page_prints_the_boxes_it_already_has(self, client, alice, alice_item):
+    def test_the_label_bar_starts_hidden_and_there_is_no_print_everything_button(
+        self, client, alice, alice_bin,
+    ):
+        login(client, "alice")
+        text = client.get("/locations/").get_data(as_text=True)
+        assert re.search(r'<form id="label-bar"[^>]*\bhidden\b', text)
+        assert "everything inside" not in text.lower()
+
+    def test_the_items_page_has_both_modes(self, client, alice, alice_item):
         login(client, "alice")
         text = client.get("/items/").get_data(as_text=True)
-        assert re.search(r'formaction="/labels/sheet"', text)
-        assert "Print labels for ticked" in text
+        assert 'data-pick-start="labels"' in text and 'data-pick-start="checkout"' in text
+        assert 'id="label-bar"' in text and 'id="batch-checkout"' in text
+        assert re.search(rf'name="item_id" value="{alice_item.id}"[^>]*form="batch-checkout"', text)
+
+    def test_a_reader_gets_no_boxes_and_no_buttons(self, client, alice, alice_bin, alice_item):
+        from doom.models import WorkspaceMember
+        reader = make_user("reader")
+        db.session.add(WorkspaceMember(
+            workspace_id=workspace_id_for_user(alice.id), user_id=reader.id, role="read_only",
+        ))
+        db.session.commit()
+        login(client, "reader")
+        client.post("/workspaces/switch", data={"workspace_id": str(workspace_id_for_user(alice.id))})
+        for path in ("/items/", "/locations/", f"/locations/{alice_bin.id}"):
+            text = client.get(path).get_data(as_text=True)
+            assert "data-pick-start" not in text, path
+            assert 'class="batch-select"' not in text, path
 
 
 class TestPickingOnALocationPage:
@@ -209,19 +239,173 @@ class TestPickingOnALocationPage:
         text = client.get(f"/locations/{alice_bin.id}").get_data(as_text=True)
 
         assert re.search(rf'name="location" value="{child.id}"[^>]*form="batch-checkout"', text)
-        assert "Print labels for ticked" in text
+        assert 'data-pick-start="labels"' in text and 'id="label-bar"' in text
 
         sheet = client.post(
             "/labels/sheet", data={"location": str(child.id), "item_id": str(alice_item.id)},
         ).get_data(as_text=True)
         assert "2 labels queued" in sheet
+        # What label mode's bar submits: a GET with the same two names.
+        sheet = client.get(
+            f"/labels/sheet?location={child.id}&item_id={alice_item.id}",
+        ).get_data(as_text=True)
+        assert "2 labels queued" in sheet
 
-    def test_a_page_with_only_places_has_no_checkout_box(self, client, alice, alice_bin):
+    def test_a_page_with_only_places_offers_labels_but_no_checkout(self, client, alice, alice_bin):
         db.session.add(Location(owner_id=alice.id, kind="bin", name="Small box", depth=1, parent_id=alice_bin.id))
         db.session.commit()
         login(client, "alice")
 
         text = client.get(f"/locations/{alice_bin.id}").get_data(as_text=True)
 
-        assert "Print labels for ticked" in text
+        assert 'data-pick-start="labels"' in text
+        assert 'data-pick-start="checkout"' not in text
         assert "Check out ticked" not in text
+
+
+class TestSharingFromTheSheet:
+    def _pick(self, *nodes):
+        for node in nodes:
+            _label(node)
+        return {
+            "location": [str(n.id) for n in nodes if isinstance(n, Location)],
+            "item": [str(n.id) for n in nodes if isinstance(n, Item)],
+        }
+
+    def test_the_warning_has_a_form_to_turn_sharing_on_here(self, client, alice, alice_bin, alice_item):
+        login(client, "alice")
+        text = client.get(
+            f"/labels/sheet?location={alice_bin.id}&item={alice_item.id}"
+        ).get_data(as_text=True)
+        assert "2 of these are not shared" in text
+        assert 'action="/labels/sheet/share"' in text
+        assert "Turn sharing on for 2 labels" in text
+        assert 'type="password"' in text
+
+    def test_a_sheet_of_shared_labels_has_no_form(self, client, alice, alice_bin):
+        alice_bin.visibility = "shared"
+        _label(alice_bin)
+        login(client, "alice")
+        text = client.get(f"/labels/sheet?location={alice_bin.id}").get_data(as_text=True)
+        assert "/labels/sheet/share" not in text
+
+    def test_it_turns_sharing_on_for_the_unshared_ones_and_comes_back_to_the_sheet(
+        self, client, alice, alice_bin, alice_item,
+    ):
+        login(client, "alice")
+        picked = self._pick(alice_bin, alice_item)
+
+        response = client.post(
+            "/labels/sheet/share",
+            data={**picked, "current_password": "a-long-enough-passphrase", "back": "/items/"},
+        )
+
+        assert response.status_code == 302
+        assert response.headers["Location"].startswith("/labels/sheet?")
+        assert f"location={alice_bin.id}" in response.headers["Location"]
+        assert "back=/items/" in response.headers["Location"]
+        db.session.refresh(alice_bin)
+        db.session.refresh(alice_item)
+        assert alice_bin.is_shared and alice_item.is_shared
+        rows = db.session.scalars(
+            db.select(AuditLog).where(AuditLog.action == "share_updated")
+        ).all()
+        assert len(rows) == 2 and all("label sheet" in r.detail for r in rows)
+
+        page = client.get(response.headers["Location"], follow_redirects=False).get_data(as_text=True)
+        assert "Sharing is on for 2 labels" in page
+        assert "not shared" not in page
+        assert 'href="/items/"' in page      # Back to DOOM goes where the person started
+
+    def test_a_wrong_password_changes_nothing(self, client, alice, alice_bin):
+        login(client, "alice")
+        picked = self._pick(alice_bin)
+
+        response = client.post(
+            "/labels/sheet/share", data={**picked, "current_password": "not the password"},
+            follow_redirects=True,
+        )
+
+        assert "not your password" in response.get_data(as_text=True)
+        db.session.refresh(alice_bin)
+        assert not alice_bin.is_shared
+        assert db.session.scalars(
+            db.select(AuditLog).where(AuditLog.action == "share_enable_denied")
+        ).all()
+
+    def test_an_already_shared_label_keeps_its_pin_and_expiry(self, client, alice, alice_bin, alice_item):
+        from datetime import timedelta
+        from doom.models import utcnow
+        from doom.security.passwords import hash_share_pin
+        alice_bin.visibility = "shared"
+        alice_bin.share_pin_hash = hash_share_pin("12345678")
+        alice_bin.share_expires_at = utcnow() + timedelta(days=3)
+        expires = alice_bin.share_expires_at
+        db.session.commit()
+        login(client, "alice")
+        picked = self._pick(alice_bin, alice_item)
+
+        client.post("/labels/sheet/share", data={**picked, "current_password": "a-long-enough-passphrase"})
+
+        db.session.refresh(alice_bin)
+        db.session.refresh(alice_item)
+        assert alice_bin.share_pin_hash and alice_bin.share_expires_at == expires
+        assert alice_item.is_shared
+
+    def test_someone_elses_label_is_a_404_and_nothing_is_shared(self, client, alice, alice_bin, bob):
+        theirs = Item(owner_id=bob.id, name="Bob's", quantity=1)
+        db.session.add(theirs)
+        db.session.commit()
+        login(client, "alice")
+        picked = self._pick(alice_bin)
+
+        response = client.post("/labels/sheet/share", data={
+            "location": picked["location"], "item": [str(theirs.id)],
+            "current_password": "a-long-enough-passphrase",
+        })
+
+        assert response.status_code == 404
+        db.session.refresh(alice_bin)
+        assert not alice_bin.is_shared
+
+    def test_a_signed_out_visitor_cannot_use_it(self, client, alice, alice_bin):
+        picked = self._pick(alice_bin)
+        response = client.post("/labels/sheet/share", data={**picked, "current_password": "x"})
+        assert response.status_code in (302, 401)
+        db.session.refresh(alice_bin)
+        assert not alice_bin.is_shared
+
+    def test_a_back_address_off_this_site_is_not_followed(self, client, alice, alice_bin):
+        login(client, "alice")
+        picked = self._pick(alice_bin)
+        response = client.post("/labels/sheet/share", data={
+            **picked, "current_password": "a-long-enough-passphrase", "back": "https://evil.example/",
+        })
+        assert "evil.example" not in response.headers["Location"]
+
+
+class TestNotSignedInAtThisAddress:
+    """A label opens the app only where the person is signed in. A phone signed in at one
+    address and scanning a label that points at another is a stranger there (#294)."""
+
+    def test_the_failed_code_says_where_to_sign_in(self, client, alice, alice_bin):
+        _label(alice_bin)
+        response = open_share(client, alice_bin.share_token)
+        text = response.get_data(as_text=True)
+        assert response.status_code == 404
+        assert "did not work" in text
+        assert "not signed in at" in text and 'href="/login"' in text
+
+    def test_a_signed_in_person_is_not_told_that(self, client, alice, bob, alice_bin):
+        _label(alice_bin)
+        login(client, "bob")
+        text = open_share(client, alice_bin.share_token).get_data(as_text=True)
+        assert "not signed in at" not in text
+
+    def test_the_pin_page_says_it_too(self, client, alice, alice_bin):
+        from doom.security.passwords import hash_share_pin
+        alice_bin.visibility = "shared"
+        alice_bin.share_pin_hash = hash_share_pin("12345678")
+        _label(alice_bin)
+        text = open_share(client, alice_bin.share_token).get_data(as_text=True)
+        assert "PIN required" in text and "not signed in at" in text
