@@ -87,16 +87,18 @@
 {% endmacro %}
 
 
-{% macro batch_bar(next_url) %}
+{% macro batch_bar(next_url, checkout=True) %}
 {% if can('edit') %}
   <form id="batch-checkout" class="batch-bar" method="post"
         action="{{ url_for('items.batch_checkout') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="next" value="{{ next_url }}">
+    {% if checkout %}
     <label for="batch-holder">Check out the ticked items to</label>
     <input class="input" id="batch-holder" type="text" name="holder_name" required
            maxlength="120" list="holder-suggestions" autocomplete="off" placeholder="Who has them?">
     <button class="button button-small" type="submit">Check out ticked</button>
+    {% endif %}
     {# The same ticked boxes, a different action: a sheet of labels for them (#303). The holder
        box is required for checkout only, hence formnovalidate. #}
     <button class="button button-small button-quiet" type="submit" formnovalidate

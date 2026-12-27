@@ -195,3 +195,33 @@ class TestPickingLabels:
         text = client.get("/items/").get_data(as_text=True)
         assert re.search(r'formaction="/labels/sheet"', text)
         assert "Print labels for ticked" in text
+
+
+class TestPickingOnALocationPage:
+    def test_places_inside_can_be_ticked_and_printed_with_the_items(
+        self, client, alice, alice_bin, alice_item,
+    ):
+        child = Location(owner_id=alice.id, kind="bin", name="Small box", depth=1, parent_id=alice_bin.id)
+        db.session.add(child)
+        db.session.commit()
+        login(client, "alice")
+
+        text = client.get(f"/locations/{alice_bin.id}").get_data(as_text=True)
+
+        assert re.search(rf'name="location" value="{child.id}"[^>]*form="batch-checkout"', text)
+        assert "Print labels for ticked" in text
+
+        sheet = client.post(
+            "/labels/sheet", data={"location": str(child.id), "item_id": str(alice_item.id)},
+        ).get_data(as_text=True)
+        assert "2 labels queued" in sheet
+
+    def test_a_page_with_only_places_has_no_checkout_box(self, client, alice, alice_bin):
+        db.session.add(Location(owner_id=alice.id, kind="bin", name="Small box", depth=1, parent_id=alice_bin.id))
+        db.session.commit()
+        login(client, "alice")
+
+        text = client.get(f"/locations/{alice_bin.id}").get_data(as_text=True)
+
+        assert "Print labels for ticked" in text
+        assert "Check out ticked" not in text
