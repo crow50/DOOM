@@ -106,7 +106,7 @@ SELF_ENDPOINTS = {
     "main.index", "auth.logout", "auth.change_password",
     "account.profile", "account.activity", "account.export_csv", "account.revoke_session",
     "account.two_factor", "account.two_factor_begin", "account.two_factor_confirm",
-    "account.two_factor_disable", "account.regenerate_recovery_codes",
+    "account.two_factor_disable", "account.regenerate_recovery_codes", "account.delete",
     "workspaces.index", "workspaces.switch", "workspaces.join", "workspaces.leave",
 }
 PUBLIC_ENDPOINTS = {

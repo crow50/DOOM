@@ -177,6 +177,16 @@
   {% endif %}
 </section>
 
+<section class="panel panel-danger">
+  <h2>Delete account</h2>
+  <p class="muted small">
+    Erases who you are: your username, password and sign-ins. What you added to a workspace with other people
+    stays with it, and the activity record keeps your old username. A workspace where you are the only member
+    goes with you. You will see exactly what before anything is deleted.
+  </p>
+  <a class="button button-danger" href="{{ url_for('account.delete') }}">Delete my account…</a>
+</section>
+
 <section class="panel">
   <h2>About this build</h2>
   {# Set at image build time from CI (app/doom/build_info.py), never typed by

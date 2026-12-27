@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Account cannot be deleted yet - DOOM{% endblock %}
+
+{% block content %}
+<section class="panel panel-narrow">
+  <h1>Your account cannot be deleted yet</h1>
+  <p>You are the only owner of {{ 'a workspace' if blocked|length == 1 else 'these workspaces' }} that
+    {{ 'has' if blocked|length == 1 else 'have' }} other members:</p>
+  <ul class="list">
+    {% for workspace in blocked %}<li><strong>{{ workspace.name }}</strong></li>{% endfor %}
+  </ul>
+  <p>Make someone else an owner, or remove the other members, from the Workspace page. Then come back here.
+    Nothing was changed.</p>
+  <div class="actions">
+    <a class="button" href="{{ url_for('workspaces.index') }}">Open Workspace</a>
+    <a class="button button-quiet" href="{{ url_for('account.profile') }}">Back to Account</a>
+  </div>
+</section>
+{% endblock %}
