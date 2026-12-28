@@ -167,22 +167,25 @@ def _recorded_revisions() -> tuple[str, ...]:
         return MigrationContext.configure(connection).get_current_heads()
 
 
-def _render_pending_sql(directory: str, current: str | None) -> str:
+def _render_pending_sql(directory: str, current: str | None, target: str = "head") -> str:
     """The SQL the pending migrations would run, without touching the database."""
     import alembic.command
 
     config = get_config(directory)
     buffer = io.StringIO()
     config.output_buffer = buffer
-    alembic.command.upgrade(config, f"{current}:head" if current else "head", sql=True)
+    alembic.command.upgrade(config, f"{current}:{target}" if current else target, sql=True)
     return buffer.getvalue()
 
 
-def deploy(directory: str, *, allow_destructive: bool = False) -> DeployResult:
+def deploy(directory: str, *, allow_destructive: bool = False, to_revision: str = "head") -> DeployResult:
     """Bring the database to the newest revision this build knows, or raise.
 
     Raises :class:`MigrationBlocked` for each of the three cases. Does not
     touch roles or grants; ``flask db-deploy`` does that after this returns.
+
+    ``to_revision`` is for tests that look at one migration in a history that has since grown: the
+    default, and everything ``flask db-deploy`` does, is the newest.
     """
     script = ScriptDirectory.from_config(get_config(directory))
 
@@ -229,21 +232,22 @@ def deploy(directory: str, *, allow_destructive: bool = False) -> DeployResult:
     if head is None:
         return DeployResult(before=None, after=None)
 
+    target = head if to_revision == "head" else script.get_revision(to_revision).revision
     current = recorded[0] if recorded else None
-    if current == head:
-        return DeployResult(before=current, after=head)
+    if current == target:
+        return DeployResult(before=current, after=target)
 
-    pending = [r.revision for r in script.iterate_revisions(head, current)][::-1]
+    pending = [r.revision for r in script.iterate_revisions(target, current)][::-1]
 
     # A database with no revision recorded is a new one: nothing to lose.
     if current is not None and not allow_destructive:
-        risky = find_destructive(_render_pending_sql(directory, current))
+        risky = find_destructive(_render_pending_sql(directory, current, target))
         if risky:
             raise MigrationBlocked(
                 3,
                 "a migration would drop or rewrite data",
                 [
-                    f"The database is at {current}; this build would move it to {head}.",
+                    f"The database is at {current}; this build would move it to {target}.",
                     "These statements remove or rewrite stored data:",
                     *(f"  - {line}" for line in risky),
                     "Nothing was changed.",
@@ -257,7 +261,7 @@ def deploy(directory: str, *, allow_destructive: bool = False) -> DeployResult:
             )
 
     try:
-        upgrade(directory=directory)
+        upgrade(directory=directory, revision=target)
     except Exception as exc:  # noqa: BLE001 - whatever the migration raised, it is case 1
         db.session.rollback()
         db.engine.dispose()
@@ -266,7 +270,7 @@ def deploy(directory: str, *, allow_destructive: bool = False) -> DeployResult:
             1,
             "a migration failed part-way",
             [
-                f"Moving from {current or 'an empty database'} to {head} failed with:",
+                f"Moving from {current or 'an empty database'} to {target} failed with:",
                 f"  {type(exc).__name__}: {_first_line(exc)}",
                 "The migrations run in one transaction, so the database was rolled back and is still at "
                 f"{', '.join(still) if still else 'no revision (empty)'}.",
@@ -277,7 +281,7 @@ def deploy(directory: str, *, allow_destructive: bool = False) -> DeployResult:
             ],
         ) from exc
 
-    return DeployResult(before=current, after=head, applied=pending)
+    return DeployResult(before=current, after=target, applied=pending)
 
 
 def _first_line(exc: BaseException) -> str:
