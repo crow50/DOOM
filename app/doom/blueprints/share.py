@@ -46,6 +46,7 @@ from itsdangerous import Signer
 from werkzeug.exceptions import NotFound
 from sqlalchemy import select
 
+from ..audit_labels import AuditAction
 from .. import nodes
 from .. import validation as v
 from ..extensions import db, limiter
@@ -134,7 +135,7 @@ def _resolve(token: str):
         return node
 
     record_audit(
-        action="access_denied",
+        action=AuditAction.ACCESS_DENIED,
         object_type="share",
         object_id=f"{token[:12]}…",
         detail="unknown, revoked or expired share token",
@@ -185,7 +186,7 @@ def _member_landing(node) -> str | None:
             return None
         session[SESSION_KEY] = str(member.workspace_id)
         record_audit(
-            action="workspace_switched", object_type="workspace",
+            action=AuditAction.WORKSPACE_SWITCHED, object_type="workspace",
             object_id=str(member.workspace_id), workspace_id=member.workspace_id,
             detail=f"as {member.role}, by scanning a label", commit=True,
         )
@@ -371,13 +372,13 @@ def view(handle: str):
             if verify_share_pin(node.share_pin_hash, form.pin.data):
                 session[f"{_PIN_OK}{node.id}"] = _pin_approval(node)
                 record_audit(
-                    action="share_pin_accepted",
+                    action=AuditAction.SHARE_PIN_ACCEPTED,
                     object_type=type(node).__name__.lower(),
                     object_id=str(node.id), commit=True,
                 )
             else:
                 record_audit(
-                    action="share_pin_rejected",
+                    action=AuditAction.SHARE_PIN_REJECTED,
                     object_type=type(node).__name__.lower(),
                     object_id=str(node.id), commit=True,
                 )
@@ -387,7 +388,7 @@ def view(handle: str):
             return render_template("share/pin.html", form=form)
 
     record_audit(
-        action="share_viewed",
+        action=AuditAction.SHARE_VIEWED,
         object_type=type(node).__name__.lower(),
         object_id=str(node.id),
         commit=True,

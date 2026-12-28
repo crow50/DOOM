@@ -15,6 +15,7 @@ import pytest
 from conftest import audit, login
 from sqlalchemy import select, text
 
+from doom.audit_labels import AuditAction
 from doom.extensions import db
 from doom.models import AuditLog, Item, WorkspaceMember, utcnow
 from doom.security.audit import record_audit, verify_chain
@@ -70,14 +71,14 @@ class TestEventsCarryTheWorkspace:
     def test_an_event_can_name_a_workspace_explicitly(self, alice):
         elsewhere = workspace_id_for_user(alice.id)
 
-        record_audit(action="workspace_joined", workspace_id=elsewhere, commit=True)
+        record_audit(action=AuditAction.WORKSPACE_JOINED, workspace_id=elsewhere, commit=True)
 
         assert last_row("workspace_joined").workspace_id == elsewhere
 
 
 class TestTheChainProtectsIt:
     def test_a_workspace_on_a_row_is_part_of_its_hash(self, alice):
-        record_audit(action="workspace_joined", workspace_id=workspace_id_for_user(alice.id), commit=True)
+        record_audit(action=AuditAction.WORKSPACE_JOINED, workspace_id=workspace_id_for_user(alice.id), commit=True)
         row = last_row("workspace_joined")
         assert row.row_hash == row.compute_hash()
 
@@ -85,7 +86,7 @@ class TestTheChainProtectsIt:
         assert row.compute_hash() != row.row_hash
 
     def test_changing_the_workspace_on_a_stored_row_is_detected(self, alice, bob):
-        record_audit(action="workspace_joined", workspace_id=workspace_id_for_user(alice.id), commit=True)
+        record_audit(action=AuditAction.WORKSPACE_JOINED, workspace_id=workspace_id_for_user(alice.id), commit=True)
         assert verify_chain()["ok"] is True
 
         # As the privileged role, which is the only thing that can: the app role cannot UPDATE.
@@ -116,7 +117,7 @@ class TestTheChainProtectsIt:
         audit("item_created", actor=alice)                    # no workspace
         login(client, "alice")                                # with one
         audit("item_updated", actor=alice)                    # no request: none
-        record_audit(action="workspace_joined", workspace_id=workspace_id_for_user(alice.id), commit=True)
+        record_audit(action=AuditAction.WORKSPACE_JOINED, workspace_id=workspace_id_for_user(alice.id), commit=True)
 
         result = verify_chain()
 

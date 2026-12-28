@@ -15,6 +15,7 @@ from enum import StrEnum
 from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
+from .audit_labels import AuditAction
 from . import validation as v
 from .extensions import db
 from .models import Checkout, Item, Location, Movement
@@ -96,7 +97,7 @@ def _record_denial(model, row_id: uuid.UUID, actor_id: uuid.UUID) -> None:
     with Session(db.engine) as own:
         own.execute(text("SET LOCAL lock_timeout = '1500ms'"))
         record_audit(
-            action="access_denied",
+            action=AuditAction.ACCESS_DENIED,
             object_type=model.__name__.lower(),
             object_id=str(row_id),
             detail="not found or not owned",
@@ -179,7 +180,7 @@ def relocate(
     db.session.flush()
 
     record_audit(
-        action="item_moved",
+        action=AuditAction.ITEM_MOVED,
         object_type="item",
         object_id=str(item.id),
         detail=f"{kind} to {destination.name}" if destination else str(kind),
@@ -230,7 +231,7 @@ def _change_count(
     db.session.flush()
 
     record_audit(
-        action="item_quantity_adjusted",
+        action=AuditAction.ITEM_QUANTITY_ADJUSTED,
         object_type="item",
         object_id=str(item.id),
         detail=f"{kind} {delta:+d} -> {item.quantity}",
@@ -281,7 +282,7 @@ def capture(
     db.session.flush()
 
     record_audit(
-        action="item_created",
+        action=AuditAction.ITEM_CREATED,
         object_type="item",
         object_id=str(item.id),
         actor_id=actor_id,

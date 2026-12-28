@@ -1958,6 +1958,8 @@ a Location, so adjusting a count no longer promotes a bin to "Recent".
 
 ---
 
+**Amended by D-74 (27 Dec 2026).** Audit labels moved from a table beside the action names into the `AuditAction` enum, which holds each stored value and its label together. This does not reopen the decision above: it is a name registry with wording, not a per-kind behaviour table (which Item kinds put an Item into a Location is still plain code beside `movements.Kind`), and it serves the same reason, one vocabulary for the timeline, the audit trail and the filters. See D-74.
+
 ## D-46 — One CI workflow, one image build, and a dependency flow that moves together
 
 `main` was red for about two weeks before #172, for three unrelated reasons (an
@@ -2803,3 +2805,13 @@ with `apk upgrade`; the no-fix findings would still need an exception).
 - **Workspaces, by who else is in them.** Where the person is the **only member** (their personal workspace, usually) the workspace goes with them, items, places, files and tags included, and the files are unlinked after the commit; each gets a `workspace_deleted_with_account` row with counts. Where there are **other members and another owner**, or the person is not an owner, they just stop being a member (`workspace_left`). Where they are the **only owner and there are other members**, the deletion is refused and nothing is changed: someone else must be made an owner, or the members removed, first. Invites they issued and nobody used are revoked.
 - **Two ways in, one function.** `flask delete-account USERNAME [--yes]` for the operator, and Delete account on the Account page. Both go through `security/account_deletion.py`, so they cannot disagree. The page shows what goes and what stays, asks for the **password again** (CONTROL-7.5.3, `account_delete_denied` on a wrong one), then signs the person out. Only the password is asked, as for the other irreversible steps; a second-factor code is not.
 - **Not done.** No grace period or undo: a deleted account is gone, and a backup is the only way back. No export of the person's data first (the Activity CSV on the Account page exists). No scheduled deletion.
+
+## D-74 - Audit actions are one enum whose members carry their labels (#200)
+
+**Status: Accepted, 2026-12-27** (settled in the triage of #200; the agent built it).
+
+- **One `AuditAction` `StrEnum`** in `app/doom/audit_labels.py`. Each member's value is exactly the string stored in `audit_log.action` today, and its `label` is the wording shown in the activity feed, its filter, the workspace audit page, the CSV export and the item and place history. No migration, no stored value changed, the hash chain untouched.
+- **A typo fails at import.** Every `record_audit`, `end_sessions` and `reauthenticate` call passes a member, and `record_audit` raises `TypeError` for anything that is not one, before its logging-must-not-break-the-request guard, so a mistake is a loud failure in a test and not a row nobody can label.
+- **The old table is gone.** `AUDIT_LABELS` and the regex that policed it are removed; the `# nosec B105` it needed went with it (an enum member written as a value and label pair is not a hard-coded password to Bandit). The activity filters use `AuditAction.known()`; the timeline's redundant-actions set holds members; `audit_label()` takes a member or a stored string and still falls back to a readable name for an old row whose action the code no longer emits.
+- **Pinned by a test.** `tests/audit_labels_frozen.json` keeps every action and wording stored before this change; a test fails if one is renamed or reworded, because rows already written carry them. Another reads the syntax tree (not text) and fails on any audit call that passes a string literal.
+- **Why D-45 allows it.** D-45 rejected a per-kind behaviour table and kept plain tables for names. An enum with labels is a name registry; see the amendment note under D-45.

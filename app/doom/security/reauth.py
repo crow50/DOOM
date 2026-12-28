@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from flask_login import current_user
 
+from ..audit_labels import AuditAction
 from .audit import record_audit
 from .passwords import verify_password
 
@@ -19,16 +20,15 @@ from .passwords import verify_password
 def reauthenticate(
     password: str | None,
     *,
-    action: str,
+    action: AuditAction,
     detail: str | None = None,
     also: bool = True,
 ) -> bool:
     """True if ``password`` is the signed-in user's; otherwise audit a denial and return False.
 
     ``action`` is the audit action written on refusal. It is a keyword named
-    ``action`` on purpose: tests/test_audit_labels.py finds the literals the
-    code emits by that spelling, and each caller's action must be in
-    ``audit_labels.py``.
+    ``action`` on purpose, so the one name is searched for. It must be a member of
+    ``AuditAction`` (``audit_labels.py``), as for ``record_audit``.
 
     ``also`` is a second proof the route has already evaluated and that must
     hold too - disabling two-factor needs a current code as well as the

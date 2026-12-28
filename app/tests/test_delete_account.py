@@ -6,6 +6,7 @@ import os
 
 import pytest
 from conftest import login, make_user
+from doom.audit_labels import AuditAction
 from doom.extensions import db
 from doom.models import (
     Attachment, AuditLog, Item, Location, RecoveryCode, User, UserSession, Workspace,
@@ -79,7 +80,7 @@ class TestDeleting:
 
     def test_the_audit_trail_keeps_the_name_and_says_what_happened(self, alice, alice_item):
         from doom.security.audit import record_audit
-        record_audit(action="item_created", object_type="item", object_id=str(alice_item.id),
+        record_audit(action=AuditAction.ITEM_CREATED, object_type="item", object_id=str(alice_item.id),
                      actor_id=alice.id, commit=True)
 
         delete_account(alice, how="by the person")

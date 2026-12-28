@@ -13,6 +13,7 @@ from flask_login import current_user, login_required
 from werkzeug.exceptions import NotFound
 from sqlalchemy import func, or_, select
 
+from ..audit_labels import AuditAction
 from .. import checkout_ops, item_identity, movements, validation as v
 from ..capped import dropped_notice, fetch_capped
 from .. import trash
@@ -292,13 +293,13 @@ def barcode_lookup(barcode: str):
         # Recorded so the user can see that something did leave the machine,
         # and what came back (T-42).
         record_audit(
-            action="barcode_lookup_failed", object_type="item",
+            action=AuditAction.BARCODE_LOOKUP_FAILED, object_type="item",
             detail=f"{provider}: {exc}"[:200], commit=True,
         )
         return jsonify({"source": "none", "note": "Product lookup is unavailable."})
 
     record_audit(
-        action="barcode_lookup", object_type="item",
+        action=AuditAction.BARCODE_LOOKUP, object_type="item",
         detail=f"{provider}: {candidate}", commit=True,
     )
     return jsonify({
@@ -499,7 +500,7 @@ def edit(item_id: uuid.UUID):
             flash(str(refused), "error")
             return render_template("items/form.html", form=form, item=item)
 
-        record_audit(action="item_updated", object_type="item", object_id=str(item.id))
+        record_audit(action=AuditAction.ITEM_UPDATED, object_type="item", object_id=str(item.id))
         db.session.commit()
 
         flash("Item updated.", "success")
@@ -783,7 +784,7 @@ def check_in(item_id: uuid.UUID, checkout_id: uuid.UUID):
             )
 
     record_audit(
-        action="item_returned", object_type="item", object_id=str(item.id),
+        action=AuditAction.ITEM_RETURNED, object_type="item", object_id=str(item.id),
         detail=f"{record.quantity} from {record.holder_name}",
     )
     db.session.commit()
@@ -881,7 +882,7 @@ def trash_empty():
         flash("Enter your password to empty the trash.", "error")
         return redirect(url_for("items.trash_view"))
     # Purging is the one real deletion (D-58), so the password is asked again (CONTROL-7.5.3).
-    if not reauthenticate(form.current_password.data, action="trash_empty_denied"):
+    if not reauthenticate(form.current_password.data, action=AuditAction.TRASH_EMPTY_DENIED):
         flash("That is not your password. Nothing was deleted.", "error")
         return redirect(url_for("items.trash_view"))
     purged = trash.purge_eligible(current_workspace_id())

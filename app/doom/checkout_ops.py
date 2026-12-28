@@ -14,6 +14,7 @@ from datetime import date
 
 from sqlalchemy import func, select
 
+from .audit_labels import AuditAction
 from .extensions import db
 from .localtime import end_of_local_day
 from .models import Checkout, Item
@@ -60,7 +61,7 @@ def check_out(
     )
     db.session.add(record)
     record_audit(
-        action="item_checked_out", object_type="item", object_id=str(locked.id),
+        action=AuditAction.ITEM_CHECKED_OUT, object_type="item", object_id=str(locked.id),
         detail=f"{quantity} to {holder_name}",
     )
     return record

@@ -16,6 +16,7 @@ from flask import g, has_app_context, has_request_context, session
 from flask_login import current_user
 from sqlalchemy import select
 
+from .audit_labels import AuditAction
 from .extensions import db
 from .models import Workspace, WorkspaceMember, utcnow
 from .security.audit import record_audit
@@ -93,7 +94,7 @@ def lock_inactive_memberships(user, previous_activity) -> int:
         if now - baseline > timedelta(days=workspace.inactivity_lockout_days):
             member.locked_at = now
             record_audit(
-                action="workspace_member_locked", object_type="workspace",
+                action=AuditAction.WORKSPACE_MEMBER_LOCKED, object_type="workspace",
                 object_id=str(workspace.id), workspace_id=workspace.id, actor_id=user.id,
                 detail=f"no sign-in for over {workspace.inactivity_lockout_days} days",
             )

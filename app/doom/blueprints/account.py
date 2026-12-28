@@ -27,7 +27,7 @@ from flask_login import current_user, login_required, logout_user
 from sqlalchemy import func, select
 
 from .. import validation as v
-from ..audit_labels import AUDIT_LABELS, audit_label
+from ..audit_labels import AuditAction, audit_label
 from ..build_info import build_info
 from ..extensions import db
 from ..forms import (
@@ -79,7 +79,7 @@ def profile():
         if incoming_email != current_user.email:
             if not reauthenticate(
                 form.current_password.data,
-                action="email_change_denied", detail="password not confirmed",
+                action=AuditAction.EMAIL_CHANGE_DENIED, detail="password not confirmed",
             ):
                 form.current_password.errors.append(
                     "Enter your current password to change the email address."
@@ -89,7 +89,7 @@ def profile():
                 )
 
             record_audit(
-                action="email_changed", object_type="user",
+                action=AuditAction.EMAIL_CHANGED, object_type="user",
                 object_id=str(current_user.id),
             )
 
@@ -101,7 +101,7 @@ def profile():
         current_user.timezone = form.timezone.data
 
         record_audit(
-            action="profile_updated", object_type="user",
+            action=AuditAction.PROFILE_UPDATED, object_type="user",
             object_id=str(current_user.id),
         )
         db.session.commit()
@@ -191,7 +191,7 @@ def revoke_session():
         flash("That request could not be verified.", "error")
         return redirect(url_for("account.profile"))
 
-    if not reauthenticate(form.password.data, action="session_revoke_failed"):
+    if not reauthenticate(form.password.data, action=AuditAction.SESSION_REVOKE_FAILED):
         flash("That password was not correct.", "error")
         return redirect(url_for("account.profile"))
 
@@ -201,7 +201,7 @@ def revoke_session():
     if target == "others":
         # Everything except the device being used to ask.
         ended = end_sessions(
-            current_user, action="session_revoked",
+            current_user, action=AuditAction.SESSION_REVOKED,
             keep=coerce_uuid(this_session) if this_session else None,
         )
     else:
@@ -209,7 +209,7 @@ def revoke_session():
         if parsed is None:
             flash("That session was not found.", "error")
             return redirect(url_for("account.profile"))
-        ended = end_sessions(current_user, action="session_revoked", only=parsed)
+        ended = end_sessions(current_user, action=AuditAction.SESSION_REVOKED, only=parsed)
     db.session.commit()
 
     if target != "others" and str(this_session) == target:
@@ -237,7 +237,7 @@ def activity():
     ).scalars().all()
 
     action = request.args.get("action") or ""
-    if action not in AUDIT_LABELS:
+    if not AuditAction.known(action):
         action = ""
 
     query = select(AuditLog).where(AuditLog.actor_user_id == current_user.id)
@@ -259,7 +259,7 @@ def activity():
         entries=[(e, audit_label(e.action)) for e in pagination.items],
         pagination=pagination,
         action=action,
-        actions=[(a, audit_label(a)) for a in present if a in AUDIT_LABELS],
+        actions=[(a, audit_label(a)) for a in present if AuditAction.known(a)],
     )
 
 
@@ -320,7 +320,7 @@ def export_csv():
         ])
 
     record_audit(
-        action="audit_exported", object_type="user",
+        action=AuditAction.AUDIT_EXPORTED, object_type="user",
         object_id=str(current_user.id), detail=f"{len(rows)} rows", commit=True,
     )
 
@@ -395,7 +395,7 @@ def two_factor_begin():
 
     if not reauthenticate(
         form.current_password.data,
-        action="totp_enrol_denied", detail="password not confirmed",
+        action=AuditAction.TOTP_ENROL_DENIED, detail="password not confirmed",
     ):
         flash("That is not your current password.", "error")
         return redirect(url_for("account.two_factor"))
@@ -406,7 +406,7 @@ def two_factor_begin():
     current_user.totp_confirmed_at = None
     current_user.totp_last_step = None
     record_audit(
-        action="totp_enrolment_started", object_type="user",
+        action=AuditAction.TOTP_ENROLMENT_STARTED, object_type="user",
         object_id=str(current_user.id),
     )
     db.session.commit()
@@ -429,7 +429,7 @@ def two_factor_confirm():
     step = totp.verify(current_user.totp_secret, form.code.data or "")
     if step is None:
         record_audit(
-            action="totp_confirm_failed", object_type="user",
+            action=AuditAction.TOTP_CONFIRM_FAILED, object_type="user",
             object_id=str(current_user.id), commit=True,
         )
         flash(
@@ -450,7 +450,7 @@ def two_factor_confirm():
         _sign_out_other_sessions()
 
     record_audit(
-        action="totp_enabled", object_type="user", object_id=str(current_user.id),
+        action=AuditAction.TOTP_ENABLED, object_type="user", object_id=str(current_user.id),
         detail=f"{len(codes)} recovery codes issued",
     )
     db.session.commit()
@@ -472,14 +472,14 @@ def regenerate_recovery_codes():
     # this module left one, and this was the only one that did not.
     if not reauthenticate(
         form.current_password.data,
-        action="recovery_codes_regenerate_denied", detail="password not confirmed",
+        action=AuditAction.RECOVERY_CODES_REGENERATE_DENIED, detail="password not confirmed",
     ):
         flash("That is not your current password.", "error")
         return redirect(url_for("account.two_factor"))
 
     codes = mfa.issue(current_user)
     record_audit(
-        action="recovery_codes_regenerated", object_type="user",
+        action=AuditAction.RECOVERY_CODES_REGENERATED, object_type="user",
         object_id=str(current_user.id), detail="previous set invalidated",
     )
     db.session.commit()
@@ -502,7 +502,7 @@ def two_factor_disable():
 
     if not reauthenticate(
         form.current_password.data,
-        action="totp_disable_denied", detail="password or code not accepted",
+        action=AuditAction.TOTP_DISABLE_DENIED, detail="password or code not accepted",
         also=step is not None,
     ):
         flash(
@@ -519,7 +519,7 @@ def two_factor_disable():
         db.session.delete(code)
 
     record_audit(
-        action="totp_disabled", object_type="user",
+        action=AuditAction.TOTP_DISABLED, object_type="user",
         object_id=str(current_user.id), detail="recovery codes destroyed",
     )
     db.session.commit()
@@ -533,7 +533,7 @@ def _sign_out_other_sessions() -> None:
 
     mine = flask_session.get(SESSION_ID_KEY)
     end_sessions(
-        current_user, action="other_sessions_ended",
+        current_user, action=AuditAction.OTHER_SESSIONS_ENDED,
         keep=coerce_uuid(mine) if mine else None, audit_empty=False,
     )
 
@@ -562,7 +562,7 @@ def delete():
     if not form.validate_on_submit():
         flash("Enter your password to delete the account. Nothing was changed.", "error")
         return again
-    if not reauthenticate(form.current_password.data, action="account_delete_denied"):
+    if not reauthenticate(form.current_password.data, action=AuditAction.ACCOUNT_DELETE_DENIED):
         flash("That is not your password. Nothing was changed.", "error")
         return again
 

@@ -27,6 +27,7 @@ from flask_login import current_user, login_required
 from qrcode.constants import ERROR_CORRECT_M
 from sqlalchemy import select
 
+from ..audit_labels import AuditAction
 from .. import nodes
 from .. import validation as v
 from ..extensions import db
@@ -167,7 +168,7 @@ def label(node_type: str, node_id: uuid.UUID):
         # asked again (CONTROL-7.5.3). Editing a PIN or expiry on a link that is already
         # on does not ask.
         if form.enabled.data and not node.is_shared and not reauthenticate(
-            form.current_password.data, action="share_enable_denied",
+            form.current_password.data, action=AuditAction.SHARE_ENABLE_DENIED,
         ):
             flash("Enter your password to turn sharing on. Nothing was saved.", "error")
             return redirect(url_for("labels.label", node_type=node_type, node_id=node.id))
@@ -202,7 +203,7 @@ def label(node_type: str, node_id: uuid.UUID):
             node.share_pin_hash = hash_share_pin(form.pin.data)
 
         record_audit(
-            action="share_updated", object_type=node_type, object_id=str(node.id),
+            action=AuditAction.SHARE_UPDATED, object_type=node_type, object_id=str(node.id),
             detail=node.visibility + (
                 f", expires {node.share_expires_at:%Y-%m-%d %H:%M} UTC"
                 if node.share_expires_at else ""
@@ -210,7 +211,7 @@ def label(node_type: str, node_id: uuid.UUID):
         )
         if retired:
             record_audit(
-                action="share_token_rotated", object_type=node_type,
+                action=AuditAction.SHARE_TOKEN_ROTATED, object_type=node_type,
                 object_id=str(node.id), detail="retired when sharing was switched off",
             )
         db.session.commit()
@@ -352,7 +353,7 @@ def share_sheet():
         [("location", get_owned_or_404(Location, raw)) for raw in locations]
         + [("item", get_owned_or_404(Item, raw)) for raw in items]
     )
-    if not reauthenticate(form.current_password.data, action="share_enable_denied"):
+    if not reauthenticate(form.current_password.data, action=AuditAction.SHARE_ENABLE_DENIED):
         flash("That is not your password. Nothing was saved.", "error")
         return back_to
 
@@ -364,7 +365,7 @@ def share_sheet():
         node.visibility = "shared"
         node.share_expires_at = None
         record_audit(
-            action="share_updated", object_type=node_type, object_id=str(node.id),
+            action=AuditAction.SHARE_UPDATED, object_type=node_type, object_id=str(node.id),
             detail="shared, from the label sheet",
         )
         turned_on += 1
@@ -415,14 +416,14 @@ def rotate(node_type: str, node_id: uuid.UUID):
     if not form.validate_on_submit():
         flash("Enter your password to issue a new link.", "error")
         return again
-    if not reauthenticate(form.current_password.data, action="share_rotate_denied"):
+    if not reauthenticate(form.current_password.data, action=AuditAction.SHARE_ROTATE_DENIED):
         flash("That is not your password. Nothing was changed.", "error")
         return again
 
     _issue_new_token(node)
 
     record_audit(
-        action="share_token_rotated", object_type=node_type, object_id=str(node.id)
+        action=AuditAction.SHARE_TOKEN_ROTATED, object_type=node_type, object_id=str(node.id)
     )
     db.session.commit()
 

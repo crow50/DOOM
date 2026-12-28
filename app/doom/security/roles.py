@@ -28,6 +28,7 @@ from flask import abort, g, has_request_context, request
 from flask_login import current_user
 from sqlalchemy import select
 
+from ..audit_labels import AuditAction
 from ..extensions import db
 from ..workspaces import current_workspace_id
 from .audit import record_audit
@@ -213,7 +214,7 @@ def enforce_route_access():
     role = current_role()
     if not allows(role, needed):
         record_audit(
-            action="permission_denied",
+            action=AuditAction.PERMISSION_DENIED,
             object_type="workspace",
             object_id=str(current_workspace_id()),
             detail=f"{role or 'no role'} may not {needed}: {endpoint}",

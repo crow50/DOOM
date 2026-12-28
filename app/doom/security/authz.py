@@ -32,6 +32,7 @@ from flask import abort
 from flask_login import current_user
 from sqlalchemy import select
 
+from ..audit_labels import AuditAction
 from ..extensions import db
 from ..workspaces import current_workspace_id
 from .audit import record_audit
@@ -72,7 +73,7 @@ def record_access_denied(model: type, obj_id, detail: str) -> None:
     Failed logins pass ``commit=True`` for the same reason (``blueprints/auth.py``).
     """
     record_audit(
-        action="access_denied",
+        action=AuditAction.ACCESS_DENIED,
         object_type=model.__name__.lower(),
         object_id=str(obj_id)[:64],
         detail=detail,

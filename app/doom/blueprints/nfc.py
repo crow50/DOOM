@@ -26,6 +26,7 @@ from flask import Blueprint, jsonify, render_template, request
 from flask_login import current_user, login_required
 from sqlalchemy import select
 
+from ..audit_labels import AuditAction
 from .. import nodes
 from ..extensions import db
 from ..models import Item, Location, NfcTag
@@ -100,7 +101,7 @@ def register(node_type: str, node_id: uuid.UUID):
     if existing is not None:
         for column, value in nodes.target(node_type, node.id).items():
             setattr(existing, column, value)
-        action = "nfc_tag_reassigned"
+        action = AuditAction.NFC_TAG_REASSIGNED
     else:
         db.session.add(
             NfcTag(
@@ -110,7 +111,7 @@ def register(node_type: str, node_id: uuid.UUID):
                 tag_uid=uid,
             )
         )
-        action = "nfc_tag_registered"
+        action = AuditAction.NFC_TAG_REGISTERED
 
     record_audit(action=action, object_type=node_type, object_id=str(node.id))
     db.session.commit()

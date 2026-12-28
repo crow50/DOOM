@@ -21,6 +21,7 @@ import uuid
 from flask import abort, flash, url_for
 from sqlalchemy import or_, select
 
+from .audit_labels import AuditAction
 from .extensions import db
 from .forms import ConfirmForm, DocLinkForm
 from .models import DocLink, Item, Location, utcnow
@@ -138,7 +139,7 @@ def add_link(node: Node) -> None:
                 **target(node_type, node.id),
             )
         )
-        record_audit(action="link_added", object_type=node_type, object_id=str(node.id))
+        record_audit(action=AuditAction.LINK_ADDED, object_type=node_type, object_id=str(node.id))
         db.session.commit()
         flash("Link added.", "success")
     else:

@@ -17,6 +17,7 @@ from flask import (
 from flask_login import current_user, login_required, login_user, logout_user
 from sqlalchemy import select
 
+from ..audit_labels import AuditAction
 from .. import validation as v
 from ..extensions import db, limiter, login_manager
 from ..forms import ChangePasswordForm, LoginForm, RegisterForm, ResetPasswordForm, TotpForm
@@ -153,7 +154,7 @@ def _revoke(record, reason: str) -> None:
         record.end()
         db.session.commit()
         record_audit(
-            action="session_revoked", object_type="user",
+            action=AuditAction.SESSION_REVOKED, object_type="user",
             object_id=str(record.user_id), detail=reason, commit=True,
         )
     except Exception:
@@ -200,7 +201,7 @@ def register():
             # registration for honest users to little benefit.
             form.username.errors.append("That username is already taken.")
             record_audit(
-                action="register_conflict", object_type="user",
+                action=AuditAction.REGISTER_CONFLICT, object_type="user",
                 detail="username already exists", commit=True,
             )
         else:
@@ -210,7 +211,7 @@ def register():
             )
             db.session.add(user)
             record_audit(
-                action="register", object_type="user", actor_id=None,
+                action=AuditAction.REGISTER, object_type="user", actor_id=None,
                 detail=f"created {username}",
             )
             db.session.commit()
@@ -252,7 +253,7 @@ def login():
         # griefer confirmation that their lockout landed.
         if user is not None and user.is_locked:
             record_audit(
-                action="login_blocked", object_type="user",
+                action=AuditAction.LOGIN_BLOCKED, object_type="user",
                 object_id=str(user.id), detail="account locked", commit=True,
             )
             form.password.errors.append(GENERIC_LOGIN_FAILURE)
@@ -274,7 +275,7 @@ def login():
         if user is not None:
             _record_failure(user)
 
-        record_audit(action="login_failed", detail="bad credentials", commit=True)
+        record_audit(action=AuditAction.LOGIN_FAILED, detail="bad credentials", commit=True)
         form.password.errors.append(GENERIC_LOGIN_FAILURE)
 
     return render_template("auth/login.html", form=form)
@@ -308,7 +309,7 @@ def _begin_second_factor(user: User):
         "next": safe_redirect_target("main.index"),
     }
     record_audit(
-        action="login_password_accepted", object_type="user",
+        action=AuditAction.LOGIN_PASSWORD_ACCEPTED, object_type="user",
         object_id=str(user.id), detail="awaiting second factor", commit=True,
     )
     return redirect(url_for("auth.verify"))
@@ -383,7 +384,7 @@ def reset():
             user.reset_code_attempts = 0
             user.failed_login_count = 0
             user.locked_until = None
-            record_audit(action="password_reset_by_code", object_type="user",
+            record_audit(action=AuditAction.PASSWORD_RESET_BY_CODE, object_type="user",
                          object_id=str(user.id), actor_id=user.id)
             db.session.commit()
             flash("Your password was changed. Sign in with it"
@@ -395,7 +396,7 @@ def reset():
             if user.reset_code_attempts >= v.RESET_CODE_MAX_ATTEMPTS:
                 user.reset_code_hash = None                # burned: the operator issues a new one
                 user.reset_code_expires_at = None
-        record_audit(action="password_reset_code_refused",
+        record_audit(action=AuditAction.PASSWORD_RESET_CODE_REFUSED,
                      object_type="user" if user else None,
                      object_id=str(user.id) if user else None, commit=True)
         form.code.errors.append(GENERIC_RESET_FAILURE)
@@ -431,7 +432,7 @@ def verify():
                 _finish_login(user)
                 remaining = mfa.remaining(user)
                 record_audit(
-                    action="login_recovery_code", object_type="user",
+                    action=AuditAction.LOGIN_RECOVERY_CODE, object_type="user",
                     object_id=str(user.id), detail=f"{remaining} remaining",
                     commit=True,
                 )
@@ -455,7 +456,7 @@ def verify():
 
         _record_failure(user)
         record_audit(
-            action="login_second_factor_failed", object_type="user",
+            action=AuditAction.LOGIN_SECOND_FACTOR_FAILED, object_type="user",
             object_id=str(user.id), commit=True,
         )
         form.code.errors.append(
@@ -495,7 +496,7 @@ def _finish_login(user: User) -> None:
     session.permanent = True
 
     record_audit(
-        action="login", object_type="user", object_id=str(user.id), actor_id=user.id
+        action=AuditAction.LOGIN, object_type="user", object_id=str(user.id), actor_id=user.id
     )
     db.session.commit()
 
@@ -518,7 +519,7 @@ def _enforce_session_cap(user: User) -> None:
     for stale in live[max(v.MAX_CONCURRENT_SESSIONS - 1, 0):]:
         stale.end()
         record_audit(
-            action="session_revoked", object_type="user", object_id=str(user.id),
+            action=AuditAction.SESSION_REVOKED, object_type="user", object_id=str(user.id),
             detail="concurrent session limit", actor_id=user.id,
         )
 
@@ -530,7 +531,7 @@ def _record_failure(user: User) -> None:
     if user.failed_login_count >= v.LOCKOUT_THRESHOLD:
         user.locked_until = utcnow() + user.lock_duration()
         record_audit(
-            action="account_locked", object_type="user", object_id=str(user.id),
+            action=AuditAction.ACCOUNT_LOCKED, object_type="user", object_id=str(user.id),
             detail=f"after {user.failed_login_count} failures", actor_id=user.id,
         )
         logger.warning(
@@ -564,7 +565,7 @@ def logout():
             db.session.commit()
 
     record_audit(
-        action="logout", object_type="user", object_id=str(current_user.id), commit=True
+        action=AuditAction.LOGOUT, object_type="user", object_id=str(current_user.id), commit=True
     )
     logout_user()
     session.clear()
@@ -597,7 +598,7 @@ def change_password():
     form = ChangePasswordForm()
 
     if form.validate_on_submit():
-        if not reauthenticate(form.current_password.data, action="password_change_failed"):
+        if not reauthenticate(form.current_password.data, action=AuditAction.PASSWORD_CHANGE_FAILED):
             form.current_password.errors.append("That is not your current password.")
         elif verify_password(current_user.password_hash, form.new_password.data):
             # Nothing would change, yet every other device would be signed out
@@ -614,7 +615,7 @@ def change_password():
             current_user.session_version += 1
 
             record_audit(
-                action="password_changed", object_type="user",
+                action=AuditAction.PASSWORD_CHANGED, object_type="user",
                 object_id=str(current_user.id),
             )
             db.session.commit()

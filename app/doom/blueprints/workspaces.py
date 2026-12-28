@@ -39,7 +39,7 @@ from ..forms import (
     WorkspaceActionForm,
     WorkspaceSettingsForm,
 )
-from ..audit_labels import AUDIT_LABELS, audit_label
+from ..audit_labels import AuditAction, audit_label
 from ..models import AuditLog, User, Workspace, WorkspaceInvite, WorkspaceMember, utcnow
 from ..security.audit import record_audit
 from ..security.authz import coerce_uuid
@@ -148,7 +148,7 @@ def switch():
 
     session[SESSION_KEY] = str(member.workspace_id)
     record_audit(
-        action="workspace_switched", object_type="workspace",
+        action=AuditAction.WORKSPACE_SWITCHED, object_type="workspace",
         object_id=str(member.workspace_id), workspace_id=member.workspace_id,
         detail=f"as {member.role}",
     )
@@ -165,7 +165,7 @@ def invite_create():
         return _render(invite_form=form, status=400)
 
     if not reauthenticate(
-        form.current_password.data, action="workspace_invite_denied",
+        form.current_password.data, action=AuditAction.WORKSPACE_INVITE_DENIED,
         detail="wrong password",
     ):
         form.current_password.errors.append("That is not your current password.")
@@ -180,7 +180,7 @@ def invite_create():
         expires_at=utcnow() + timedelta(days=v.INVITE_LIFETIME_DAYS),
     ))
     record_audit(
-        action="workspace_invite_created", object_type="workspace",
+        action=AuditAction.WORKSPACE_INVITE_CREATED, object_type="workspace",
         object_id=str(current_workspace_id()), detail=f"role {form.role.data}",
     )
     db.session.commit()
@@ -203,7 +203,7 @@ def invite_revoke(invite_id):
         abort(404)
 
     record_audit(
-        action="workspace_invite_revoked", object_type="workspace",
+        action=AuditAction.WORKSPACE_INVITE_REVOKED, object_type="workspace",
         object_id=str(invite.workspace_id), detail=f"role {invite.role}",
     )
     db.session.delete(invite)
@@ -229,7 +229,7 @@ def join():
     # One answer for unknown, used, revoked and expired: which codes exist is not
     # something a guess should be able to learn.
     if invite is None or not invite.is_usable:
-        record_audit(action="workspace_join_refused", detail="unknown, used or expired code", commit=True)
+        record_audit(action=AuditAction.WORKSPACE_JOIN_REFUSED, detail="unknown, used or expired code", commit=True)
         flash("That code is not valid, or it has expired.", "error")
         return redirect(url_for("workspaces.index"))
 
@@ -249,7 +249,7 @@ def join():
     invite.used_at = utcnow()
     invite.used_by_id = current_user.id
     record_audit(
-        action="workspace_joined", object_type="workspace",
+        action=AuditAction.WORKSPACE_JOINED, object_type="workspace",
         object_id=str(invite.workspace_id), workspace_id=invite.workspace_id,
         detail=f"as {invite.role}",
     )
@@ -274,14 +274,14 @@ def member_role(user_id):
         return redirect(url_for("workspaces.index"))
 
     if new_role == "owner" and member.role != "owner" and not reauthenticate(
-        form.current_password.data, action="workspace_role_denied", detail="wrong password",
+        form.current_password.data, action=AuditAction.WORKSPACE_ROLE_DENIED, detail="wrong password",
     ):
         flash("Making someone an owner needs your password. It was not changed.", "error")
         return redirect(url_for("workspaces.index"))
 
     if new_role != member.role:
         record_audit(
-            action="workspace_role_changed", object_type="workspace",
+            action=AuditAction.WORKSPACE_ROLE_CHANGED, object_type="workspace",
             object_id=str(member.workspace_id),
             detail=f"{member.user.username}: {member.role} to {new_role}"[:200],
         )
@@ -307,13 +307,13 @@ def member_remove(user_id):
 
     removed = member.user
     record_audit(
-        action="workspace_member_removed", object_type="workspace",
+        action=AuditAction.WORKSPACE_MEMBER_REMOVED, object_type="workspace",
         object_id=str(member.workspace_id), detail=f"{removed.username} ({member.role})"[:200],
     )
     db.session.delete(member)
     # Their access stops now, not when a cookie runs out.
     end_sessions(
-        removed, action="workspace_member_sessions_ended",
+        removed, action=AuditAction.WORKSPACE_MEMBER_SESSIONS_ENDED,
         detail=f"removed from workspace {member.workspace_id}", audit_empty=False,
     )
     db.session.commit()
@@ -339,7 +339,7 @@ def leave():
         return redirect(url_for("workspaces.index"))
 
     record_audit(
-        action="workspace_left", object_type="workspace",
+        action=AuditAction.WORKSPACE_LEFT, object_type="workspace",
         object_id=str(member.workspace_id), workspace_id=member.workspace_id,
         detail=f"{member.role}",
     )
@@ -365,7 +365,7 @@ def settings():
         workspace.inactivity_lockout_enabled = enabled
         workspace.inactivity_lockout_days = days
         record_audit(
-            action="workspace_settings_changed", object_type="workspace",
+            action=AuditAction.WORKSPACE_SETTINGS_CHANGED, object_type="workspace",
             object_id=str(workspace.id),
             detail=f"inactivity lockout {'on' if enabled else 'off'}, {days} days",
         )
@@ -385,7 +385,7 @@ def member_reactivate(user_id):
 
     member.locked_at = None
     record_audit(
-        action="workspace_member_reactivated", object_type="workspace",
+        action=AuditAction.WORKSPACE_MEMBER_REACTIVATED, object_type="workspace",
         object_id=str(member.workspace_id), detail=member.user.username[:200],
     )
     db.session.commit()
@@ -411,7 +411,7 @@ def audit():
         .order_by(AuditLog.action)
     ).scalars().all()
     action = request.args.get("action") or ""
-    if action not in AUDIT_LABELS:
+    if not AuditAction.known(action):
         action = ""
 
     query = select(AuditLog).where(AuditLog.workspace_id == workspace_id)
@@ -432,5 +432,5 @@ def audit():
         entries=[(e, names.get(e.actor_user_id), audit_label(e.action)) for e in pagination.items],
         pagination=pagination,
         action=action,
-        actions=[(a, audit_label(a)) for a in present if a in AUDIT_LABELS],
+        actions=[(a, audit_label(a)) for a in present if AuditAction.known(a)],
     )
