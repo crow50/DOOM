@@ -12,7 +12,31 @@
     {{ field(form.description) }}
     {{ field(form.quantity) }}
     {{ field(form.location_id) }}
+
+    {# The barcode can be scanned or typed whenever the item is edited, not only when it is made. Without
+       this field here, saving this form used to clear the barcode, because the save wrote whatever the
+       form said and the form said nothing. #}
+    {% if item %}
+    <div class="field" id="scan-panel" data-self="{{ url_for('items.detail', item_id=item.id) }}">
+      {{ form.barcode.label }}
+      <div class="scan-row">
+        {{ form.barcode(class="input", placeholder="8–14 digits", inputmode="numeric") }}
+        <button class="button button-small button-quiet" type="button" id="scan-start">Scan</button>
+      </div>
+      {% if form.barcode.errors %}
+        <ul class="field-errors">
+          {% for error in form.barcode.errors %}<li>{{ error }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+      <p class="scan-status muted small" id="scan-status"></p>
+    </div>
+    {% endif %}
+
     {{ submit(form.submit) }}
   </form>
 </section>
+{% endblock %}
+
+{% block scripts %}
+  {% if item %}<script src="{{ url_for('static', filename='js/scan.js') }}"></script>{% endif %}
 {% endblock %}

@@ -487,7 +487,11 @@ def edit(item_id: uuid.UUID):
             return render_template("items/form.html", form=form, item=item)
 
         item.name = form.name.data
-        item.barcode = form.barcode.data or None
+        # Only when the form carried the field, so a form or a script that never mentions the barcode
+        # cannot clear it. (WTForms already keeps the stored value for a field missing from a post; this
+        # makes that rule ours, and a test holds it.)
+        if "barcode" in request.form:
+            item.barcode = form.barcode.data or None
         item.description = form.description.data
 
         # Where it is and how many are the module's business: each change is
