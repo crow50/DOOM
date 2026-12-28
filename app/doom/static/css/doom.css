@@ -235,7 +235,30 @@ code {
 .masthead { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
 /* Wraps rather than running off the right edge of a phone: the nav has six
  * entries now, and one that overflows widens the page and shifts every tap. */
-.nav { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 1rem; font-size: 0.9rem; max-width: 100%; }
+.nav { display: flex; align-items: center; flex-wrap: nowrap; gap: 0.5rem 1rem; font-size: 0.9rem; max-width: 100%; }
+/* One line at every width: the account links are a menu at the right end, not a second row. */
+.nav-menu { position: relative; margin-left: auto; }
+.nav-menu summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 0.1rem;
+  color: var(--ink-muted); padding: 0.2rem 0.3rem; border-radius: 8px; }
+.nav-menu summary::-webkit-details-marker { display: none; }
+.nav-menu summary:hover, .nav-menu[open] summary { color: var(--ink); background: var(--surface-2); }
+.nav-menu summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nav-menu-panel { position: absolute; right: 0; top: calc(100% + 0.4rem); z-index: 40; min-width: 12rem; display: grid;
+  padding: 0.35rem; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; }
+.nav-menu-panel a, .nav-menu-panel .linkish { display: flex; align-items: center; min-height: 2.5rem; padding: 0 0.75rem;
+  border-radius: 8px; text-align: left; width: 100%; }
+.nav-menu-panel a:hover, .nav-menu-panel .linkish:hover { background: var(--surface-2); color: var(--ink); }
+/* On a phone the bar is one line: a little smaller, "+ Add" for "+ Add item" (the rest is read out by a screen reader),
+ * and on the very narrowest screens Checked out moves into the menu rather than the bar wrapping. */
+.nav-menu-panel a.nav-menu-only { display: none; }
+@media (max-width: 40rem) {
+  .nav { flex: 1 1 100%; gap: 0.5rem 0.55rem; font-size: 0.85rem; }
+  .nav .nav-add-rest { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (max-width: 21rem) {
+  .nav a.nav-checkouts { display: none; }
+  .nav-menu-panel a.nav-menu-only { display: flex; }
+}
 .nav a { color: var(--ink-muted); text-decoration: none; white-space: nowrap; }
 .nav a:hover { color: var(--ink); }
 /* .nav a is more specific than .button, so it was painting the muted grey
@@ -411,6 +434,8 @@ h1, h2, .list li, .tree-link, .breadcrumb, .crumb-current, .notes, .field-errors
   -webkit-mask-size: contain; mask-size: contain;
 }
 .icon-search      { -webkit-mask-image: url("../icons/search.svg");      mask-image: url("../icons/search.svg"); }
+.icon-user        { -webkit-mask-image: url("../icons/user.svg");        mask-image: url("../icons/user.svg"); }
+.icon-chevron-down { -webkit-mask-image: url("../icons/chevron-down.svg"); mask-image: url("../icons/chevron-down.svg"); }
 .icon-camera      { -webkit-mask-image: url("../icons/camera.svg");      mask-image: url("../icons/camera.svg"); }
 .icon-arrow-left  { -webkit-mask-image: url("../icons/arrow-left.svg");  mask-image: url("../icons/arrow-left.svg"); }
 .icon-arrow-right { -webkit-mask-image: url("../icons/arrow-right.svg"); mask-image: url("../icons/arrow-right.svg"); }
@@ -820,3 +845,22 @@ input[type="file"] { padding: 0.45rem; }
 .item-row-actions .photo-add-compact { display: contents; }
 .item-row-actions .photo-add-compact .photo-add-buttons { margin-left: 0; }
 .item-row-actions .photo-add-compact .photo-add-results { flex: 0 0 100%; margin: 0; }
+
+/* Members (EJ's phone, 28 Dec): one card per person. The name and role on a line; below, the role box, the
+ * password box and the buttons (Change, Remove). Wide enough, the box, the field and the buttons sit on one
+ * row; on a phone the two fields take a full line each and the two buttons share the next, so nothing is
+ * cut off and no button wraps its words. */
+.member-list { list-style: none; margin: 0.5rem 0 1rem; padding: 0; }
+.member { padding: 0.8rem 0; border-bottom: 1px solid var(--line); }
+.member:last-child { border-bottom: 0; }
+.member-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
+.member-name { font-weight: 600; margin-right: auto; overflow-wrap: anywhere; }
+.member-controls { margin-top: 0.6rem; }
+.member-role { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.member-role select { flex: 1 1 9rem; }
+.member-role input { flex: 1 1 11rem; }
+.member-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.member-buttons .button { margin-top: 0; white-space: nowrap; }
+@media (max-width: 30rem) {
+  .member-role select, .member-role input { flex-basis: 100%; }
+}
