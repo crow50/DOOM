@@ -12,7 +12,8 @@
   {% if added %}
     {# Where to go next, under the "Added ..." message the redirect flashed (#305). #}
     <p class="added-links small">
-      <a href="{{ url_for('items.detail', item_id=added.item.id) }}">Open {{ added.item.display_name }}</a>
+      {# Only the names are links. "Open <name>" read as one link whose first word looked like a typo. #}
+      Last added: <a href="{{ url_for('items.detail', item_id=added.item.id) }}">{{ added.item.display_name }}</a>
       {% if added.location %}
         &middot; filed in <a href="{{ url_for('locations.detail', location_id=added.location.id) }}">{{ added.location_path }}</a>
       {% endif %}

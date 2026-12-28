@@ -29,7 +29,9 @@ class TestAfterAdding:
 
         item = db.session.scalar(db.select(Item).where(Item.name == "Cordless drill"))
         assert f'href="/items/{item.id}"' in page
-        assert "Open Cordless drill" in page
+        assert 'Last added: <a href="/items/' in page
+        assert f'>Cordless drill</a>' in page            # the link is the name alone
+        assert "Open Cordless drill" not in page
         assert "Added Cordless drill." in page          # the flash is still there
 
     def test_a_filed_item_also_links_to_where_it_went(self, client, alice, alice_bin):
