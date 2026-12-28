@@ -209,7 +209,7 @@ reasoning in D-43.
 
 | Threat | Control | Where |
 |---|---|---|
-| T-43 A printed barcode carrying a payload | Single choke point `^[0-9]{8,14}$` before any use; rejected not sanitised; never navigated to | `validation.py`, `forms.py`, `static/js/scan.js` |
+| T-43 A printed barcode carrying a payload | Single choke point `^[A-Za-z0-9._-]{4,40}$` (D-76) before any use; rejected not sanitised; never navigated to; only an 8 to 14 digit GTIN may reach an outside lookup | `validation.py`, `forms.py`, `static/js/scan.js`, `blueprints/items.py` |
 | T-43 | Restated as a database `CHECK`, so no path can bypass it | `models.py` |
 | T-40 SSRF via lookup | Provider from a dict in code; `allow_redirects=False`; non-global ranges blocked | `security/lookup.py` |
 | T-41 Hostile upstream | Timeouts, 256 KB cap, expected keys only, own length limits | `security/lookup.py` |
@@ -227,7 +227,7 @@ form field.
 
 **The lookup point:** D-13 forbids fetching *a URL the user supplied*. The
 lookup calls *a fixed URL template belonging to a provider chosen from a dict
-in code*, with a validated numeric barcode substituted in. The user supplies a
+in code*, with a validated 8 to 14 digit barcode substituted in (a part number with letters is never sent anywhere). The user supplies a
 parameter, never a destination. That is the whole difference between an API
 client and an SSRF hole.
 

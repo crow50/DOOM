@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import field, submit %}
+{% from "_macros.html" import field, submit, scan_field %}
 {% block title %}{{ "Edit" if item else "New" }} item - DOOM{% endblock %}
 
 {% block content %}
@@ -13,23 +13,9 @@
     {{ field(form.quantity) }}
     {{ field(form.location_id) }}
 
-    {# The barcode can be scanned or typed whenever the item is edited, not only when it is made. Without
-       this field here, saving this form used to clear the barcode, because the save wrote whatever the
-       form said and the form said nothing. #}
+    {# The barcode can be scanned or typed whenever the item is edited, not only when it is made. #}
     {% if item %}
-    <div class="field" id="scan-panel" data-self="{{ url_for('items.detail', item_id=item.id) }}">
-      {{ form.barcode.label }}
-      <div class="scan-row">
-        {{ form.barcode(class="input", placeholder="8–14 digits", inputmode="numeric") }}
-        <button class="button button-small button-quiet" type="button" id="scan-start">Scan</button>
-      </div>
-      {% if form.barcode.errors %}
-        <ul class="field-errors">
-          {% for error in form.barcode.errors %}<li>{{ error }}</li>{% endfor %}
-        </ul>
-      {% endif %}
-      <p class="scan-status muted small" id="scan-status"></p>
-    </div>
+    {{ scan_field(form, self_url=url_for('items.detail', item_id=item.id)) }}
     {% endif %}
 
     {{ submit(form.submit) }}

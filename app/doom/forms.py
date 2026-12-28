@@ -330,7 +330,7 @@ class LocationForm(FlaskForm):
 
 
 class BarcodeField(StringField):
-    """A barcode, validated to the GS1 GTIN shape or rejected.
+    """A barcode, validated to a short allowlist of letters, digits and . _ - or rejected.
 
     See validation.BARCODE_RE for why this is a hard allowlist rather than a
     sanitiser: a barcode is attacker-controlled input arriving through a
@@ -343,7 +343,8 @@ class BarcodeField(StringField):
         candidate = self.data.strip()
         if not v.BARCODE_RE.match(candidate):
             raise ValidationError(
-                "That is not a valid barcode. Barcodes are 8-14 digits."
+                f"That is not a valid barcode. Use {v.BARCODE_MIN} to {v.BARCODE_MAX} letters, digits, "
+                "dots, hyphens or underscores, with no spaces."
             )
         self.data = candidate
 

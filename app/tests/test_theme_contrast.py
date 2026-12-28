@@ -90,7 +90,7 @@ def test_the_floor_is_the_one_asked_for():
 
 def test_the_light_theme_restates_every_colour_it_changes():
     """A token left out of the light block would carry its dark value into the light theme."""
-    kept = {"qr-bg", "video-bg"}                        # the same in both, on purpose
+    kept = {"qr-bg", "video-bg", "scan-ink", "scan-bracket"}   # the same in both, on purpose: a camera view is not themed
     missing = sorted(set(DARK) - set(LIGHT_OWN) - kept)
     assert missing == []
 
