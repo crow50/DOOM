@@ -35,8 +35,8 @@ RUN python -m venv --upgrade-deps /opt/venv \
 RUN set -eux; \
     site="$(/opt/venv/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"; \
     rm -f "$site"/PIL/ImageMath.py "$site"/PIL/_imagingmath.* "$site"/PIL/__pycache__/ImageMath.*; \
-    ! /opt/venv/bin/python -c "import PIL.ImageMath" 2>/dev/null; \
-    ! ls "$site"/PIL/_imagingmath.* 2>/dev/null; \
+    if /opt/venv/bin/python -c "import PIL.ImageMath" 2>/dev/null; then echo "ImageMath is still importable" >&2; exit 1; fi; \
+    if ls "$site"/PIL/_imagingmath.* >/dev/null 2>&1; then echo "_imagingmath is still there" >&2; exit 1; fi; \
     /opt/venv/bin/python -c "import io; from PIL import Image, ImageOps; b = io.BytesIO(); Image.new('RGB', (8, 8)).save(b, 'JPEG'); Image.open(io.BytesIO(b.getvalue())).load()"
 
 # A second venv for the `test` stage: the runtime venv plus pytest.  Built

@@ -72,7 +72,9 @@ class TheModuleIsGone(unittest.TestCase):
         self.assertLess(DOCKERFILE.index("pip install --no-cache-dir --require-hashes -r requirements.txt"), removal)
         self.assertLess(removal, DOCKERFILE.index("cp -a /opt/venv /opt/venv-test"))
         self.assertIn('"$site"/PIL/_imagingmath.*', DOCKERFILE)
-        self.assertIn('! /opt/venv/bin/python -c "import PIL.ImageMath"', DOCKERFILE)
+        # An explicit exit: a bare `! command` does not stop a `set -e` shell (hadolint SC2251).
+        self.assertIn('if /opt/venv/bin/python -c "import PIL.ImageMath"', DOCKERFILE)
+        self.assertIn("is still importable", DOCKERFILE)
 
     def test_the_application_never_uses_it(self):
         offenders = [str(p.relative_to(ROOT)) for p in (ROOT / "app" / "doom").rglob("*.py")
