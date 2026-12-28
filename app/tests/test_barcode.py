@@ -4,7 +4,9 @@ A barcode is not a number. Code128 and QR encode arbitrary bytes, anyone can
 print one, and it arrives wearing the authority of a physical object — which is
 exactly why it gets trusted when it should not be (T-43).
 
-These payloads are the ones a printed label could plausibly carry.
+These payloads are the ones a printed label could plausibly carry. Since D-76 a part number may carry
+letters, so the rule is an allowlist (4 to 40 of letters, digits and . _ -) and not "digits only", and
+the point of these tests is that every payload below is still refused.
 """
 
 from __future__ import annotations
@@ -31,12 +33,19 @@ HOSTILE = [
     "${jndi:ldap://evil.example/a}",
     "",
     "   ",
-    "abcdefgh",
-    "1234567",           # too short for GTIN-8
-    "123456789012345",   # too long for GTIN-14
+    "abc",                       # shorter than a part number can be
+    "A" * 41,                    # longer than one can be
+    "AB 1234",                   # a space
+    "AB1234\n",                 # a trailing newline ($ would have let this through)
+    "AB:1234", "AB/1234", "AB\\1234", "AB#1234", "AB?1234", "AB%1234", "AB'1234", 'AB"1234',
+    "AB<1234>", "AB;1234", "AB=1234", "AB&1234", "AB\x001234", "ÅB-1234",
+    "https://doom.example/t/#" + "A" * 43,        # one of our own QR labels
 ]
 
-VALID = ["12345670", "036000291452", "4006381333931", "00012345600012"]
+VALID = [
+    "12345670", "036000291452", "4006381333931", "00012345600012",      # GTINs
+    "AB-1234-C", "SKU_00042", "MFG.77.REV-B", "a1b2", "X" * 40,          # vendors' part numbers
+]
 
 
 class TestChokePoint:
@@ -45,8 +54,13 @@ class TestChokePoint:
         assert not v.BARCODE_RE.match(payload)
 
     @pytest.mark.parametrize("code", VALID)
-    def test_real_gtins_accepted(self, code):
+    def test_real_barcodes_and_part_numbers_accepted(self, code):
         assert v.BARCODE_RE.match(code)
+
+    def test_only_a_gtin_is_ever_a_lookup_candidate(self):
+        """What may leave this machine is narrower than what may be stored (T-40 to T-42)."""
+        assert v.GTIN_RE.match("4006381333931") and not v.GTIN_RE.match("AB-1234-C")
+        assert not v.GTIN_RE.match("1234567")
 
     def test_regex_is_anchored(self):
         """Unanchored, a payload could simply carry a valid code inside it."""
@@ -55,7 +69,7 @@ class TestChokePoint:
 
 
 class TestStorageRejection:
-    @pytest.mark.parametrize("payload", ["'; DROP TABLE items;--", "abcdefgh", "0" * 50])
+    @pytest.mark.parametrize("payload", ["'; DROP TABLE items;--", "ab cd", "0" * 50, "a;b-1234"])
     def test_hostile_barcode_is_never_stored(self, client, alice, payload):
         """Rejected, not sanitised.
 
@@ -70,17 +84,28 @@ class TestStorageRejection:
         item = db.session.query(Item).filter_by(name="Thing").first()
         assert item is None or item.barcode is None
 
-    def test_database_refuses_a_non_numeric_barcode(self, alice):
+    def test_database_refuses_a_barcode_outside_the_allowlist(self, alice):
         """The CHECK constraint restates the rule where nothing can bypass it.
 
-        Short enough to fit varchar(14), so the CHECK is what rejects it rather
-        than the column width — otherwise this would pass without the
-        constraint existing at all.
+        Short enough to fit the column, so the CHECK is what rejects it rather than the column
+        width: otherwise this would pass without the constraint existing at all.
         """
         from sqlalchemy.exc import IntegrityError
 
-        db.session.add(Item(owner_id=alice.id, name="Direct", quantity=1,
-                            barcode="abcdefgh"))
+        db.session.add(Item(owner_id=alice.id, name="Direct", quantity=1, barcode="ab cd;ef"))
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
+
+    def test_database_accepts_a_part_number(self, alice):
+        db.session.add(Item(owner_id=alice.id, name="Direct3", quantity=1, barcode="AB-1234-C"))
+        db.session.commit()
+        assert db.session.query(Item).filter_by(name="Direct3").one().barcode == "AB-1234-C"
+
+    def test_database_refuses_a_too_short_one(self, alice):
+        from sqlalchemy.exc import IntegrityError
+
+        db.session.add(Item(owner_id=alice.id, name="Direct4", quantity=1, barcode="abc"))
         with pytest.raises(IntegrityError):
             db.session.commit()
         db.session.rollback()
@@ -99,6 +124,13 @@ class TestStorageRejection:
             db.session.commit()
         db.session.rollback()
 
+    def test_a_part_number_round_trips(self, client, alice):
+        login(client, "alice")
+        client.post("/items/new", data={
+            "name": "Hinge", "quantity": 1, "barcode": "MFG-77.REV_B",
+        }, follow_redirects=True)
+        assert db.session.query(Item).filter_by(name="Hinge").one().barcode == "MFG-77.REV_B"
+
     def test_valid_barcode_round_trips(self, client, alice):
         login(client, "alice")
         client.post("/items/new", data={
@@ -112,8 +144,24 @@ class TestStorageRejection:
 class TestLookupEndpoint:
     def test_hostile_barcode_is_a_400_not_a_lookup(self, client, alice):
         login(client, "alice")
-        response = client.get("/items/barcode/abcdefgh")
-        assert response.status_code == 400
+        for payload in ("ab", "ab%20cd", "a%3Bb-1234", "x" * 41):
+            assert client.get(f"/items/barcode/{payload}").status_code == 400, payload
+
+    def test_a_part_number_is_matched_among_your_own_items_only(self, client, alice, app, monkeypatch):
+        """A part number never goes to an outside lookup, even with a provider configured."""
+        called = []
+        monkeypatch.setattr("doom.blueprints.items.lookup_barcode", lambda *a, **k: called.append(a))
+        monkeypatch.setitem(app.config, "BARCODE_LOOKUP_PROVIDER", "openfoodfacts")
+        db.session.add(Item(owner_id=alice.id, name="Hinge", quantity=1, barcode="MFG-77.REV_B"))
+        db.session.commit()
+        login(client, "alice")
+
+        mine = client.get("/items/barcode/MFG-77.REV_B").get_json()
+        unknown = client.get("/items/barcode/ZZZ-99-UNKNOWN").get_json()
+
+        assert mine["source"] == "local" and mine["name"] == "Hinge"
+        assert unknown == {"source": "none"}
+        assert called == []
 
     def test_local_match_returns_without_any_network_call(self, client, alice):
         """Local knowledge beats a third party, and leaks nothing."""

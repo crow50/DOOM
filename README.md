@@ -209,7 +209,7 @@ what it cannot do is cover its tracks.
 
 **A scanned barcode is hostile input.** Anyone can print a barcode, and it
 arrives wearing the authority of a physical object. Everything hangs off one
-choke point: eight to fourteen digits, or it is rejected outright.
+choke point: four to forty letters, digits, dots, hyphens or underscores, or it is rejected outright.
 
 **Shared pages omit rather than hide.** A public view is built from a reduced
 dictionary that has no owner and no ancestor chain in it. A forgotten template

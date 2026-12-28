@@ -271,7 +271,8 @@ class TestOwnershipBackfill:
                 # be mistaken for one that drops or rewrites data, or make up would refuse it.
                 from doom import migrate_guard
 
-                result = migrate_guard.deploy(str(MIGRATIONS))
+                # Up to this migration only: later ones (a widened column, say) are judged on their own.
+                result = migrate_guard.deploy(str(MIGRATIONS), to_revision="f3a9c6b1d204")
                 assert "f3a9c6b1d204" in result.applied
 
                 rows = db.session.execute(text(

@@ -96,9 +96,10 @@ class TestScanStatus:
         css = (STATIC / "css" / "doom.css").read_text()
         assert re.search(r"\.scan-status \{[^}]*min-height", css)
 
-    def test_the_button_says_stop_while_scanning(self):
+    def test_the_scanner_has_a_cancel_button_while_it_is_open(self):
+        # It was a Stop button in the page; it is now a full-screen camera view with Cancel (D-76).
         script = (STATIC / "js" / "scan.js").read_text()
-        assert '"Stop"' in script
+        assert 'getElementById("scan-cancel")' in script and "showModal" in script
 
 
 class TestNfcPage:

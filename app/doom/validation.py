@@ -146,7 +146,8 @@ TIMELINE_PAGE_SIZE = 40
 # Barcodes
 # ---------------------------------------------------------------------------
 
-#: GS1 GTIN-8, -12, -13 and -14. Digits only, anchored, no alternation.
+#: What an item's barcode may be: 4 to 40 of letters, digits, dot, hyphen and underscore, anchored
+#: at both ends (``\\Z``, not ``$``, which would let a trailing newline through).
 #:
 #: This is the single choke point for barcode input (T-43), and it deserves
 #: more explanation than most constants here.
@@ -162,16 +163,24 @@ TIMELINE_PAGE_SIZE = 40
 #:     http://169.254.169.254/latest/meta-data/
 #:     <script>alert(1)</script>
 #:
-#: Constrained to digits, none of that survives: it cannot escape a URL path
-#: segment, cannot reach SQL as anything but a bound parameter, cannot become
-#: markup, and cannot be a URL.
+#: Vendors do print letters (a part number is often "AB-1234-C"), so it is not digits only (D-76).
+#: The allowlist is still a hard one, and it is what keeps all of the above out: no quote, no
+#: semicolon, no angle bracket, no space, no colon, no slash and no backslash, so a value cannot
+#: escape a URL path segment, cannot reach SQL as anything but a bound parameter, cannot become
+#: markup and cannot be a URL (our own QR labels hold one, and also a ``#`` and a ``:``).
 #:
 #: A code that fails this is REJECTED, never stored - a stored hostile value is
 #: only a delayed one.
+BARCODE_MIN = 4
+BARCODE_MAX = 40
+BARCODE_RE = re.compile(r"^[A-Za-z0-9._-]{%d,%d}\Z" % (BARCODE_MIN, BARCODE_MAX))
+
+#: The GS1 GTIN shape (digits, 8 to 14): the only thing ever sent to an outside product lookup
+#: (T-40 to T-42, T-77). A part number is looked up among the person's own items and nowhere else.
 from egress.settings import (  # noqa: E402,F401  (the lookup constants live with the helper that uses them)
-    BARCODE_MAX,
+    BARCODE_MAX as GTIN_MAX,
     BARCODE_PROVIDERS,
-    BARCODE_RE,
+    BARCODE_RE as GTIN_RE,
     LOOKUP_CONNECT_TIMEOUT,
     LOOKUP_MAX_BYTES,
     LOOKUP_READ_TIMEOUT,

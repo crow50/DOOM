@@ -585,10 +585,10 @@ class Item(UUIDMixin, TimestampMixin, ShareableMixin, db.Model):
     #: page, restore and purge ask for them. Its photos and files stay until purge.
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    #: GS1 GTIN-8/12/13/14. Digits only, enforced at every entry point.
-    #: A barcode is attacker-controlled input arriving through a camera
-    #: (T-43) - anyone can print one.
-    barcode: Mapped[str | None] = mapped_column(String(14), index=True)
+    #: A product barcode (GS1 GTIN) or a vendor's part number: 4 to 40 letters, digits and . _ -,
+    #: enforced at every entry point (validation.BARCODE_RE, D-76). A barcode is
+    #: attacker-controlled input arriving through a camera (T-43) - anyone can print one.
+    barcode: Mapped[str | None] = mapped_column(String(40), index=True)
 
     owner: Mapped["User"] = relationship(back_populates="items")
     location: Mapped["Location | None"] = relationship(back_populates="items")
@@ -610,11 +610,10 @@ class Item(UUIDMixin, TimestampMixin, ShareableMixin, db.Model):
             f"name IS NULL OR char_length(name) BETWEEN 1 AND {v.ITEM_NAME_MAX}",
             name="ck_items_name_length",
         ),
-        # Digits only, at the database as well as the form. The regex is the
-        # GS1 GTIN shape, which is also what makes it safe to interpolate
-        # nowhere and bind everywhere.
+        # The same allowlist at the database as in the form (validation.BARCODE_RE), which is
+        # also what makes it safe to interpolate nowhere and bind everywhere.
         CheckConstraint(
-            r"barcode IS NULL OR barcode ~ '^[0-9]{8,14}$'",
+            r"barcode IS NULL OR barcode ~ '^[A-Za-z0-9._-]{4,40}$'",
             name="ck_items_barcode_format",
         ),
         CheckConstraint(

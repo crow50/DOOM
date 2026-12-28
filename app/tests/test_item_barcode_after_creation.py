@@ -85,7 +85,7 @@ class TestSavingAnEdit:
     def test_a_bad_barcode_is_refused_and_nothing_changes(self, client, alice, alice_item):
         _barcoded(alice, alice_item)
         login(client, "alice")
-        response = _edit(client, alice_item, barcode="not-a-barcode", name="Changed")
+        response = _edit(client, alice_item, barcode="not a barcode;", name="Changed")
         assert response.status_code == 200
         db.session.refresh(alice_item)
         assert alice_item.barcode == "4006381333931" and alice_item.name == "Cordless drill"

@@ -80,6 +80,40 @@
 {%- endmacro %}
 
 
+{# The barcode field with its Scan button and the full-screen scanner (scan.js). One place, so Add item
+   and Edit item cannot drift apart. ``self_url`` is the item's own page when editing, so scanning its own
+   barcode is not reported as "you already have this". A part number may carry letters (D-76). #}
+{% macro scan_field(form, self_url=None, lookup=None) %}
+  <div class="field" id="scan-panel"{% if self_url %} data-self="{{ self_url }}"{% endif %}{% if lookup is not none %} data-lookup="{{ 'on' if lookup else 'off' }}"{% endif %}>
+    {{ form.barcode.label }}
+    <div class="scan-row">
+      {{ form.barcode(class="input", placeholder="Letters, digits, - . _", inputmode="text",
+                      autocomplete="off", autocapitalize="off", spellcheck="false") }}
+      <button class="button button-small button-quiet" type="button" id="scan-start">Scan</button>
+    </div>
+    {% if form.barcode.errors %}
+      <ul class="field-errors">
+        {% for error in form.barcode.errors %}<li>{{ error }}</li>{% endfor %}
+      </ul>
+    {% endif %}
+    <p class="scan-status muted small" id="scan-status"></p>
+
+    {# Full screen, like the photo camera. Only what is inside the brackets is read. #}
+    <dialog class="scan-dialog" id="scan-dialog" aria-label="Scan a barcode">
+      <div class="scan-stage">
+        <video class="scan-live" id="scan-live" playsinline muted></video>
+        <div class="scan-reticle" id="scan-reticle" aria-hidden="true">
+          <span class="scan-corner scan-tl"></span><span class="scan-corner scan-tr"></span>
+          <span class="scan-corner scan-bl"></span><span class="scan-corner scan-br"></span>
+        </div>
+        <p class="scan-prompt" id="scan-prompt" role="status">Line the barcode up inside the brackets</p>
+        <button class="button scan-cancel" type="button" id="scan-cancel">Cancel</button>
+      </div>
+    </dialog>
+  </div>
+{% endmacro %}
+
+
 {% macro empty_state(message) %}
   <p class="empty">{{ message }}</p>
 {% endmacro %}

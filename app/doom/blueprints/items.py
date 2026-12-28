@@ -271,7 +271,7 @@ def barcode_lookup(barcode: str):
     """
     candidate = (barcode or "").strip()
     if not v.BARCODE_RE.match(candidate):
-        return jsonify({"error": "Barcodes are 8-14 digits."}), 400
+        return jsonify({"error": "Barcodes are 4-40 letters, digits, dots, hyphens or underscores."}), 400
 
     existing = db.session.execute(
         owned_query(Item).where(Item.barcode == candidate).limit(1)
@@ -284,7 +284,9 @@ def barcode_lookup(barcode: str):
         })
 
     provider = current_app.config.get("BARCODE_LOOKUP_PROVIDER")
-    if not provider:
+    # Only a product barcode (8 to 14 digits) ever leaves this machine. A part number with letters in it
+    # is the person's own business: it is matched against their items above and sent nowhere (D-76).
+    if not provider or not v.GTIN_RE.match(candidate):
         return jsonify({"source": "none"})
 
     try:

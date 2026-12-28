@@ -327,3 +327,41 @@ class TestDeployCommand:
         assert result.exit_code == 0, result.output
         assert "Applied" in result.output
         assert "audit_log is append-only" in result.output
+
+
+class TestTheBarcodeMigration:
+    """D-76 widens items.barcode. The guard calls any column type change a rewrite, so the operator accepts
+    this one on purpose after a backup; this pins both halves of that, so a deploy never surprises."""
+
+    def test_it_is_flagged_and_says_why(self, scratch_app):
+        with scratch_app.app_context():
+            sql = migrate_guard._render_pending_sql(str(REAL_MIGRATIONS), "c4e8a1d7b930", "e7a2c9d41b58")
+            assert any("column's type" in line for line in migrate_guard.find_destructive(sql))
+
+    def test_a_target_revision_stops_there(self, scratch_app):
+        with scratch_app.app_context():
+            result = migrate_guard.deploy(str(REAL_MIGRATIONS), to_revision="c4e8a1d7b930")
+            assert result.after == "c4e8a1d7b930" and "e7a2c9d41b58" not in result.applied
+
+    def test_it_applies_once_accepted_and_keeps_what_was_stored(self, scratch_app):
+        with scratch_app.app_context():
+            migrate_guard.deploy(str(REAL_MIGRATIONS), to_revision="c4e8a1d7b930")
+            with pytest.raises(migrate_guard.MigrationBlocked) as blocked:
+                db.session.execute(text("INSERT INTO workspaces (id, name, personal, inactivity_lockout_enabled, "
+                                        "inactivity_lockout_days, created_at, updated_at) VALUES "
+                                        "(gen_random_uuid(), 'w', true, false, 90, now(), now())"))
+                db.session.execute(text("INSERT INTO users (id, username, password_hash, is_active, session_version, "
+                                        "failed_login_count, reset_code_attempts, created_at, updated_at) VALUES "
+                                        "(gen_random_uuid(), 'uuu', 'x', true, 1, 0, 0, now(), now())"))
+                db.session.execute(text(
+                    "INSERT INTO items (id, owner_id, workspace_id, name, quantity, barcode, visibility, created_at, updated_at) "
+                    "SELECT gen_random_uuid(), u.id, w.id, 'old', 1, '4006381333931', 'private', now(), now() "
+                    "FROM users u, workspaces w"))
+                db.session.commit()
+                migrate_guard.deploy(str(REAL_MIGRATIONS))
+            assert blocked.value.case == 3
+            result = migrate_guard.deploy(str(REAL_MIGRATIONS), allow_destructive=True)
+            assert result.after == "e7a2c9d41b58"
+            assert db.session.execute(text("SELECT barcode FROM items")).scalar() == "4006381333931"
+            db.session.execute(text("UPDATE items SET barcode = 'AB-1234-C'"))
+            db.session.commit()

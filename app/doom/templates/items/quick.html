@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import field %}
+{% from "_macros.html" import field, scan_field %}
 {% block title %}Add item — DOOM{% endblock %}
 
 {% block content %}
@@ -67,19 +67,7 @@
         {{ field(form.description) }}
         {% if not putaway %}{{ field(form.location_id) }}{% endif %}
 
-        <div class="field" id="scan-panel" data-lookup="{{ 'on' if lookup_enabled else 'off' }}">
-          {{ form.barcode.label }}
-          <div class="scan-row">
-            {{ form.barcode(class="input", placeholder="8–14 digits", inputmode="numeric") }}
-            <button class="button button-small button-quiet" type="button" id="scan-start">Scan</button>
-          </div>
-          {% if form.barcode.errors %}
-            <ul class="field-errors">
-              {% for error in form.barcode.errors %}<li>{{ error }}</li>{% endfor %}
-            </ul>
-          {% endif %}
-          <p class="scan-status muted small" id="scan-status"></p>
-        </div>
+        {{ scan_field(form, lookup=lookup_enabled) }}
       </div>
     </details>
 
