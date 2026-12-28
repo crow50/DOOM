@@ -131,6 +131,11 @@
                 .then(function (data) {
                   if (!data) { return; }
                   if (data.source === "local") {
+                    /* Editing an item: its own barcode is not news. */
+                    if (panel.dataset.self && data.item_url === panel.dataset.self) {
+                      say("This item already has that barcode.", "ok");
+                      return;
+                    }
                     say("You already have this: " + data.name + ".", "ok",
                         data.item_url ? { href: data.item_url, text: "Open it" } : null);
                     return;

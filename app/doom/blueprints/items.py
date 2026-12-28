@@ -487,7 +487,10 @@ def edit(item_id: uuid.UUID):
             return render_template("items/form.html", form=form, item=item)
 
         item.name = form.name.data
-        item.barcode = form.barcode.data or None
+        # Only when the form carried the field: a form (or a script) that never mentions the barcode
+        # must not clear it, which is what saving did before the edit page showed the field.
+        if "barcode" in request.form:
+            item.barcode = form.barcode.data or None
         item.description = form.description.data
 
         # Where it is and how many are the module's business: each change is
