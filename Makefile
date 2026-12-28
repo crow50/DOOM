@@ -336,7 +336,7 @@ shell: ## Shell inside the web container
 
 ## ----------------------------------------------------------------- operate
 .PHONY: unlock-user
-unlock-user: ## Clear a lockout: make unlock-user USER=alice
+unlock-user: ## Clear a lockout: make unlock-user USER_NAME=alice
 	@test -n "$(USER_NAME)" || { echo "usage: make unlock-user USER_NAME=alice"; exit 1; }
 	$(COMPOSE) run --rm web flask unlock-user "$(USER_NAME)"
 
