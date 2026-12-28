@@ -16,6 +16,15 @@
     <p class="muted small">Quote this reference when reporting the problem.</p>
   {% endif %}
 
+  {% if switch_offer %}
+    {# #301: only ever rendered for a member of the workspace that holds the thing. The switch is
+       the existing POST (CSRF-protected, audited), never a GET. #}
+    <form method="post" action="{{ url_for('workspaces.switch') }}">
+      {{ switch_form.hidden_tag() }}
+      <button class="button" type="submit">Switch to {{ switch_offer.name }} and open it</button>
+    </form>
+  {% endif %}
+
   <p>
     {% if back_url %}
       <a class="button" href="{{ back_url }}">{{ back_label or "Back to the form" }}</a>
