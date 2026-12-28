@@ -46,6 +46,29 @@ the name comes from. Each item and location shows one merged history:
 movements, custody, edits, uploads, sharing changes, and every time a shared
 link was opened - or a plausible one was refused.
 
+**Also in the box**
+
+- **One button to add.** *Add item* takes a photo or a name and nothing else; quantity, description,
+  location and barcode sit behind *More details*.
+- **Labels on demand.** Lists show no tick boxes while you browse. *Print labels* turns them on and
+  raises a bar at the foot of the screen (*Print N labels*, *Cancel*); the sheet is laid out for
+  Avery 5160. If some of the labels are not shared, the sheet can turn sharing on for them, behind your password.
+  *Check out several* works the same way for custody.
+- **Scan your own label while signed in and it opens the page in the app**, shared or not, never
+  a PIN. Anyone else gets the public, read-only view of a shared label, or nothing. Sharing is
+  per item or location, with an optional PIN and expiry.
+- **Workspaces and roles.** A workspace owns the inventory, not the person who added it. Owner, Manager,
+  Member and Read-only roles, single-use invitations, offboarding that ends sessions at once, and an
+  optional inactivity lockout. There is no administrator account inside the application, on purpose.
+- **Your account.** Two-factor sign-in with recovery codes, a list of your signed-in devices you can end,
+  your own activity trail (with a CSV export), and **Delete account**: it erases who you are, keeps what you
+  added to shared workspaces and the audit trail, and is refused while you are the only owner of a workspace that has other
+  people in it ([D-73](docs/DECISIONS.md)).
+- **Trash.** Deleting an item moves it to a trash that can be undone for 30 days.
+- **Import.** A CSV preview checks every row and writes nothing; the commit is all or nothing. Nothing is
+  ever fetched from a link in the file.
+- **Light and dark themes**, following the device, with the contrast of every text pair pinned by a test.
+
 ---
 
 ## Quick start
@@ -81,6 +104,12 @@ Caddyfile: [docs/PRIVATE-ACCESS.md](docs/PRIVATE-ACCESS.md).
 > **Set `PUBLIC_BASE_URL` in `.env` before printing labels.** It is encoded
 > into every QR code and NFC tag, and a label printed against the wrong
 > address is permanently useless.
+>
+> A session cookie belongs to one address. If you use DOOM at a private name (a Tailscale name, say)
+> but the labels point at a public one, a phone signed in at the first is a stranger at the second:
+> scanning shows the public page and asks for a PIN or says the code did not work. Sign in once at the
+> address the labels point to, or print labels for the address you use. The label page and the sheet
+> warn when the two differ, and the page a stranger sees says it.
 
 `make help` lists everything else.
 
@@ -104,10 +133,15 @@ caddy→web, web→db and web→cache all require TLS, verified against an inter
 CA; clamd's `INSTREAM` protocol has none to offer, so that one hop stays
 plaintext behind the network boundary (see [SECURITY.md](docs/SECURITY.md) §4).
 
+A one-shot `migrate` service runs the database migrations before `web` starts, and `web` stays down if
+one is refused. An optional egress-only `lookup` helper (off unless `COMPOSE_PROFILES=lookup`) is the only
+thing that may reach a barcode provider, so `web` keeps no edge network of its own. Opt-in error reports and
+feature counts ride an internal-only network ([docs/TELEMETRY.md](docs/TELEMETRY.md)).
+
 TLS is a functional requirement rather than polish: Web NFC only runs in a
 secure context, and a phone reaching this host by LAN IP is not one.
 
-**Stack:** Python 3.15, Flask, SQLAlchemy, PostgreSQL 18, Redis 8, Caddy 2,
+**Stack:** Python 3.15, Flask, SQLAlchemy, PostgreSQL 19, Redis 8, Caddy 2,
 Docker Compose. Exact pins live in `app/Dockerfile` and `docker-compose.yml`;
 `app/requirements.txt` is a hash-pinned `pip-compile` lockfile.
 
@@ -127,6 +161,8 @@ documented as carefully as the code.
 | [PIPELINE-NOTES.md](docs/PIPELINE-NOTES.md) | DevSecOps tooling roadmap |
 | [PRIVATE-ACCESS.md](docs/PRIVATE-ACCESS.md) | Reaching DOOM by a Tailscale or LAN name without making anything public |
 | [RESTORE.md](docs/RESTORE.md) | Restoring from a backup, verifying it, and what CI proves |
+| [TELEMETRY.md](docs/TELEMETRY.md) | The opt-in error reports and feature counts: what is sent, what never is, how to turn it on |
+| [security/KEYS.md](docs/security/KEYS.md) | Every key and secret, what losing it costs, and where it lives |
 | [DEMO.md](docs/DEMO.md) | Run-of-show for presenting it |
 | [security/](docs/security/) | The ASVS 5.0 ledger, the documented policies it requires, the open findings, and how to verify any of it yourself |
 | [INSPIRATION.md](docs/INSPIRATION.md) | What Sortly, Grocy, Homebox, Snipe-IT and real warehouse systems do differently, and what to borrow |
@@ -228,6 +264,20 @@ is no setting here to turn that on. `caddy/conf.d/README.md` covers the ACME
 contact address, the staging CA (use it for the first issuance), and the two
 other ways to get a publicly trusted certificate without exposing this host to
 the internet at all.
+
+**Upgrading.** `git pull`, then `make backup`, then `make up`. It rebuilds, runs the migrations itself and
+only then starts `web`; if a migration is refused (a breaking conflict, or a database ahead of this build) Compose stops
+there without starting the new `web`, and `make up` prints the migrate service's message. `make backup` first, always: a deleted account or a restored
+database is only recoverable from one.
+
+**Operator commands.** There is no administrator account in the application (a role above the users would be
+a privilege-escalation target over HTTP), so the few things that need more than a user run on the host:
+`docker compose exec web flask <command>`. `set-password` and `issue-reset-code` recover a forgotten password (DOOM sends
+no email; the code is handed over in person and used at `/reset`); `unlock-user` clears a sign-in lockout (also
+`make unlock-user USER_NAME=name`); `revoke-sessions` ends one account's sessions, or everyone's with `--all-users`;
+`reset-totp` clears a lost second factor; `delete-account` erases an account's identity and keeps its history (refused,
+with nothing changed, while the account is the only owner of a workspace that has other members);
+`purge-trash` removes trashed items past retention; `audit-verify` walks the audit hash chain. `flask --help` lists the rest.
 
 **Backups.** `make backup` covers the database *and* the uploads volume. A
 database dump alone is not a backup - every photo and document lives in the
