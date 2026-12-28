@@ -674,6 +674,9 @@ class WorkspaceActionForm(FlaskForm):
 
 class SwitchWorkspaceForm(FlaskForm):
     workspace_id = HiddenField(validators=[InputRequired()])
+    #: Where to go afterwards, for the switch offered on a not-found page (#301). Only a
+    #: same-site path is followed; anything else goes to the workspace page as before.
+    next = HiddenField()
 
 
 class InviteForm(FlaskForm):
