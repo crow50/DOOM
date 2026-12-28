@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import empty_state %}
+{% from "_macros.html" import empty_state, share_badge %}
 {% block title %}Home - DOOM{% endblock %}
 
 {% block content %}
@@ -100,7 +100,7 @@
     {% for item, photo in dash.recent %}
       <li>
         {% if photo %}<img class="thumb" src="{{ url_for('files.thumbnail', attachment_id=photo.id) }}" alt="" width="48" height="48" loading="lazy">{% endif %}
-        <a href="{{ url_for('items.detail', item_id=item.id) }}">{{ item.display_name }}</a>
+        <a href="{{ url_for('items.detail', item_id=item.id) }}">{{ item.display_name }}</a> {{ share_badge(item) }}
       </li>
     {% endfor %}
   </ul>

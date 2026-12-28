@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import empty_state %}
+{% from "_macros.html" import empty_state, share_badge %}
 {% block title %}Checked out - DOOM{% endblock %}
 
 {% block content %}
@@ -32,7 +32,7 @@
           <li>
             <span>
               <strong>{{ c.quantity }}</strong> x
-              <a href="{{ url_for('items.detail', item_id=item.id) }}">{{ item.display_name }}</a>
+              <a href="{{ url_for('items.detail', item_id=item.id) }}">{{ item.display_name }}</a> {{ share_badge(item) }}
             </span>
             <span class="muted small">since {{ c.checked_out_at|local_time('%Y-%m-%d') }}</span>
             {% if c.due_back_at %}
