@@ -41,6 +41,7 @@ from ..forms import (
 )
 from ..audit_labels import AUDIT_LABELS, audit_label
 from ..models import AuditLog, User, Workspace, WorkspaceInvite, WorkspaceMember, utcnow
+from ..security.redirects import is_safe_redirect
 from ..security.audit import record_audit
 from ..security.authz import coerce_uuid
 from ..security.reauth import reauthenticate
@@ -153,6 +154,10 @@ def switch():
         detail=f"as {member.role}",
     )
     db.session.commit()
+    # Back to the link that was not found in the workspace acted in (#301), when it is a
+    # path on this site; otherwise the workspace page, as before.
+    if is_safe_redirect(form.next.data):
+        return redirect(form.next.data)
     return redirect(url_for("workspaces.index"))
 
 

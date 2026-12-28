@@ -23,6 +23,7 @@ from werkzeug.exceptions import HTTPException
 
 from .. import telemetry
 from ..extensions import db, limiter
+from ..forms import SwitchWorkspaceForm
 from ..security.redirects import safe_referrer_path
 
 logger = logging.getLogger(__name__)
@@ -74,6 +75,49 @@ def _rate_limit_message() -> tuple[str, str] | None:
     )
 
 
+def _other_workspace_offer() -> dict | None:
+    """For a 404 on an item or place that lives in another workspace the person belongs to (#301).
+
+    A label scan already switches a member to the right workspace; an ordinary link did not,
+    and said nothing. This answers only for a signed-in member of the workspace that holds
+    the thing, so the page for anyone else is exactly the 404 they get for an id that does
+    not exist. One query runs whether or not the id exists, and it only returns a row when
+    the person is an unlocked member of the workspace that owns it, so nothing about a
+    stranger's data can leak through whether the extra block appears. A GET only: switching
+    is a separate, explicit POST.
+    """
+    from sqlalchemy import select
+
+    from ..models import Item, Location, Workspace, WorkspaceMember
+    from ..workspaces import current_workspace_id
+
+    if request.method != "GET" or not current_user.is_authenticated:
+        return None
+    args = request.view_args or {}
+    if "item_id" in args:
+        model, node_id = Item, args["item_id"]
+    elif "location_id" in args:
+        model, node_id = Location, args["location_id"]
+    else:
+        return None
+    try:
+        row = db.session.execute(
+            select(Workspace.id, Workspace.name)
+            .join(WorkspaceMember, WorkspaceMember.workspace_id == Workspace.id)
+            .where(
+                WorkspaceMember.user_id == current_user.id,
+                WorkspaceMember.locked_at.is_(None),
+                Workspace.id == select(model.workspace_id).where(model.id == node_id).scalar_subquery(),
+            )
+        ).first()
+        if row is None or row.id == current_workspace_id():
+            return None
+    except Exception:
+        _rollback_session()
+        return None
+    return {"id": str(row.id), "name": row.name, "next": request.full_path.rstrip("?")}
+
+
 def _wants_json() -> bool:
     return request.accept_mimetypes.best == "application/json" or request.path.startswith("/api/")
 
@@ -114,6 +158,7 @@ def _render(
     message: tuple[str, str] | None = None,
     back_url: str | None = None,
     back_label: str | None = None,
+    switch_offer: dict | None = None,
 ):
     title, detail = message or _MESSAGES.get(status, _MESSAGES[500])
 
@@ -133,6 +178,10 @@ def _render(
                 correlation_id=correlation_id,
                 back_url=back_url,
                 back_label=back_label,
+                switch_offer=switch_offer,
+                switch_form=SwitchWorkspaceForm(
+                    workspace_id=switch_offer["id"], next=switch_offer["next"],
+                ) if switch_offer else None,
             ),
             status,
         )
@@ -243,6 +292,13 @@ def init_app(app: Flask) -> None:
             back = safe_referrer_path("main.index")
             if back != request.full_path.rstrip("?") and back != request.path:
                 return _render(status, back_url=back, back_label="Go back")
+        if status == 404 and not _wants_json():
+            offer = _other_workspace_offer()
+            if offer:
+                return _render(404, switch_offer=offer, message=(
+                    "In another workspace",
+                    f"That is in your other workspace, {offer['name']}. Switch to it to open it.",
+                ))
         return _render(status, message=_rate_limit_message() if status == 429 else None)
 
     @app.errorhandler(Exception)
