@@ -53,52 +53,60 @@
 
 <section class="panel">
   <h2>Members</h2>
-  <table class="table">
-    <thead><tr><th>Person</th><th>Role</th><th></th></tr></thead>
-    <tbody>
-      {% for member, person in members %}
-        <tr>
-          <td>{{ person.label }}{% if person.id == current_user.id %} <span class="muted small">(you)</span>{% endif %}
-            {% if member.locked_at %}<span class="badge">locked out: inactive</span>{% endif %}</td>
-          <td>
-            {% if can('manage_members') %}
-              <form class="stack-form" method="post"
-                    action="{{ url_for('workspaces.member_role', user_id=person.id) }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <select class="input" name="role" aria-label="Role of {{ person.label }}">
-                  {% for choice in role_choices %}
-                    <option value="{{ choice }}" {% if choice == member.role %}selected{% endif %}>{{ role_labels[choice] }}</option>
-                  {% endfor %}
-                </select>
-                <input class="input" type="password" name="current_password"
-                       autocomplete="current-password" placeholder="Password, for an owner"
-                       aria-label="Your password, needed only to make someone an owner">
+  {% if can('manage_members') %}
+    <p class="muted small">Making someone an owner asks for your password.</p>
+  {% endif %}
+  {# One card per person, not a table: a role box, a password box and two buttons do not fit in the cells
+     of a phone-width table (the password hint was cut off and a button wrapped to three lines). #}
+  <ul class="member-list">
+    {% for member, person in members %}
+      <li class="member">
+        <div class="member-head">
+          <span class="member-name">{{ person.label }}{% if person.id == current_user.id %} <span class="muted small">(you)</span>{% endif %}</span>
+          {% if member.locked_at %}<span class="badge">locked out: inactive</span>{% endif %}
+          <span class="badge">{{ role_labels[member.role] }}</span>
+        </div>
+        {% if can('manage_members') %}
+          <div class="member-controls">
+            <form class="member-role" method="post"
+                  action="{{ url_for('workspaces.member_role', user_id=person.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <select class="input" name="role" aria-label="Role of {{ person.label }}">
+                {% for choice in role_choices %}
+                  <option value="{{ choice }}" {% if choice == member.role %}selected{% endif %}>{{ role_labels[choice] }}</option>
+                {% endfor %}
+              </select>
+              <input class="input" type="password" name="current_password"
+                     autocomplete="current-password" placeholder="Your password"
+                     aria-label="Your password, needed only to make someone an owner">
+              <span class="member-buttons">
                 <button class="button button-small button-quiet" type="submit">Change</button>
-              </form>
-            {% else %}
-              {{ role_labels[member.role] }}
-            {% endif %}
-          </td>
-          <td>
-            {% if can('manage_members') and member.locked_at %}
-              <form class="inline-form" method="post"
+                {# Forms cannot nest, so these buttons sit here and belong to the forms below by id. #}
+                {% if member.locked_at %}
+                  <button class="button button-small" type="submit" form="reactivate-{{ person.id }}">Reactivate</button>
+                {% endif %}
+                {% if person.id != current_user.id %}
+                  <button class="button button-small button-quiet" type="submit" form="remove-{{ person.id }}">Remove and sign out</button>
+                {% endif %}
+              </span>
+            </form>
+            {% if member.locked_at %}
+              <form id="reactivate-{{ person.id }}" method="post"
                     action="{{ url_for('workspaces.member_reactivate', user_id=person.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button class="button button-small" type="submit">Reactivate</button>
               </form>
             {% endif %}
-            {% if can('manage_members') and person.id != current_user.id %}
-              <form class="inline-form" method="post"
+            {% if person.id != current_user.id %}
+              <form id="remove-{{ person.id }}" method="post"
                     action="{{ url_for('workspaces.member_remove', user_id=person.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button class="button button-small button-quiet" type="submit">Remove and sign out</button>
               </form>
             {% endif %}
-          </td>
-        </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+          </div>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
   {% if can('manage_members') %}
     <p class="muted small">
       Removing someone ends their sessions straight away. What they added stays: the
