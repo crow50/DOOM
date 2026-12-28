@@ -1,8 +1,9 @@
 """A barcode can be scanned or typed after an item exists, and an edit never loses it.
 
-Before: the edit page had no barcode field, yet its save wrote whatever the form said about the barcode,
-which was nothing, so saving any edit cleared a barcode set when the item was made. And there was nowhere
-to scan one later: the scanner only existed on Add item.
+Before, there was nowhere to scan or type one later: the scanner only existed on Add item, so an item made
+without a barcode could never get one, and the item page did not even show it. The tests on saving an edit
+are not a bug being fixed (the old save kept the barcode too); they hold that rule in place now that the
+edit page carries the field.
 """
 
 from __future__ import annotations

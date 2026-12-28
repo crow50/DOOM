@@ -487,8 +487,9 @@ def edit(item_id: uuid.UUID):
             return render_template("items/form.html", form=form, item=item)
 
         item.name = form.name.data
-        # Only when the form carried the field: a form (or a script) that never mentions the barcode
-        # must not clear it, which is what saving did before the edit page showed the field.
+        # Only when the form carried the field, so a form or a script that never mentions the barcode
+        # cannot clear it. (WTForms already keeps the stored value for a field missing from a post; this
+        # makes that rule ours, and a test holds it.)
         if "barcode" in request.form:
             item.barcode = form.barcode.data or None
         item.description = form.description.data
