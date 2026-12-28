@@ -33,18 +33,29 @@
       </form>
 
       <nav class="nav">
-{% if can('edit') %}<a class="button button-small" href="{{ url_for('items.quick') }}">+ Add item</a>{% endif %}
+{% if can('edit') %}<a class="button button-small" href="{{ url_for('items.quick') }}" aria-label="Add item">+ Add<span class="nav-add-rest" aria-hidden="true"> item</span></a>{% endif %}
         <a href="{{ url_for('locations.index') }}">Locations</a>
         <a href="{{ url_for('items.index') }}">Items</a>
-        <a href="{{ url_for('checkouts.index') }}">Checked out</a>
-        <a href="{{ url_for('workspaces.index') }}">Workspace</a>
-        <a href="{{ url_for('account.profile') }}">{{ current_user.label }}</a>
-        {# Sign-out is a POST with a CSRF token. A GET /logout can be fired by
-           any <img src> on any page the user visits (T-09). #}
-        <form class="inline-form" method="post" action="{{ url_for('auth.logout') }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button class="linkish" type="submit">Sign out</button>
-        </form>
+        <a class="nav-checkouts" href="{{ url_for('checkouts.index') }}">Checked out</a>
+        {# Who you are, your workspace and Sign out live in one menu so the bar stays on one line. The panel
+           is in the page whether or not it is open, so every link is still there without script. #}
+        <details class="nav-menu">
+          <summary aria-label="Account menu for {{ current_user.label }}">
+            <span class="icon icon-user" aria-hidden="true"></span>
+            <span class="icon icon-chevron-down" aria-hidden="true"></span>
+          </summary>
+          <div class="nav-menu-panel">
+            <a class="nav-menu-only" href="{{ url_for('checkouts.index') }}">Checked out</a>
+            <a href="{{ url_for('account.profile') }}">{{ current_user.label }}</a>
+            <a href="{{ url_for('workspaces.index') }}">Workspace</a>
+            {# Sign-out is a POST with a CSRF token. A GET /logout can be fired by
+               any <img src> on any page the user visits (T-09). #}
+            <form class="inline-form" method="post" action="{{ url_for('auth.logout') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="linkish" type="submit">Sign out</button>
+            </form>
+          </div>
+        </details>
       </nav>
     {% endif %}
   </header>
@@ -66,6 +77,7 @@
   <footer class="footer">
     <p>Self-hosted inventory. Nothing here leaves your machine.</p>
   </footer>
+  {% if current_user.is_authenticated %}<script src="{{ url_for('static', filename='js/nav-menu.js') }}"></script>{% endif %}
   {% block scripts %}{% endblock %}
 </body>
 </html>
