@@ -800,3 +800,22 @@ input[type="file"] { padding: 0.45rem; }
 .item-row-actions .photo-add-compact { display: contents; }
 .item-row-actions .photo-add-compact .photo-add-buttons { margin-left: 0; }
 .item-row-actions .photo-add-compact .photo-add-results { flex: 0 0 100%; margin: 0; }
+
+/* Members (EJ's phone, 28 Dec): one card per person. The name and role on a line; below, the role box, the
+ * password box and the buttons (Change, Remove). Wide enough, the box, the field and the buttons sit on one
+ * row; on a phone the two fields take a full line each and the two buttons share the next, so nothing is
+ * cut off and no button wraps its words. */
+.member-list { list-style: none; margin: 0.5rem 0 1rem; padding: 0; }
+.member { padding: 0.8rem 0; border-bottom: 1px solid var(--line); }
+.member:last-child { border-bottom: 0; }
+.member-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
+.member-name { font-weight: 600; margin-right: auto; overflow-wrap: anywhere; }
+.member-controls { margin-top: 0.6rem; }
+.member-role { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.member-role select { flex: 1 1 9rem; }
+.member-role input { flex: 1 1 11rem; }
+.member-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.member-buttons .button { margin-top: 0; white-space: nowrap; }
+@media (max-width: 30rem) {
+  .member-role select, .member-role input { flex-basis: 100%; }
+}
