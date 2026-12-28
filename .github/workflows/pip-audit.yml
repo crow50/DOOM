@@ -41,3 +41,15 @@ jobs:
       - uses: pypa/gh-action-pip-audit@1220774d901786e6f652ae159f7b6bc8fea6d266  # v1.1.0
         with:
           inputs: app/requirements.txt
+          # One accepted advisory, and nothing else (#291, D-75). Pillow's ImageMath integer
+          # divide and modulo can crash on a crafted mode-I image; DOOM never uses ImageMath and
+          # the image deletes the module. Approved by EJ on 28 Dec 2026, expires 2027-03-28
+          # (docs/security/exceptions.json, EXC-GHSA-rr9w-vmjp-9cg9; tools/tests ties this line
+          # to that entry, so the ignore stops passing when the exception expires). Reassess on
+          # a fixed Pillow release, or on any change that introduces ImageMath or feeds mode-I
+          # TIFF input into an expression. When a fixed Pillow ships, remove this ignore, the
+          # exception, app/app-vex.json and the module removal in app/Dockerfile in the same
+          # pull request. pip-audit reports it as CVE-2026-137940 and matches this id through
+          # the alias.
+          ignore-vulns: |
+            GHSA-rr9w-vmjp-9cg9

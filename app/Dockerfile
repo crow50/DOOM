@@ -25,6 +25,20 @@ COPY requirements.txt requirements-dev.txt ./
 RUN python -m venv --upgrade-deps /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir --require-hashes -r requirements.txt
 
+# Pillow's ImageMath is never used here (uploads are opened, EXIF-transposed, re-encoded and
+# thumbnailed), and GHSA-rr9w-vmjp-9cg9 is a crash in its integer divide and modulo with no
+# fixed release yet (#291, D-75). So the module and its compiled extension are deleted rather
+# than excepted alone: a later `import PIL.ImageMath` fails loudly, and the exception cannot
+# quietly become reachable. This is the builder stage on purpose: /opt/venv-test below is
+# copied from it, so the whole test suite runs against the same stripped Pillow the runtime
+# image ships. Remove this step in the pull request that bumps Pillow to a fixed release.
+RUN set -eux; \
+    site="$(/opt/venv/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"; \
+    rm -f "$site"/PIL/ImageMath.py "$site"/PIL/_imagingmath.* "$site"/PIL/__pycache__/ImageMath.*; \
+    ! /opt/venv/bin/python -c "import PIL.ImageMath" 2>/dev/null; \
+    ! ls "$site"/PIL/_imagingmath.* 2>/dev/null; \
+    /opt/venv/bin/python -c "import io; from PIL import Image, ImageOps; b = io.BytesIO(); Image.new('RGB', (8, 8)).save(b, 'JPEG'); Image.open(io.BytesIO(b.getvalue())).load()"
+
 # A second venv for the `test` stage: the runtime venv plus pytest.  Built
 # here, where pip and the compilers are, so the test stage below can copy it
 # in without reinstating either.  Nothing from it reaches the runtime image.

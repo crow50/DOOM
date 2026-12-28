@@ -1,0 +1,25 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "urn:doom:security:vex:app-image:2026-12-28",
+  "author": "DOOM security review",
+  "timestamp": "2026-12-28T00:00:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "GHSA-rr9w-vmjp-9cg9",
+        "aliases": [
+          "CVE-2026-137940"
+        ]
+      },
+      "products": [
+        {
+          "@id": "pkg:pypi/pillow@13.0.0"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "The advisory is a crash (SIGFPE) in Pillow's ImageMath integer divide and modulo on a crafted mode-I image. DOOM never imports ImageMath (it opens, EXIF-transposes, re-encodes and thumbnails uploads), and the image build deletes PIL/ImageMath.py and the _imagingmath extension, so the vulnerable code is not in the shipped image. No fixed Pillow exists yet. Approved by EJ on 28 Dec 2026 (#291, D-75), expires 2027-03-28; the statement names the exact version, so a Pillow bump makes it inert, and the bump removes this file."
+    }
+  ]
+}
