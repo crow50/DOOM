@@ -16,6 +16,7 @@ import click
 from flask import Flask
 from sqlalchemy import func, inspect, select
 
+from .audit_labels import AuditAction
 from . import movements, validation as v
 from .config import app_db_role
 from .extensions import db
@@ -92,7 +93,7 @@ def register_cli(app: Flask) -> None:
         ended = 0
         for user in users:
             user.session_version += 1
-            ended += end_sessions(user, action="sessions_revoked_by_operator")
+            ended += end_sessions(user, action=AuditAction.SESSIONS_REVOKED_BY_OPERATOR)
 
         db.session.commit()
         click.echo(
@@ -181,7 +182,7 @@ def register_cli(app: Flask) -> None:
         user.reset_code_hash = hash_password(code)
         user.reset_code_expires_at = utcnow() + timedelta(minutes=v.RESET_CODE_MINUTES)
         user.reset_code_attempts = 0
-        record_audit(action="password_reset_code_issued", object_type="user", object_id=str(user.id))
+        record_audit(action=AuditAction.PASSWORD_RESET_CODE_ISSUED, object_type="user", object_id=str(user.id))
         db.session.commit()
         click.echo(f"Reset code for {user.username}: {code}")
         click.echo(f"Valid once, for {v.RESET_CODE_MINUTES} minutes, at /reset. Their second factor is unchanged.")
@@ -300,9 +301,9 @@ def register_cli(app: Flask) -> None:
         for code in list(user.recovery_codes):
             db.session.delete(code)
         user.session_version += 1
-        end_sessions(user, action="sessions_revoked_by_operator")
+        end_sessions(user, action=AuditAction.SESSIONS_REVOKED_BY_OPERATOR)
         record_audit(
-            action="totp_reset_by_operator", object_type="user",
+            action=AuditAction.TOTP_RESET_BY_OPERATOR, object_type="user",
             object_id=str(user.id),
         )
         db.session.commit()

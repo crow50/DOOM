@@ -47,6 +47,7 @@ from flask import has_request_context, request
 from flask_login import current_user
 from sqlalchemy import func, select, text
 
+from ..audit_labels import AuditAction
 from ..extensions import db
 
 logger = logging.getLogger(__name__)
@@ -71,7 +72,7 @@ def _chain_head(session=None):
 
 def record_audit(
     *,
-    action: str,
+    action: AuditAction,
     object_type: str | None = None,
     object_id: str | None = None,
     detail: str | None = None,
@@ -102,6 +103,15 @@ def record_audit(
     different workspace than the one being acted in (switching, joining, leaving).
     """
     from ..models import GENESIS_HASH, AuditLog, utcnow
+
+    # A programming error, not an audit failure, so it is raised here, before the try below
+    # that keeps a logging fault from breaking a request. A bare string is how a misspelled
+    # or unlabelled action got into the log unnoticed (#200).
+    if not isinstance(action, AuditAction):
+        raise TypeError(
+            f"record_audit(action=...) takes an AuditAction member, not {action!r}; "
+            "add the action to AuditAction in audit_labels.py"
+        )
 
     sess = session or db.session
 

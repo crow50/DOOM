@@ -130,7 +130,7 @@ def alice_item(alice, alice_bin):
     return item
 
 
-def audit(action: str, *, actor=None, object_type=None, object_id=None,
+def audit(action, *, actor=None, object_type=None, object_id=None,
           detail=None, ip=None):
     """Append an audit row through the real code path.
 
@@ -139,7 +139,18 @@ def audit(action: str, *, actor=None, object_type=None, object_id=None,
     worse — insert an unchained row that quietly makes the fixture data look
     tampered with.
     """
+    from doom.audit_labels import AuditAction
     from doom.security.audit import record_audit
+
+    # A stored action the code still emits becomes its member. One it no longer emits (a row
+    # an older release wrote, which the feed must still show) cannot be a real member, so it is
+    # a stand-in with the same string value; only a test may do this.
+    member = AuditAction._value2member_map_.get(str(action))
+    if member is None:
+        member = str.__new__(AuditAction, action)
+        member._value_ = action
+        member.label = action
+    action = member
 
     record_audit(
         action=action,

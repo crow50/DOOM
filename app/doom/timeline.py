@@ -30,7 +30,7 @@ from typing import Literal
 from sqlalchemy import or_, select
 
 from . import validation as v
-from .audit_labels import audit_label
+from .audit_labels import AuditAction, audit_label
 from .extensions import db
 from .models import AuditLog, Checkout, Item, Location, Movement
 from .movements import Kind
@@ -38,11 +38,11 @@ from .movements import Kind
 #: Audit actions already represented by a movement or checkout row. Showing
 #: both would double every entry, so the richer row wins.
 _REDUNDANT_ACTIONS = {
-    "item_created",
-    "item_quantity_adjusted",
-    "item_moved",
-    "item_checked_out",
-    "item_returned",
+    AuditAction.ITEM_CREATED,
+    AuditAction.ITEM_QUANTITY_ADJUSTED,
+    AuditAction.ITEM_MOVED,
+    AuditAction.ITEM_CHECKED_OUT,
+    AuditAction.ITEM_RETURNED,
 }
 
 

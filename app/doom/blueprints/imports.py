@@ -7,6 +7,7 @@ import uuid
 from flask import Blueprint, Response, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
+from ..audit_labels import AuditAction
 from .. import importer, movements, validation as v
 from ..extensions import db, limiter
 from ..forms import ConfirmForm
@@ -114,7 +115,7 @@ def commit():
         return redirect(url_for("imports.index"))
 
     record_audit(
-        action="items_imported", object_type="import", object_id=str(uuid.uuid4()),
+        action=AuditAction.ITEMS_IMPORTED, object_type="import", object_id=str(uuid.uuid4()),
         detail=f"{len(rows)} items from CSV",
     )
     db.session.commit()

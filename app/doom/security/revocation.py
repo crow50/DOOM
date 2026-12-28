@@ -20,13 +20,14 @@ import uuid
 
 from ..extensions import db
 from ..models import UserSession
+from ..audit_labels import AuditAction
 from .audit import record_audit
 
 
 def end_sessions(
     user,
     *,
-    action: str,
+    action: AuditAction,
     keep: uuid.UUID | None = None,
     only: uuid.UUID | None = None,
     detail: str | None = None,
@@ -39,8 +40,8 @@ def end_sessions(
     the audit row together. ``detail`` defaults to "N session(s)". With
     ``audit_empty=False`` nothing is written when nothing ended.
 
-    ``action`` must be a literal at the call site and have a label in
-    ``audit_labels.py``, as for ``record_audit``.
+    ``action`` must be a member of ``AuditAction`` (``audit_labels.py``), as for
+    ``record_audit``.
     """
     statement = UserSession.live_for(user)
     if keep is not None:

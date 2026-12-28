@@ -13,6 +13,7 @@ from flask import Blueprint, current_app, flash, redirect, render_template, requ
 from flask_login import current_user, login_required
 from sqlalchemy import func, select
 
+from ..audit_labels import AuditAction
 from .. import checkout_ops, movements, validation as v
 from ..extensions import db, limiter
 from ..forms import ConfirmForm, DocLinkForm, LocationForm, StepUpForm
@@ -212,7 +213,7 @@ def create():
         )
         db.session.add(location)
         record_audit(
-            action="location_created", object_type="location", detail=location.name
+            action=AuditAction.LOCATION_CREATED, object_type="location", detail=location.name
         )
         db.session.commit()
 
@@ -256,7 +257,7 @@ def edit(location_id: uuid.UUID):
         location.notes = form.notes.data
 
         record_audit(
-            action="location_updated", object_type="location",
+            action=AuditAction.LOCATION_UPDATED, object_type="location",
             object_id=str(location.id), detail=location.name,
         )
         db.session.commit()
@@ -304,7 +305,7 @@ def delete(location_id: uuid.UUID):
         flash("Enter your password to delete a location that holds items." if items
               else "That request could not be verified.", "error")
         return redirect(url_for("locations.detail", location_id=location.id))
-    if items and not reauthenticate(form.current_password.data, action="location_delete_denied"):
+    if items and not reauthenticate(form.current_password.data, action=AuditAction.LOCATION_DELETE_DENIED):
         flash("That is not your password. Nothing was deleted.", "error")
         return redirect(url_for("locations.detail", location_id=location.id))
 
@@ -322,7 +323,7 @@ def delete(location_id: uuid.UUID):
     blobs = blobs_of(Attachment.location_id.in_(subtree))
 
     record_audit(
-        action="location_deleted", object_type="location",
+        action=AuditAction.LOCATION_DELETED, object_type="location",
         object_id=str(location.id), detail=name,
     )
     db.session.delete(location)

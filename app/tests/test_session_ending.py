@@ -14,6 +14,7 @@ import re
 import pytest
 from conftest import login
 from doom import validation as v
+from doom.audit_labels import AuditAction
 from doom.extensions import db
 from doom.models import AuditLog, UserSession, utcnow
 from doom.security.revocation import end_sessions
@@ -84,7 +85,7 @@ class TestEndSessions:
     def test_keep_spares_one_and_the_audit_row_counts_the_rest(self, app, alice):
         spared, a, b = extra_sessions(alice, 3)
         with app.test_request_context():
-            ended = end_sessions(alice, action="session_revoked", keep=spared.id)
+            ended = end_sessions(alice, action=AuditAction.SESSION_REVOKED, keep=spared.id)
         db.session.commit()
 
         assert ended == 2
@@ -97,7 +98,7 @@ class TestEndSessions:
     def test_only_narrows_to_one(self, app, alice):
         first, second = extra_sessions(alice, 2)
         with app.test_request_context():
-            assert end_sessions(alice, action="session_revoked", only=second.id) == 1
+            assert end_sessions(alice, action=AuditAction.SESSION_REVOKED, only=second.id) == 1
         db.session.commit()
 
         assert live_ids(alice) == {first.id}
@@ -105,15 +106,15 @@ class TestEndSessions:
     def test_another_users_session_cannot_be_ended_by_id(self, app, alice, bob):
         (theirs,) = extra_sessions(bob, 1)
         with app.test_request_context():
-            assert end_sessions(alice, action="session_revoked", only=theirs.id) == 0
+            assert end_sessions(alice, action=AuditAction.SESSION_REVOKED, only=theirs.id) == 0
         db.session.commit()
 
         assert sessions_of(bob)[0].revoked_at is None
 
     def test_an_empty_run_audits_unless_told_not_to(self, app, alice):
         with app.test_request_context():
-            end_sessions(alice, action="session_revoked")
-            end_sessions(alice, action="other_sessions_ended", audit_empty=False)
+            end_sessions(alice, action=AuditAction.SESSION_REVOKED)
+            end_sessions(alice, action=AuditAction.OTHER_SESSIONS_ENDED, audit_empty=False)
         db.session.commit()
 
         assert [r.detail for r in audit_rows("session_revoked")] == ["0 session(s)"]
@@ -122,7 +123,7 @@ class TestEndSessions:
     def test_it_does_not_commit(self, app, alice):
         extra_sessions(alice, 1)
         with app.test_request_context():
-            end_sessions(alice, action="session_revoked")
+            end_sessions(alice, action=AuditAction.SESSION_REVOKED)
         db.session.rollback()
 
         assert sessions_of(alice)[0].revoked_at is None
@@ -217,6 +218,6 @@ class TestEveryCallerKeepsItsAuditRow:
 @pytest.mark.parametrize("action", ["session_revoked", "other_sessions_ended",
                                     "sessions_revoked_by_operator"])
 def test_each_action_still_has_its_own_label(action):
-    from doom.audit_labels import AUDIT_LABELS
+    from doom.audit_labels import AuditAction
 
-    assert action in AUDIT_LABELS
+    assert AuditAction.known(action)

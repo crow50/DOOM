@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from test_roles import ROLES, sign_in_as, world  # noqa: F401  (fixture)
 
+from doom.audit_labels import AuditAction
 from doom.extensions import db
 from doom.models import Workspace, WorkspaceMember
 from doom.security.audit import record_audit
@@ -13,16 +14,16 @@ from conftest import make_user
 
 def _rows(world):
     alice, member = world["people"]["owner"], world["people"]["member"]
-    record_audit(action="item_created", detail="Drill in Tote", actor_id=member.id,
+    record_audit(action=AuditAction.ITEM_CREATED, detail="Drill in Tote", actor_id=member.id,
                  workspace_id=world["workspace_id"])
-    record_audit(action="location_created", detail="Tote", actor_id=alice.id,
+    record_audit(action=AuditAction.LOCATION_CREATED, detail="Tote", actor_id=alice.id,
                  workspace_id=world["workspace_id"])
     # Another workspace's activity must never show here.
     outsider = make_user("outsider")
     other = db.session.execute(
         db.select(WorkspaceMember.workspace_id).where(WorkspaceMember.user_id == outsider.id)
     ).scalar_one()
-    record_audit(action="item_created", detail="SECRET ELSEWHERE", actor_id=outsider.id,
+    record_audit(action=AuditAction.ITEM_CREATED, detail="SECRET ELSEWHERE", actor_id=outsider.id,
                  workspace_id=other)
     db.session.commit()
     assert other != world["workspace_id"]

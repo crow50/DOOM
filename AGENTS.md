@@ -19,7 +19,7 @@ DOOM's provenance standard is **W3C PROV-DM**. Use its vocabulary (entity, activ
 - **Use the `prov` library** ([trungdong/prov](https://github.com/trungdong/prov), MIT, no required dependencies; extras only for RDF/XML/dot). Never hand-write PROV-N, PROV-JSON or PROV-O serialisers or a graph model. It is deliberately not in `app/requirements.in` yet: add it in the first PR that actually builds PROV output, so CI checks it on the image's Python (3.15) there. Compile the lockfile from the repo root exactly as CI does.
 - **The ledgers stay the source of truth.** PROV is a projection built from them (`prov.model.ProvDocument` from rows), not a new table or a second write path. Item place and count changes go through `app/doom/movements.py` only (D-45); `audit_log` is append-only and never `UPDATE`d or `DELETE`d (T-45).
 - **Metrics come later, from the PROV document**, so keep identifiers stable: one `doom:` namespace, ids are the row UUIDs, the movement or audit kind goes in `prov:type`. No IPs, share tokens or PINs in attributes.
-- **A new audit action needs two things:** an entry in `app/doom/audit_labels.py` (a test enforces it) and a line here if it changes the mapping.
+- **A new audit action needs two things:** one member of `AuditAction` in `app/doom/audit_labels.py` (its stored value and its label; `record_audit` refuses anything else, and a test fails on a bare string) and a line here if it changes the mapping. Never rename a stored value.
 
 ### Where DOOM already tracks history, and the PROV mapping
 

@@ -28,6 +28,7 @@ from flask import (
 from flask_login import current_user, login_required
 from sqlalchemy import select, update
 
+from ..audit_labels import AuditAction
 from .. import item_identity, nodes
 from .. import validation as v
 from ..capped import dropped_notice
@@ -100,7 +101,7 @@ def upload(node_type: str, node_id: uuid.UUID):
             # about the server's filesystem or configuration.
             rejected.append((storage.filename, str(exc)))
             record_audit(
-                action="upload_rejected", object_type=node_type,
+                action=AuditAction.UPLOAD_REJECTED, object_type=node_type,
                 object_id=str(node.id), detail=str(exc)[:200], commit=True,
             )
             continue
@@ -122,7 +123,7 @@ def upload(node_type: str, node_id: uuid.UUID):
 
     if stored:
         record_audit(
-            action="upload_stored", object_type=node_type, object_id=str(node.id),
+            action=AuditAction.UPLOAD_STORED, object_type=node_type, object_id=str(node.id),
             detail=f"{len(stored)} file(s)",
         )
         db.session.commit()
@@ -273,7 +274,7 @@ def set_cover(attachment_id: uuid.UUID):
         .values(is_cover=False)
     )
     attachment.is_cover = True
-    record_audit(action="photo_cover_set", object_type="item", object_id=str(item.id))
+    record_audit(action=AuditAction.PHOTO_COVER_SET, object_type="item", object_id=str(item.id))
     db.session.commit()
     flash("That photo is now the cover.", "success")
     return redirect(_back("item", item.id))
@@ -320,7 +321,7 @@ def delete(attachment_id: uuid.UUID):
     blobs = blobs_of(Attachment.id == attachment.id)
 
     record_audit(
-        action="upload_deleted", object_type="attachment", object_id=str(attachment.id)
+        action=AuditAction.UPLOAD_DELETED, object_type="attachment", object_id=str(attachment.id)
     )
     db.session.delete(attachment)
     db.session.commit()

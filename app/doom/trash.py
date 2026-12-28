@@ -26,6 +26,7 @@ from datetime import timedelta
 from flask import current_app
 from sqlalchemy import select
 
+from .audit_labels import AuditAction
 from .extensions import db
 from .models import Attachment, Item, utcnow
 from .security.audit import record_audit
@@ -49,7 +50,7 @@ def trash_item(item: Item) -> None:
     """Flag the item as deleted. Adds an audit row; the caller commits."""
     item.deleted_at = utcnow()
     record_audit(
-        action="item_trashed", object_type="item", object_id=str(item.id),
+        action=AuditAction.ITEM_TRASHED, object_type="item", object_id=str(item.id),
         detail=item.display_name,
     )
 
@@ -58,7 +59,7 @@ def restore_item(item: Item) -> None:
     """Put a trashed item back. Adds an audit row; the caller commits."""
     item.deleted_at = None
     record_audit(
-        action="item_restored", object_type="item", object_id=str(item.id),
+        action=AuditAction.ITEM_RESTORED, object_type="item", object_id=str(item.id),
         detail=item.display_name,
     )
 
@@ -90,7 +91,7 @@ def purge_eligible(workspace_id=None, *, now=None) -> int:
     for item in trashed_items(workspace_id, only_eligible=True, now=now):
         blobs = blobs_of(Attachment.item_id == item.id)
         record_audit(
-            action="item_purged", object_type="item", object_id=str(item.id),
+            action=AuditAction.ITEM_PURGED, object_type="item", object_id=str(item.id),
             detail=item.display_name, workspace_id=item.workspace_id,
         )
         db.session.delete(item)

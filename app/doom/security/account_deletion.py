@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from flask import current_app
 from sqlalchemy import delete, func, select
 
+from ..audit_labels import AuditAction
 from ..extensions import db
 from ..models import (
     Attachment,
@@ -121,7 +122,7 @@ def delete_account(user: User, *, how: str) -> Plan:
 
     # Audit first: the row names the account by the username it still has.
     record_audit(
-        action="account_deleted", object_type="user", object_id=str(user.id),
+        action=AuditAction.ACCOUNT_DELETED, object_type="user", object_id=str(user.id),
         actor_id=user.id,
         detail=(
             f"{how}; {len(plan.erased)} workspace(s) erased with it, "
@@ -134,7 +135,7 @@ def delete_account(user: User, *, how: str) -> Plan:
         workspace = gone.workspace
         blobs |= blobs_of(Attachment.workspace_id == workspace.id)
         record_audit(
-            action="workspace_deleted_with_account", object_type="workspace",
+            action=AuditAction.WORKSPACE_DELETED_WITH_ACCOUNT, object_type="workspace",
             object_id=str(workspace.id), workspace_id=workspace.id, actor_id=user.id,
             detail=f"{gone.items} item(s), {gone.locations} location(s), {gone.files} file(s)",
         )
@@ -142,7 +143,7 @@ def delete_account(user: User, *, how: str) -> Plan:
 
     for workspace in plan.left:
         record_audit(
-            action="workspace_left", object_type="workspace",
+            action=AuditAction.WORKSPACE_LEFT, object_type="workspace",
             object_id=str(workspace.id), workspace_id=workspace.id, actor_id=user.id,
             detail="account deleted",
         )
@@ -157,7 +158,7 @@ def delete_account(user: User, *, how: str) -> Plan:
     # Every device signed out now, then the rows themselves: ip and user agent are
     # personal, and nothing needs them once the account is gone.
     user.session_version += 1
-    end_sessions(user, action="account_sessions_ended", detail="account deleted",
+    end_sessions(user, action=AuditAction.ACCOUNT_SESSIONS_ENDED, detail="account deleted",
                  audit_empty=False)
     db.session.flush()
     db.session.execute(delete(UserSession).where(UserSession.user_id == user.id))

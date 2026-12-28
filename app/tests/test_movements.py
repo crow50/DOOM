@@ -12,6 +12,7 @@ import uuid
 import pytest
 
 from doom import movements
+from doom.audit_labels import AuditAction
 from doom.extensions import db
 from doom.models import AuditLog, Checkout, Item, Location, Movement, utcnow
 
@@ -173,7 +174,7 @@ class TestOwnership:
         elsewhere = make_bin(bob, "Bob's tote")
         # The caller has already appended to the chain in this transaction, so
         # it holds the chain lock the denial row's own session would need.
-        record_audit(action="item_updated", object_type="item",
+        record_audit(action=AuditAction.ITEM_UPDATED, object_type="item",
                      object_id=str(alice_item.id), actor_id=alice.id)
 
         with pytest.raises(movements.MovementRefused):
