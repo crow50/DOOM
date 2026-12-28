@@ -780,3 +780,23 @@ input[type="file"] { padding: 0.45rem; }
 }
 .picking .pick-bar .button { min-height: 44px; }
 .picking main { padding-bottom: 7rem; }
+
+/* One-line rows of controls line up (EJ's phone screenshots, 28 Dec): .button carries a top margin for
+ * the stacked forms it is used in, which pushes a button 0.5rem below its neighbours in any row. */
+.who-has-it .button, .quick-out-form .button, .list > li .button, .batch-bar .button { margin-top: 0; }
+
+/* An item row: the name and what is known about it on the left, its buttons on the right. The text takes
+ * what is left and wraps inside its own column, so the buttons never wander with the length of a name.
+ * On a phone the buttons do not fit beside even a short name, so they sit under it, right-aligned, in every
+ * row alike; wide enough, they sit beside it in every row alike. */
+.list > li.item-row { flex-wrap: wrap; row-gap: 0.4rem; }
+.item-row-main { flex: 1 1 11rem; min-width: 0; display: flex; align-items: center; gap: 0.6rem; }
+.item-row-text { min-width: 0; }
+.item-row-actions { flex: 0 0 auto; margin-left: auto; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end; }
+.item-row-actions:has(details[open]) { flex: 1 1 100%; }
+.item-row-actions details { display: block; }
+.item-row-actions .quick-out-form { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.4rem; }
+.item-row-actions .quick-out-form .input { flex: 1 1 8rem; min-width: 0; }
+.item-row-actions .photo-add-compact { display: contents; }
+.item-row-actions .photo-add-compact .photo-add-buttons { margin-left: 0; }
+.item-row-actions .photo-add-compact .photo-add-results { flex: 0 0 100%; margin: 0; }

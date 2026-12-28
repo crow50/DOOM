@@ -31,6 +31,11 @@
     </p>
   {% endif %}
   {% if item.description %}<p class="notes">{{ item.description }}</p>{% endif %}
+  {% if item.barcode %}
+    <p class="muted small">Barcode <code>{{ item.barcode }}</code>{% if can('edit') %} <a href="{{ url_for('items.edit', item_id=item.id) }}#scan-panel">change</a>{% endif %}</p>
+  {% elif can('edit') %}
+    <p class="muted small">No barcode. <a href="{{ url_for('items.edit', item_id=item.id) }}#scan-panel">Scan or type one</a></p>
+  {% endif %}
   {% if item.location %}
     {# The whole path, each part linked, so two bins with the same name in
        different places can be told apart (#215). Owner view only (T-20). #}

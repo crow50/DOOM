@@ -63,18 +63,21 @@
   {% if items %}
     <ul class="list">
       {% for item in items %}
-        <li>
+        <li class="item-row"><span class="item-row-main">
           {{ batch_select(item) }}
           {% if item.primary_photo %}
             <img class="result-thumb"
                  src="{{ url_for('files.thumbnail', attachment_id=item.primary_photo.id) }}"
                  alt="" loading="lazy" width="36" height="36">
           {% endif %}
-          <a href="{{ url_for('items.detail', item_id=item.id) }}">{{ item.display_name }}</a>
+          <span class="item-row-text"><a href="{{ url_for('items.detail', item_id=item.id) }}">{{ item.display_name }}</a>
           <span class="muted small">x{{ item.quantity }}</span>
           {{ share_badge(item) }}
+          </span></span>
+          <span class="item-row-actions">
           {{ quick_checkout(item, request.full_path.rstrip("?")) }}
           {{ photo_adder("item", item, compact=True) }}
+          </span>
         </li>
       {% endfor %}
     </ul>
