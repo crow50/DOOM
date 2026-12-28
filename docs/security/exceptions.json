@@ -1,29 +1,55 @@
 [
   {
     "id": "EXC-CONTROL-13.2.1",
-    "finding_ids": ["CONTROL-13.2.1"],
+    "finding_ids": [
+      "CONTROL-13.2.1"
+    ],
     "owner": "crow50",
     "approved_by": "crow50",
-    "approval_evidence": ["docs/DECISIONS.md:1710", "docs/DECISIONS.md:2593"],
+    "approval_evidence": [
+      "docs/DECISIONS.md:1710",
+      "docs/DECISIONS.md:2593"
+    ],
     "expires": "2027-03-26",
     "reassessment_trigger": "Reassess once certificate-based backend authentication is built on the now-closed internal-TLS channel (D-42), or sooner if the credential file's mount/permissions change."
   },
   {
     "id": "EXC-CONTROL-13.3.1",
-    "finding_ids": ["CONTROL-13.3.1"],
+    "finding_ids": [
+      "CONTROL-13.3.1"
+    ],
     "owner": "crow50",
     "approved_by": "crow50",
-    "approval_evidence": ["docs/DECISIONS.md:1694", "docs/DECISIONS.md:2593"],
+    "approval_evidence": [
+      "docs/DECISIONS.md:1694",
+      "docs/DECISIONS.md:2593"
+    ],
     "expires": "2027-03-26",
     "reassessment_trigger": "Closes when the planned secrets-manager integration ships; otherwise revisit no later than expiry."
   },
   {
     "id": "EXC-CONTROL-16.4.3",
-    "finding_ids": ["CONTROL-16.4.3"],
+    "finding_ids": [
+      "CONTROL-16.4.3"
+    ],
     "owner": "crow50",
     "approved_by": "crow50",
-    "approval_evidence": ["docs/DECISIONS.md:1703", "docs/DECISIONS.md:2593"],
+    "approval_evidence": [
+      "docs/DECISIONS.md:1703",
+      "docs/DECISIONS.md:2593"
+    ],
     "expires": "2027-03-26",
     "reassessment_trigger": "Closes when the planned log-shipping/alerting feature ships; otherwise revisit no later than expiry."
+  },
+  {
+    "id": "EXC-GHSA-rr9w-vmjp-9cg9",
+    "finding_ids": [],
+    "owner": "crow50",
+    "approved_by": "crow50",
+    "approval_evidence": [
+      "docs/DECISIONS.md:2819"
+    ],
+    "expires": "2027-03-28",
+    "reassessment_trigger": "A fixed Pillow release (then remove the pip-audit ignore, app/app-vex.json and the ImageMath removal in app/Dockerfile), or any change that introduces ImageMath or feeds mode-I TIFF input into an expression; otherwise revisit no later than expiry."
   }
 ]
