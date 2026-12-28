@@ -64,13 +64,13 @@ class TestTheBar:
         nav = _nav(client.get("/").get_data(as_text=True))
         assert "/items/quick" not in nav and 'class="nav-menu"' in nav
 
-    def test_signed_out_pages_have_no_bar_and_no_script(self, client):
-        html = client.get("/login").get_data(as_text=True)
-        assert 'class="nav"' not in html and "nav-menu.js" not in html
+    def test_signed_out_pages_have_no_bar(self, client):
+        assert 'class="nav"' not in client.get("/login").get_data(as_text=True)
 
-    def test_the_script_is_loaded_when_signed_in(self, client, alice):
+    def test_the_menu_needs_no_script(self, client, alice):
+        """A details element opens and closes by itself; the dashboard is held to loading no script at all."""
         login(client, "alice")
-        assert "js/nav-menu.js" in client.get("/").get_data(as_text=True)
+        assert "<script" not in client.get("/").get_data(as_text=True)
 
 
 class TestTheStyling:

@@ -77,7 +77,6 @@
   <footer class="footer">
     <p>Self-hosted inventory. Nothing here leaves your machine.</p>
   </footer>
-  {% if current_user.is_authenticated %}<script src="{{ url_for('static', filename='js/nav-menu.js') }}"></script>{% endif %}
   {% block scripts %}{% endblock %}
 </body>
 </html>
