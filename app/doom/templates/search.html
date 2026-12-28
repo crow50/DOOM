@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import kind_badge, empty_state, count_of, photo_adder, quick_checkout, holder_datalist %}
+{% from "_macros.html" import kind_badge, empty_state, count_of, photo_adder, quick_checkout, holder_datalist, share_badge %}
 {% block title %}{{ ('Search: ' ~ term) if term else 'Search' }} — DOOM{% endblock %}
 
 {% block content %}
@@ -35,6 +35,7 @@
           <li>
             <a href="{{ url_for('locations.detail', location_id=loc.id) }}">{{ location_path(loc.id) or loc.name }}</a>
             {{ kind_badge(loc.kind) }}
+            {{ share_badge(loc) }}
             {% if loc.address %}<span class="muted small">{{ loc.address }}</span>{% endif %}
           </li>
         {% endfor %}
@@ -55,6 +56,7 @@
             {% endif %}
             <a href="{{ url_for('items.detail', item_id=item.id) }}">{{ item.display_name }}</a>
             <span class="muted small">x{{ item.quantity }}</span>
+            {{ share_badge(item) }}
             {% if item.location %}
               <span class="muted small">in {{ location_path(item.location_id) or item.location.name }}</span>
             {% else %}

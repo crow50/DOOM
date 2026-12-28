@@ -73,6 +73,13 @@
 {% endmacro %}
 
 
+{# The one place "this is shared" is shown, so every list and page says it the same way (D-72):
+   live (anyone with the link can open it) or expired (sharing is on but the link has run out). #}
+{% macro share_badge(node) -%}
+  {%- if node.is_live %}<span class="badge badge-shared">shared</span>{% elif node.is_shared %}<span class="badge">expired</span>{% endif -%}
+{%- endmacro %}
+
+
 {% macro empty_state(message) %}
   <p class="empty">{{ message }}</p>
 {% endmacro %}

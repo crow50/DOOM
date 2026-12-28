@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import empty_state, count_of, photo_adder, quick_checkout, holder_datalist, batch_select, batch_bar, pick_buttons, label_bar %}
+{% from "_macros.html" import empty_state, count_of, photo_adder, quick_checkout, holder_datalist, batch_select, batch_bar, pick_buttons, label_bar, share_badge %}
 {% block title %}Items - DOOM{% endblock %}
 
 {% block content %}
@@ -64,7 +64,7 @@
           {% else %}
             <span class="badge badge-unfiled">unfiled</span>
           {% endif %}
-          {% if item.is_live %}<span class="badge badge-shared">shared</span>{% elif item.is_shared %}<span class="badge">expired</span>{% endif %}
+          {{ share_badge(item) }}
           {{ quick_checkout(item, request.full_path.rstrip("?")) }}
           {{ photo_adder("item", item, compact=True) }}
         </li>

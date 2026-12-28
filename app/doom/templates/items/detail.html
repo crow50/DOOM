@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% from "_macros.html" import read_only_note, field, empty_state, photo_adder, attachments_panel, history_panel, custody_panel, links_panel, holder_datalist, who_has_it %}
+{% from "_macros.html" import read_only_note, field, empty_state, photo_adder, attachments_panel, history_panel, custody_panel, links_panel, holder_datalist, who_has_it, share_badge %}
 {% block title %}{{ item.display_name }} - DOOM{% endblock %}
 
 {% block content %}
 {# First, not between two panels: a node between them broke the gap between the panels (#302). #}
 {{ holder_datalist(holders) }}
 <div class="page-head">
-  <h1>{{ item.display_name }}</h1>
+  <h1 class="title-with-badge">{{ item.display_name }} {{ share_badge(item) }}</h1>
   <div class="actions">
     <a class="button button-quiet" href="{{ url_for('labels.label', node_type='item', node_id=item.id) }}">Label &amp; share</a>
     {% if can('edit') %}<a class="button button-quiet" href="{{ url_for('items.edit', item_id=item.id) }}">Edit</a>{% endif %}

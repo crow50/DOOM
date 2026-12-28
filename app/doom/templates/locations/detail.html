@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import read_only_note, breadcrumb, kind_badge, field, empty_state, attachments_panel, history_panel, links_panel, photo_adder, quick_checkout, holder_datalist, batch_select, batch_bar, pick_buttons, label_bar %}
+{% from "_macros.html" import read_only_note, breadcrumb, kind_badge, field, empty_state, attachments_panel, history_panel, links_panel, photo_adder, quick_checkout, holder_datalist, batch_select, batch_bar, pick_buttons, label_bar, share_badge %}
 {% block title %}{{ location.name }} - DOOM{% endblock %}
 
 {% block content %}
@@ -7,7 +7,7 @@
 {{ breadcrumb(trail) }}
 
 <div class="page-head">
-  <h1 class="title-with-badge">{{ location.name }} {{ kind_badge(location.kind) }}</h1>
+  <h1 class="title-with-badge">{{ location.name }} {{ kind_badge(location.kind) }} {{ share_badge(location) }}</h1>
   <div class="actions">
     <a class="button button-quiet" href="{{ url_for('labels.label', node_type='location', node_id=location.id) }}">Label &amp; share</a>
     {% if can('edit') %}<a class="button button-quiet" href="{{ url_for('locations.edit', location_id=location.id) }}">Edit</a>{% endif %}
@@ -54,6 +54,7 @@
           {% endif %}
           <a href="{{ url_for('locations.detail', location_id=child.id) }}">{{ child.name }}</a>
           {{ kind_badge(child.kind) }}
+          {{ share_badge(child) }}
         </li>
       {% endfor %}
     </ul>
@@ -71,6 +72,7 @@
           {% endif %}
           <a href="{{ url_for('items.detail', item_id=item.id) }}">{{ item.display_name }}</a>
           <span class="muted small">x{{ item.quantity }}</span>
+          {{ share_badge(item) }}
           {{ quick_checkout(item, request.full_path.rstrip("?")) }}
           {{ photo_adder("item", item, compact=True) }}
         </li>
