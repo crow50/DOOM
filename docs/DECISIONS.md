@@ -2838,3 +2838,17 @@ with `apk upgrade`; the no-fix findings would still need an exception).
 - **The scanner.** Pressing Scan opens a full-screen camera view (a modal `<dialog>`), as the photo button opens the camera, instead of a small viewfinder in the form. Four corner brackets show where to aim and **only what is inside them is read**: the frame under the brackets is cropped (undoing the picture's cover-fit) and handed to the detector. Cancel, Escape and the back gesture release the camera. A code outside the allowlist keeps the scanner open and says so.
 - **Formats.** Linear codes only: EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, Code 93, Codabar and ITF. QR and Data Matrix are not read, which is also why a label of ours cannot be scanned in as a barcode.
 - **Not done.** No torch or zoom control; the browser's own `BarcodeDetector` is still required (the field stays typeable without it); it was verified in Chromium with a fake camera and a stand-in detector, not on a phone camera.
+
+---
+
+## D-77 - Opt-in password reset by verified email via a pluggable delivery process (#371)
+
+**Status: Accepted, 2026-12-29** (#371; reopens D-12 when configured, while keeping email optional and delivery off by default).
+
+- **Off by default.** When `PASSWORD_RESET_DELIVERY` is unset, DOOM sends nothing, `/reset/request` and `/reset/email` answer 404, and recovery remains operator-issued codes (`flask issue-reset-code` + `/reset`) and `flask set-password`.
+- **No mail server required, and `web` stays off `edge` (D-63).** Two process-friendly delivery backends are supported:
+  - `spool`: writes an atomic mode-`0600` JSON file per message into `PASSWORD_RESET_OUTBOX_DIR` for any host process (cron, systemd path unit, `msmtp`, or a custom script) — zero Docker egress.
+  - `webhook`: POSTs JSON over `internal` to `PASSWORD_RESET_WEBHOOK_URL` (optionally authenticated with `PASSWORD_RESET_WEBHOOK_TOKEN_FILE`), either to a local sidecar or to the opt-in `mail` egress helper (`COMPOSE_PROFILES=mail`, `python -m egress.mail_helper`), which forwards via an operator's existing SMTP submission relay (STARTTLS/SMTPS).
+- **Normalised, unique, verified emails.** Emails are normalised lowercase (`validation.normalize_email`) with a partial unique index `uq_users_email_lower` (`WHERE email IS NOT NULL`). Changing an email still requires current password re-authentication (ASVS 5.0.0-7.5.1) and clears `email_verified_at`. When delivery is enabled, DOOM sends a one-time verification code that the signed-in user enters on `/account/` (no unauthenticated verification callback). Only verified emails are eligible for password reset.
+- **Token hygiene & MFA preservation.** Reset tokens are 256-bit URL-safe secrets stored only as SHA-256 hashes in `password_reset_tokens` (single-use, 30-minute TTL, per-account 120-second cooldown, prior unused tokens invalidated on new request or password change). Links are built from `PUBLIC_BASE_URL` (T-14) with the token in the URL fragment (`/reset/email#<token>`, ASVS 5.0.0-14.2.1); `static/js/reset-link.js` copies it into the POST form and scrubs it with `history.replaceState` (manual paste works without JS). Tokens and bodies are never logged (#283). Completing a reset revokes all sessions (T-06), enforces the password policy, and **never disables or bypasses TOTP** (CONTROL-6.4.3).
+

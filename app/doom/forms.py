@@ -198,11 +198,11 @@ class ProfileForm(FlaskForm):
     )
     email = StringField(
         "Email",
-        filters=OPTIONAL_TEXT,
+        filters=[v.normalize_email],
         validators=[Optional(), Length(max=v.EMAIL_MAX), Email()],
         description=(
-            "Optional. Never used for delivery - this deployment has no mail "
-            "server and no password-reset flow. Leave it blank if you prefer."
+            "Optional. Once verified (when email delivery is enabled), this "
+            "address can be used to reset a forgotten password."
         ),
     )
     timezone = SelectField(
@@ -269,6 +269,62 @@ class ResetPasswordForm(FlaskForm):
         validators=[InputRequired(), Length(min=v.PASSWORD_MIN, max=v.PASSWORD_MAX)],
         render_kw={"data-password-meter": "1", "data-min-length": str(v.PASSWORD_MIN),
                    "autocomplete": "new-password"},
+    )
+    confirm = PasswordField("Confirm new password", validators=[InputRequired()])
+    submit = SubmitField("Set the new password")
+
+    def validate_confirm(self, field) -> None:
+        if field.data != self.new_password.data:
+            raise ValidationError("The two passwords do not match.")
+
+
+class EmailVerifyForm(FlaskForm):
+    """Enter the one-time verification code sent to the account's email (#371)."""
+
+    code = StringField(
+        "Verification code",
+        filters=[strip],
+        validators=[DataRequired(message="Enter the verification code sent to your email.")],
+        render_kw={"autocomplete": "one-time-code"},
+    )
+    submit = SubmitField("Verify email")
+
+
+class EmailSendVerificationForm(FlaskForm):
+    """Trigger sending a fresh verification code to the account's email (#371)."""
+
+    submit = SubmitField("Send verification code")
+
+
+class ResetRequestForm(FlaskForm):
+    """Request a password-reset link for a verified email address (#371)."""
+
+    email = StringField(
+        "Email address",
+        filters=[v.normalize_email],
+        validators=[DataRequired(), Length(max=v.EMAIL_MAX), Email()],
+        render_kw={"autocomplete": "email"},
+    )
+    submit = SubmitField("Send reset link")
+
+
+class EmailResetPasswordForm(FlaskForm):
+    """Complete an email password reset using the single-use token (#371)."""
+
+    token = StringField(
+        "Reset token",
+        filters=[strip],
+        validators=[DataRequired(message="Enter or open the reset token from your email."), Length(max=128)],
+        render_kw={"autocomplete": "off"},
+    )
+    new_password = PasswordField(
+        "New password",
+        validators=[InputRequired(), Length(min=v.PASSWORD_MIN, max=v.PASSWORD_MAX)],
+        render_kw={
+            "data-password-meter": "1",
+            "data-min-length": str(v.PASSWORD_MIN),
+            "autocomplete": "new-password",
+        },
     )
     confirm = PasswordField("Confirm new password", validators=[InputRequired()])
     submit = SubmitField("Set the new password")

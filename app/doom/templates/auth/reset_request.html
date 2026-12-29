@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_macros.html" import field, submit %}
+{% block title %}Reset password by email - DOOM{% endblock %}
+
+{% block content %}
+<section class="panel panel-narrow">
+  <h1>Reset password by email</h1>
+  <p class="muted small">
+    Enter the verified email address on your account. If it matches, a single-use reset
+    link and token will be sent. Your second factor is not changed.
+  </p>
+  <form method="post" novalidate>
+    {{ form.hidden_tag() }}
+    {{ field(form.email, autofocus=true) }}
+    {{ submit(form.submit) }}
+  </form>
+  <p class="muted small form-switch">
+    Already have a token? <a href="{{ url_for('auth.reset_email') }}">Enter it here</a>.
+    <a href="{{ url_for('auth.reset') }}">Use an operator code instead</a>.
+  </p>
+</section>
+{% endblock %}

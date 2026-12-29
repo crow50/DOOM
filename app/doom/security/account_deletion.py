@@ -36,6 +36,7 @@ from ..models import (
     Attachment,
     Item,
     Location,
+    PasswordResetToken,
     RecoveryCode,
     User,
     UserSession,
@@ -163,11 +164,17 @@ def delete_account(user: User, *, how: str) -> Plan:
     db.session.flush()
     db.session.execute(delete(UserSession).where(UserSession.user_id == user.id))
     db.session.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user.id))
+    db.session.execute(delete(PasswordResetToken).where(PasswordResetToken.user_id == user.id))
 
     user.username = "deleted-" + uuid.uuid4().hex[:24]       # 32 characters, the limit
     user.password_hash = hash_password(secrets.token_urlsafe(48))   # nobody knows it
     user.is_active_flag = False
     user.email = None
+    user.email_verified_at = None
+    user.email_verify_code_hash = None
+    user.email_verify_expires_at = None
+    user.email_verify_sent_at = None
+    user.email_verify_attempts = 0
     user.display_name = None
     user.timezone = None
     user.totp_secret = None

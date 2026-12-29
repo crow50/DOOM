@@ -417,9 +417,22 @@ SHORT_CODE_LENGTH = 8
 LOGIN_RATE_LIMIT = "10 per 15 minutes"
 #: Same budget for the reset form: it is an unauthenticated guessing surface too.
 RESET_RATE_LIMIT = "10 per 15 minutes"
+#: Requesting an email reset link: tighter per-IP budget to stop inbox flooding.
+RESET_REQUEST_RATE_LIMIT = "5 per 15 minutes"
 #: How long an issued reset code works, and how many wrong tries burn it.
 RESET_CODE_MINUTES = 60
 RESET_CODE_MAX_ATTEMPTS = 5
+#: Email reset tokens (#371): 256 bits URL-safe (43 chars), single-use, short-lived.
+PASSWORD_RESET_TOKEN_BYTES = 32
+PASSWORD_RESET_TOKEN_PATTERN = r"[A-Za-z0-9_-]{43}"  # nosec B105 - token shape, not a credential
+PASSWORD_RESET_TOKEN_MINUTES = 30
+PASSWORD_RESET_COOLDOWN_SECONDS = 120
+PASSWORD_RESET_DELIVERY_MODES = ("spool", "webhook")
+#: Email verification codes (#371): signed-in user enters the code sent to their email.
+EMAIL_VERIFY_CODE_MINUTES = 30
+EMAIL_VERIFY_MAX_ATTEMPTS = 5
+EMAIL_VERIFY_COOLDOWN_SECONDS = 60
+EMAIL_VERIFY_RATE_LIMIT = "10 per 15 minutes"
 REGISTER_RATE_LIMIT = "5 per hour"
 SHARE_RATE_LIMIT = "30 per minute;300 per hour"
 
@@ -493,10 +506,9 @@ MFA_RATE_LIMIT = "10 per 15 minutes"
 
 DISPLAY_NAME_MAX = 80
 
-#: Optional and never used for delivery - there is no SMTP in this deployment
-#: and no password-reset flow (D-12).  Stored only so an activity trail can
-#: name a person.  Collecting it at all is a small privacy cost, so it stays
-#: optional and is never required to use the system.
+#: Optional. Once verified (when an email delivery process is configured, #371),
+#: this address can be used for self-service password reset. Collecting it at all
+#: is a small privacy cost, so it stays optional and is never required to use DOOM.
 EMAIL_MAX = 254
 
 TIMEZONE_MAX = 64
@@ -530,3 +542,16 @@ def is_valid_username(raw: str) -> bool:
         USERNAME_MIN <= len(name) <= USERNAME_MAX
         and USERNAME_RE.match(name) is not None
     )
+
+
+def normalize_email(raw: str | None) -> str | None:
+    """Fold an email address to its canonical lowercase form, or None when blank.
+
+    NFKC + lower() aligns with PostgreSQL's ``lower(email)`` partial unique index
+    so ``Alice@Example.com`` and ``alice@example.com`` are treated as the same
+    address everywhere (#371).
+    """
+    if not isinstance(raw, str):
+        return None
+    cleaned = unicodedata.normalize("NFKC", raw).strip().lower()
+    return cleaned or None

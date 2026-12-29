@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_macros.html" import field, submit %}
+{% block title %}Choose a new password - DOOM{% endblock %}
+
+{% block content %}
+<section class="panel panel-narrow">
+  <h1>Choose a new password</h1>
+  <p class="muted small">
+    Paste the reset token from your email (or open the link directly) and choose a new
+    password. Your second factor is not changed, so you will still use your authenticator
+    when you sign in.
+  </p>
+  <p id="reset-link-status" class="muted small" hidden></p>
+  <form id="email-reset-form" method="post" novalidate>
+    {{ form.hidden_tag() }}
+    <div id="reset-token-field">
+      {{ field(form.token, autofocus=true) }}
+    </div>
+    {{ field(form.new_password) }}
+    {{ field(form.confirm) }}
+    {{ submit(form.submit) }}
+  </form>
+  <p class="muted small form-switch">
+    Need a new link? <a href="{{ url_for('auth.reset_request') }}">Request one</a>.
+    <a href="{{ url_for('auth.login') }}">Back to sign in</a>.
+  </p>
+</section>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/reset-link.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/password-meter.js') }}" defer></script>
+{% endblock %}

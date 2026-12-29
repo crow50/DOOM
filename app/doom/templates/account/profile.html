@@ -59,6 +59,30 @@
       All optional. Nothing here is required to use DOOM - data that is not
       collected cannot leak.
     </p>
+    {% if current_user.email %}
+      <p class="small">
+        Email status:
+        {% if current_user.has_verified_email %}
+          <span class="badge badge-shared">verified</span>
+        {% else %}
+          <span class="badge">not verified</span>
+        {% endif %}
+      </p>
+      {% if email_reset_enabled and not current_user.has_verified_email %}
+        <p class="muted small">
+          Verify your email address with a one-time code to use it for password resets.
+        </p>
+        <form method="post" action="{{ url_for('account.verify_email') }}" novalidate>
+          {{ email_verify_form.hidden_tag() }}
+          {{ field(email_verify_form.code, id="email-verify-code", placeholder="xxxx-xxxx-xxxx-xxxx") }}
+          {{ submit(email_verify_form.submit, variant="small") }}
+        </form>
+        <form method="post" action="{{ url_for('account.send_email_verification') }}" novalidate>
+          {{ email_resend_form.hidden_tag() }}
+          {{ submit(email_resend_form.submit, variant="small button-quiet") }}
+        </form>
+      {% endif %}
+    {% endif %}
     <p class="small">
       <a href="{{ url_for('account.two_factor') }}">Two-factor sign-in</a> -
       {% if current_user.has_totp %}on{% else %}off{% endif %}.

@@ -502,10 +502,13 @@ There is exactly one way to obtain an authenticated session:
    TOTP code or a single-use recovery code.
 
 No other pathway exists. There is no SSO, no OAuth, no API key, no bearer
-token, no "remember me" cookie, no magic link, no email-based reset (D-12), and
-no administrative bypass — operator recovery is `flask set-password`, run
-against the container by somebody who already has the host, and it is subject
-to the same password policy as any other change.
+token, no "remember me" cookie, no magic link, and no administrative bypass.
+Password recovery is either operator-issued one-time codes (`flask issue-reset-code`
++ `/reset`) / `flask set-password`, or — when an operator explicitly configures a
+delivery process (`PASSWORD_RESET_DELIVERY=spool|webhook`, D-77) — a single-use
+reset link sent to a **verified** email address; in every recovery path the new
+password is subject to the password policy, all existing sessions end, and any
+enrolled second factor (TOTP) stays required on the next sign-in.
 
 Share links are not an authentication pathway and do not produce a session:
 they carry a capability to one read-only view of one node, and every route

@@ -14,13 +14,13 @@ import secrets
 
 import click
 from flask import Flask
-from sqlalchemy import func, inspect, select
+from sqlalchemy import delete, func, inspect, select
 
 from .audit_labels import AuditAction
 from . import movements, validation as v
 from .config import app_db_role
 from .extensions import db
-from .models import Location, User, utcnow
+from .models import Location, PasswordResetToken, User, utcnow
 from .security.revocation import end_sessions
 from .security.passwords import (
     PasswordPolicyError,
@@ -120,6 +120,12 @@ def register_cli(app: Flask) -> None:
         user.session_version += 1
         user.failed_login_count = 0
         user.locked_until = None
+        db.session.execute(
+            delete(PasswordResetToken).where(
+                PasswordResetToken.user_id == user.id,
+                PasswordResetToken.used_at.is_(None),
+            )
+        )
         db.session.commit()
         click.echo(f"Password updated for {name}. All sessions invalidated.")
 

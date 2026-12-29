@@ -50,6 +50,8 @@ SCOPING: dict[str, str] = {
     "auth.register": NO_OBJECT,
     "auth.login": NO_OBJECT,
     "auth.reset": NO_OBJECT,                    # unauthenticated; guarded by a one-time code
+    "auth.reset_request": NO_OBJECT,            # unauthenticated; generic anti-enumeration response
+    "auth.reset_email": NO_OBJECT,              # unauthenticated; guarded by a single-use token
     "auth.change_password": NO_OBJECT,          # acts on current_user only
     # Reads a UserSession by an id that came from this visitor's own signed
     # cookie, then still compares user_id before revoking it.
@@ -74,6 +76,8 @@ SCOPING: dict[str, str] = {
     "workspaces.audit": NO_OBJECT,              # reads the session's workspace only; owners only (roles table)
 
     "account.profile": HAND_ROLLED,
+    "account.send_email_verification": NO_OBJECT,  # acts on current_user only
+    "account.verify_email": NO_OBJECT,             # acts on current_user only
     "account.revoke_session": HAND_ROLLED,
     "account.activity": HAND_ROLLED,
     "account.export_csv": HAND_ROLLED,

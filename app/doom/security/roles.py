@@ -64,6 +64,8 @@ ROUTE_ACCESS: dict[str, str | dict[str, str]] = {
     "auth.register": PUBLIC,
     "auth.login": PUBLIC,
     "auth.reset": PUBLIC,
+    "auth.reset_request": PUBLIC,
+    "auth.reset_email": PUBLIC,
     "auth.verify": PUBLIC,
     "auth.logout": SELF,
     "auth.change_password": SELF,
@@ -86,6 +88,8 @@ ROUTE_ACCESS: dict[str, str | dict[str, str]] = {
     "workspaces.audit": {"GET": "settings"},
 
     "account.profile": SELF,
+    "account.send_email_verification": SELF,
+    "account.verify_email": SELF,
     "account.activity": SELF,
     "account.export_csv": SELF,
     "account.revoke_session": SELF,
