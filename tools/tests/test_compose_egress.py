@@ -12,7 +12,7 @@ import subprocess
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-ENV = {**os.environ, "PUBLIC_BASE_URL": "https://doom.invalid", "COMPOSE_PROFILES": "lookup,test,dev"}
+ENV = {**os.environ, "PUBLIC_BASE_URL": "https://doom.invalid", "COMPOSE_PROFILES": "lookup,mail,test,dev"}
 
 
 def render():
@@ -35,9 +35,20 @@ class EgressTests(unittest.TestCase):
     def test_web_has_no_edge_network(self):
         self.assertNotIn("edge", self.services["web"]["networks"])
 
-    def test_the_only_services_on_edge_are_caddy_and_the_helper(self):
+    def test_the_only_services_on_edge_are_caddy_and_the_helpers(self):
         on_edge = {name for name, s in self.services.items() if "edge" in (s.get("networks") or {})}
-        self.assertEqual({"caddy", "lookup"}, on_edge)
+        self.assertEqual({"caddy", "lookup", "mail"}, on_edge)
+
+    def test_the_mail_helper_is_opt_in_unpublished_and_locked_down(self):
+        helper = self.services["mail"]
+        self.assertEqual(["mail"], helper["profiles"])
+        self.assertFalse(helper.get("ports"))
+        self.assertFalse(helper.get("secrets"))
+        self.assertTrue(helper["read_only"])
+        self.assertEqual(["ALL"], helper["cap_drop"])
+        self.assertIn("no-new-privileges:true", helper["security_opt"])
+        self.assertEqual("doom-web", helper["image"])
+        self.assertEqual(["python", "-m", "egress.mail_helper"], helper["command"])
 
     def test_the_helper_is_opt_in_and_published_nowhere(self):
         helper = self.services["lookup"]

@@ -87,7 +87,7 @@ def render_compose(text, app, db, clamav):
         end = starts[n + 1] if n + 1 < len(starts) else tail
         blocks.append([lines[start].strip().rstrip(":"), first, end])
     names = [b[0] for b in blocks]
-    for need in (*DEV_ONLY, *BUILT, "web", "migrate", "lookup"):
+    for need in (*DEV_ONLY, *BUILT, "web", "migrate", "lookup", "mail"):
         if need not in names:
             raise ValueError(f"docker-compose.yml has no {need} service; update tools/release_bundle.py")
     out = lines[:head + 1]
@@ -105,7 +105,7 @@ def render_compose(text, app, db, clamav):
             body = body.rstrip("\n")
             if n != 1:
                 raise ValueError("web: the image/build block is not the shape release_bundle.py expects")
-        elif name in ("migrate", "lookup"):
+        elif name in ("migrate", "lookup", "mail"):
             body, n = re.subn(r"    image: doom-web\n", f"    image: {app}\n", body + "\n")
             body, m = re.subn(r"(?:    #[^\n]*\n)*    pull_policy: never\n", "", body)
             body = body.rstrip("\n")

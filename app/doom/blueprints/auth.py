@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import secrets
 from datetime import timedelta
 
 from flask import (
     Blueprint,
+    abort,
+    current_app,
     flash,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -15,19 +20,36 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required, login_user, logout_user
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 
 from ..audit_labels import AuditAction
 from .. import validation as v
 from ..extensions import db, limiter, login_manager
-from ..forms import ChangePasswordForm, LoginForm, RegisterForm, ResetPasswordForm, TotpForm
-from ..models import User, UserSession, utcnow
+from ..forms import (
+    ChangePasswordForm,
+    EmailResetPasswordForm,
+    LoginForm,
+    RegisterForm,
+    ResetPasswordForm,
+    ResetRequestForm,
+    TotpForm,
+)
+from ..models import PasswordResetToken, User, UserPasskey, UserSession, utcnow
 from ..security.audit import record_audit
 from ..security import mfa
+from ..security import passkeys as passkey_ops
+from ..security import reset_delivery
 from ..security import totp
-from ..security.passwords import hash_password, needs_rehash, verify_password
+from ..security.passwords import (
+    PasswordPolicyError,
+    check_policy,
+    hash_password,
+    needs_rehash,
+    verify_password,
+)
 from ..security.reauth import reauthenticate
-from ..security.redirects import safe_redirect_target
+from ..security.redirects import is_safe_redirect, safe_redirect_target
+from ..security.revocation import end_sessions
 from ..workspaces import lock_inactive_memberships
 
 logger = logging.getLogger(__name__)
@@ -54,6 +76,13 @@ SESSION_ID_KEY = "_doom_sid"
 #: one that finishes the sign-in. It holds an account id, a timestamp and the
 #: post-login destination, and nothing that is worth anything on its own.
 PENDING_KEY = "_doom_pending"
+
+#: Session key holding a short-lived single-use WebAuthn login challenge (#372).
+PASSKEY_AUTH_KEY = "_doom_passkey_auth"
+
+#: One answer for every passkey sign-in failure so locked, inactive and unknown
+#: credentials are indistinguishable (T-02).
+GENERIC_PASSKEY_LOGIN_FAILURE = "That passkey could not be verified. Try again or sign in with your password."
 
 
 @login_manager.user_loader
@@ -281,6 +310,114 @@ def login():
     return render_template("auth/login.html", form=form)
 
 
+@bp.route("/login/passkey/begin", methods=["POST"])
+@limiter.limit(v.PASSKEY_RATE_LIMIT)
+def login_passkey_begin():
+    """Start a discoverable WebAuthn passkey sign-in ceremony (#372).
+
+    Returns ``PublicKeyCredentialRequestOptions`` with no ``allowCredentials`` so
+    the endpoint reveals nothing about which accounts exist (T-02).
+    """
+    if current_user.is_authenticated:
+        return jsonify({"redirect": url_for("main.index")})
+
+    payload = request.get_json(silent=True)
+    candidate = payload.get("next") if isinstance(payload, dict) else None
+    destination = (
+        candidate if isinstance(candidate, str) and is_safe_redirect(candidate)
+        else url_for("main.index")
+    )
+
+    options, state = passkey_ops.begin_authentication()
+    session[PASSKEY_AUTH_KEY] = {
+        "state": state,
+        "at": utcnow().timestamp(),
+        "next": destination,
+    }
+    return jsonify({"options": options})
+
+
+@bp.route("/login/passkey/complete", methods=["POST"])
+@limiter.limit(v.PASSKEY_RATE_LIMIT)
+def login_passkey_complete():
+    """Verify a WebAuthn assertion and sign the user in directly (#372).
+
+    Because ``userVerification="required"`` is enforced, a verified passkey proves
+    both possession of the credential and user verification (biometric/PIN) and
+    completes sign-in directly without prompting for TOTP.
+    """
+    if current_user.is_authenticated:
+        return jsonify({"redirect": url_for("main.index")})
+
+    # Always pop immediately so a challenge can never be replayed.
+    pending = session.pop(PASSKEY_AUTH_KEY, None)
+    if not isinstance(pending, dict):
+        return jsonify({"error": "That passkey sign-in expired. Try again."}), 400
+
+    issued = pending.get("at")
+    if not isinstance(issued, (int, float)) or utcnow().timestamp() - issued > v.PASSKEY_CHALLENGE_SECONDS:
+        return jsonify({"error": "That passkey sign-in expired. Try again."}), 400
+
+    payload = request.get_json(silent=True)
+    try:
+        credential_id = passkey_ops.extract_credential_id(payload)
+    except passkey_ops.PasskeyError:
+        record_audit(action=AuditAction.LOGIN_PASSKEY_FAILED, detail="malformed assertion", commit=True)
+        return jsonify({"error": GENERIC_PASSKEY_LOGIN_FAILURE}), 401
+
+    passkey = db.session.execute(
+        select(UserPasskey).where(UserPasskey.credential_id == credential_id)
+    ).scalar_one_or_none()
+    user = passkey.user if passkey is not None else None
+
+    if passkey is None or user is None or not user.is_active:
+        record_audit(action=AuditAction.LOGIN_PASSKEY_FAILED, detail="unknown credential", commit=True)
+        return jsonify({"error": GENERIC_PASSKEY_LOGIN_FAILURE}), 401
+
+    if user.is_locked:
+        record_audit(
+            action=AuditAction.LOGIN_BLOCKED,
+            object_type="user",
+            object_id=str(user.id),
+            detail="account locked",
+            commit=True,
+        )
+        return jsonify({"error": GENERIC_PASSKEY_LOGIN_FAILURE}), 401
+
+    try:
+        verified = passkey_ops.complete_authentication(pending["state"], passkey, payload)
+    except passkey_ops.PasskeyCloneError:
+        record_audit(
+            action=AuditAction.PASSKEY_CLONE_SUSPECTED,
+            object_type="user",
+            object_id=str(user.id),
+            detail=passkey.name,
+            commit=True,
+        )
+        return jsonify({"error": GENERIC_PASSKEY_LOGIN_FAILURE}), 401
+    except passkey_ops.PasskeyError:
+        _record_failure(user)
+        record_audit(
+            action=AuditAction.LOGIN_PASSKEY_FAILED,
+            object_type="user",
+            object_id=str(user.id),
+            commit=True,
+        )
+        return jsonify({"error": GENERIC_PASSKEY_LOGIN_FAILURE}), 401
+
+    passkey.sign_count = verified.sign_count
+    passkey.backup_eligible = verified.backup_eligible
+    passkey.backup_state = verified.backup_state
+    passkey.last_used_at = utcnow()
+
+    destination = pending.get("next")
+    if not isinstance(destination, str) or not is_safe_redirect(destination):
+        destination = url_for("main.index")
+
+    _finish_login(user, audit_action=AuditAction.LOGIN_PASSKEY)
+    return jsonify({"ok": True, "redirect": destination})
+
+
 def _upgrade_password_hash(user: User, plaintext: str) -> None:
     """Re-hash a password stored under older Argon2 parameters.
 
@@ -346,17 +483,37 @@ def _pending_user() -> User | None:
 #: usernames exist, which have a code out, or how close a guess was.
 GENERIC_RESET_FAILURE = "That code was not accepted. Ask the person who runs this instance for a new one."
 
+#: Same anti-enumeration response for email reset requests (T-02).
+GENERIC_RESET_REQUEST_SENT = (
+    "If an account with that verified email address exists, a password reset link has been sent."
+)
+
+#: One answer for every invalid, expired, or already-used email reset token.
+GENERIC_EMAIL_RESET_FAILURE = (
+    "That reset link or token was not accepted. Request a new one and try again."
+)
+
+
+def _invalidate_reset_tokens(user: User) -> None:
+    """Drop any unused email password-reset tokens for ``user``."""
+    db.session.execute(
+        delete(PasswordResetToken).where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used_at.is_(None),
+        )
+    )
+
 
 @bp.route("/reset", methods=["GET", "POST"])
 @limiter.limit(v.RESET_RATE_LIMIT, methods=["POST"])
 def reset():
     """Set a new password with a one-time code the operator issued (CONTROL-6.4.3).
 
-    DOOM sends no email, so there is no self-service reset link. The operator runs
-    ``flask issue-reset-code USERNAME`` on the host, hands the code over in person, and
-    the person enters it here. A code works once, for an hour, and is burned by five wrong
-    tries. **It never touches the second factor**: the next sign-in still asks for a code
-    from the authenticator, so a stolen reset code alone gets nobody in.
+    When email delivery is not configured, this is the sole self-completed recovery path.
+    The operator runs ``flask issue-reset-code USERNAME`` on the host, hands the code over
+    in person, and the person enters it here. A code works once, for an hour, and is burned
+    by five wrong tries. **It never touches the second factor**: the next sign-in still
+    asks for a code from the authenticator, so a stolen reset code alone gets nobody in.
     """
     if current_user.is_authenticated:
         return redirect(url_for("main.index"))
@@ -379,11 +536,13 @@ def reset():
         if ok:
             user.password_hash = hash_password(form.new_password.data)
             user.session_version += 1                      # every session issued before this dies
+            end_sessions(user, action=AuditAction.SESSION_REVOKED, detail="password reset", audit_empty=False)
             user.reset_code_hash = None
             user.reset_code_expires_at = None
             user.reset_code_attempts = 0
             user.failed_login_count = 0
             user.locked_until = None
+            _invalidate_reset_tokens(user)
             record_audit(action=AuditAction.PASSWORD_RESET_BY_CODE, object_type="user",
                          object_id=str(user.id), actor_id=user.id)
             db.session.commit()
@@ -401,7 +560,188 @@ def reset():
                      object_id=str(user.id) if user else None, commit=True)
         form.code.errors.append(GENERIC_RESET_FAILURE)
 
-    return render_template("auth/reset.html", form=form)
+    return render_template(
+        "auth/reset.html",
+        form=form,
+        email_reset_enabled=reset_delivery.is_enabled(),
+    )
+
+
+@bp.route("/reset/request", methods=["GET", "POST"])
+@limiter.limit(v.RESET_REQUEST_RATE_LIMIT, methods=["POST"])
+def reset_request():
+    """Request a single-use password-reset link for a verified email address (#371).
+
+    Disabled (404) unless ``PASSWORD_RESET_DELIVERY`` is configured. Always answers
+    with the same message whether or not a verified account matches the address (T-02),
+    and enforces a per-account cooldown so an attacker cannot flood a victim's inbox.
+    """
+    if current_user.is_authenticated:
+        return redirect(url_for("main.index"))
+    if not reset_delivery.is_enabled():
+        abort(404)
+
+    form = ResetRequestForm()
+    if form.validate_on_submit():
+        email = v.normalize_email(form.email.data)
+        user = (
+            db.session.execute(
+                select(User).where(
+                    func.lower(User.email) == email,
+                    User.is_active_flag.is_(True),
+                    User.email_verified_at.is_not(None),
+                )
+            ).scalar_one_or_none()
+            if email
+            else None
+        )
+
+        if user is not None:
+            now = utcnow()
+            latest = db.session.scalar(
+                select(func.max(PasswordResetToken.created_at)).where(
+                    PasswordResetToken.user_id == user.id
+                )
+            )
+            in_cooldown = (
+                latest is not None
+                and (now - latest).total_seconds() < v.PASSWORD_RESET_COOLDOWN_SECONDS
+            )
+            if not in_cooldown:
+                _invalidate_reset_tokens(user)
+                raw_token = secrets.token_urlsafe(v.PASSWORD_RESET_TOKEN_BYTES)
+                token_hash = hashlib.sha256(raw_token.encode("ascii")).hexdigest()
+                expires_at = now + timedelta(minutes=v.PASSWORD_RESET_TOKEN_MINUTES)
+                db.session.add(
+                    PasswordResetToken(
+                        user_id=user.id,
+                        token_hash=token_hash,
+                        expires_at=expires_at,
+                    )
+                )
+                # Built from PUBLIC_BASE_URL (never request.host, T-14) with the token in
+                # the URL fragment so it never travels in query strings or access logs
+                # (ASVS 5.0.0-14.2.1).
+                reset_url = f"{current_app.config['PUBLIC_BASE_URL']}/reset/email#{raw_token}"
+                body = (
+                    f"Someone requested a password reset for your DOOM account.\n\n"
+                    f"Open this link to choose a new password (valid once, for "
+                    f"{v.PASSWORD_RESET_TOKEN_MINUTES} minutes):\n"
+                    f"{reset_url}\n\n"
+                    f"Or open {current_app.config['PUBLIC_BASE_URL']}/reset/email and paste "
+                    f"this reset token:\n"
+                    f"{raw_token}\n\n"
+                    f"If you did not ask for this, ignore this message. Your password and "
+                    f"two-factor setup have not changed.\n"
+                )
+                try:
+                    reset_delivery.send_message(
+                        to=user.email,
+                        subject="Reset your DOOM password",
+                        text=body,
+                        kind="password_reset",
+                        metadata={
+                            "reset_url": reset_url,
+                            "token": raw_token,
+                            "expires_at": expires_at.isoformat(),
+                            "expires_minutes": v.PASSWORD_RESET_TOKEN_MINUTES,
+                        },
+                    )
+                except reset_delivery.DeliveryError:
+                    db.session.rollback()
+                else:
+                    record_audit(
+                        action=AuditAction.PASSWORD_RESET_REQUESTED,
+                        object_type="user",
+                        object_id=str(user.id),
+                    )
+                    db.session.commit()
+
+        flash(GENERIC_RESET_REQUEST_SENT, "info")
+        return redirect(url_for("auth.reset_email"))
+
+    return render_template("auth/reset_request.html", form=form)
+
+
+@bp.route("/reset/email", methods=["GET", "POST"])
+@limiter.limit(v.RESET_RATE_LIMIT, methods=["POST"])
+def reset_email():
+    """Complete a password reset using a single-use token delivered by email (#371).
+
+    Leaves any enrolled second factor (TOTP) untouched: the next sign-in still requires
+    the authenticator code (CONTROL-6.4.3).
+    """
+    if current_user.is_authenticated:
+        return redirect(url_for("main.index"))
+    if not reset_delivery.is_enabled():
+        abort(404)
+
+    form = EmailResetPasswordForm()
+    if form.validate_on_submit():
+        raw_token = (form.token.data or "").strip()
+        digest = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        record = db.session.execute(
+            select(PasswordResetToken).where(PasswordResetToken.token_hash == digest)
+        ).scalar_one_or_none()
+        user = record.user if record is not None else None
+        live = (
+            record is not None
+            and record.is_usable
+            and user is not None
+            and user.is_active
+        )
+        if not live:
+            record_audit(
+                action=AuditAction.PASSWORD_RESET_TOKEN_REFUSED,
+                object_type="user" if user else None,
+                object_id=str(user.id) if user else None,
+                commit=True,
+            )
+            form.token.errors.append(GENERIC_EMAIL_RESET_FAILURE)
+            return render_template("auth/reset_email.html", form=form)
+
+        try:
+            check_policy(form.new_password.data, username=user.username)
+        except PasswordPolicyError as exc:
+            form.new_password.errors.append(str(exc))
+            return render_template("auth/reset_email.html", form=form)
+
+        if verify_password(user.password_hash, form.new_password.data):
+            form.new_password.errors.append(
+                "That is already your password. Choose a different one."
+            )
+            return render_template("auth/reset_email.html", form=form)
+
+        user.password_hash = hash_password(form.new_password.data)
+        user.session_version += 1
+        end_sessions(
+            user,
+            action=AuditAction.SESSION_REVOKED,
+            detail="password reset",
+            audit_empty=False,
+        )
+        user.failed_login_count = 0
+        user.locked_until = None
+        user.reset_code_hash = None
+        user.reset_code_expires_at = None
+        user.reset_code_attempts = 0
+        record.used_at = utcnow()
+        _invalidate_reset_tokens(user)
+        record_audit(
+            action=AuditAction.PASSWORD_RESET_BY_EMAIL,
+            object_type="user",
+            object_id=str(user.id),
+            actor_id=user.id,
+        )
+        db.session.commit()
+        flash(
+            "Your password was changed. Sign in with it"
+            + (" and your authenticator code." if user.has_totp else "."),
+            "success",
+        )
+        return redirect(url_for("auth.login"))
+
+    return render_template("auth/reset_email.html", form=form)
 
 
 @bp.route("/login/verify", methods=["GET", "POST"])
@@ -467,7 +807,7 @@ def verify():
     return render_template("auth/verify.html", form=form)
 
 
-def _finish_login(user: User) -> None:
+def _finish_login(user: User, *, audit_action: AuditAction = AuditAction.LOGIN) -> None:
     """Establish an authenticated session."""
     # Session fixation defence (T-04): discard anything an attacker may have
     # planted in the pre-login session before writing the authenticated
@@ -496,7 +836,7 @@ def _finish_login(user: User) -> None:
     session.permanent = True
 
     record_audit(
-        action=AuditAction.LOGIN, object_type="user", object_id=str(user.id), actor_id=user.id
+        action=audit_action, object_type="user", object_id=str(user.id), actor_id=user.id
     )
     db.session.commit()
 
@@ -613,6 +953,7 @@ def change_password():
             # the password is being changed because it may have leaked, the
             # attacker's existing cookie has to die with it.
             current_user.session_version += 1
+            _invalidate_reset_tokens(current_user)
 
             record_audit(
                 action=AuditAction.PASSWORD_CHANGED, object_type="user",

@@ -163,6 +163,17 @@ services:
       # Where the egress helper listens when barcode lookup is on (#92), for example
       # http://lookup:8081 together with COMPOSE_PROFILES=lookup. Blank: no lookup.
       BARCODE_LOOKUP_HELPER_URL: ${BARCODE_LOOKUP_HELPER_URL:-}
+      # Optional email password-reset & verification delivery (#371). Blank: off (D-12).
+      # Set to "spool" (atomic JSON files in PASSWORD_RESET_OUTBOX_DIR) or "webhook"
+      # (internal POST to PASSWORD_RESET_WEBHOOK_URL, e.g. http://mail:8082/send).
+      PASSWORD_RESET_DELIVERY: ${PASSWORD_RESET_DELIVERY:-}
+      PASSWORD_RESET_OUTBOX_DIR: ${PASSWORD_RESET_OUTBOX_DIR:-}
+      PASSWORD_RESET_WEBHOOK_URL: ${PASSWORD_RESET_WEBHOOK_URL:-}
+      PASSWORD_RESET_WEBHOOK_TOKEN_FILE: ${PASSWORD_RESET_WEBHOOK_TOKEN_FILE:-}
+      # Optional WebAuthn passkey RP / origin overrides (#372). Blank: derived from
+      # PUBLIC_BASE_URL (T-14). Set WEBAUTHN_ORIGINS when also serving DOOM_EXTRA_HOSTS.
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-}
+      WEBAUTHN_ORIGINS: ${WEBAUTHN_ORIGINS:-}
     volumes:
       # Writable island in an otherwise read-only filesystem.
       - uploads:/var/lib/doom/uploads:rw
@@ -275,6 +286,49 @@ services:
     mem_limit: 128m
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8081/healthz', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # ---------------------------------------------------------------------------
+  # mail - the egress-only SMTP relay helper for email verification and password
+  # reset (#371). Opt-in: starts only with COMPOSE_PROFILES=mail (or --profile mail),
+  # and web uses it only when PASSWORD_RESET_DELIVERY=webhook and
+  # PASSWORD_RESET_WEBHOOK_URL=http://mail:8082/send.
+  #
+  # Follows the lookup helper's isolation boundary (D-63): web keeps no route off the
+  # host, while this helper connects to an operator's existing SMTP submission relay
+  # (no mail server to run). Mount any SMTP_PASSWORD_FILE / MAIL_HELPER_TOKEN_FILE
+  # secret in an override when turning this profile on.
+  # ---------------------------------------------------------------------------
+  mail:
+    logging: *default-logging
+    profiles: ["mail"]
+    image: doom-web
+    pull_policy: never
+    restart: unless-stopped
+    command: ["python", "-m", "egress.mail_helper"]
+    environment:
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_TLS: ${SMTP_TLS:-starttls}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD_FILE: ${SMTP_PASSWORD_FILE:-}
+      MAIL_HELPER_TOKEN_FILE: ${MAIL_HELPER_TOKEN_FILE:-}
+    networks:
+      - internal
+      - edge
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8082/healthz', timeout=3).status == 200 else 1)"]
       interval: 30s
       timeout: 5s
       retries: 3

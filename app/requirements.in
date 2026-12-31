@@ -19,6 +19,7 @@ Flask-Limiter
 redis
 argon2-cffi
 cryptography
+fido2
 
 # --- content handling ---
 Pillow

@@ -14,13 +14,13 @@ import secrets
 
 import click
 from flask import Flask
-from sqlalchemy import func, inspect, select
+from sqlalchemy import delete, func, inspect, select
 
 from .audit_labels import AuditAction
 from . import movements, validation as v
 from .config import app_db_role
 from .extensions import db
-from .models import Location, User, utcnow
+from .models import Location, PasswordResetToken, User, UserPasskey, utcnow
 from .security.revocation import end_sessions
 from .security.passwords import (
     PasswordPolicyError,
@@ -120,6 +120,12 @@ def register_cli(app: Flask) -> None:
         user.session_version += 1
         user.failed_login_count = 0
         user.locked_until = None
+        db.session.execute(
+            delete(PasswordResetToken).where(
+                PasswordResetToken.user_id == user.id,
+                PasswordResetToken.used_at.is_(None),
+            )
+        )
         db.session.commit()
         click.echo(f"Password updated for {name}. All sessions invalidated.")
 
@@ -310,6 +316,33 @@ def register_cli(app: Flask) -> None:
         click.echo(
             f"Second factor cleared for {user.username}. Sessions ended. "
             f"They can enrol again from the account page."
+        )
+
+    @app.cli.command("reset-passkeys")
+    @click.argument("username")
+    def reset_passkeys(username: str) -> None:
+        """Remove all registered passkeys for an account and end its sessions (#372).
+
+        Mirrors ``flask reset-totp`` for operator recovery when a hardware key or
+        device is lost or suspected compromised.
+        """
+        from .security.audit import record_audit
+
+        user = _user_or_fail(username)
+        removed = db.session.execute(
+            delete(UserPasskey).where(UserPasskey.user_id == user.id)
+        ).rowcount or 0
+        user.session_version += 1
+        end_sessions(user, action=AuditAction.SESSIONS_REVOKED_BY_OPERATOR)
+        record_audit(
+            action=AuditAction.PASSKEYS_RESET_BY_OPERATOR,
+            object_type="user",
+            object_id=str(user.id),
+            detail=f"{removed} removed",
+        )
+        db.session.commit()
+        click.echo(
+            f"Removed {removed} passkey(s) for {user.username}. Sessions ended."
         )
 
     @app.cli.command("purge-trash")
