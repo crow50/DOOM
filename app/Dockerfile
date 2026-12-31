@@ -2,7 +2,7 @@
 # Build stage - compilers and headers live here and never reach the runtime
 # image, so the shipped container has a much smaller attack surface.
 # ---------------------------------------------------------------------------
-FROM python:3.15.2-alpine3.23@sha256:32f06114a111c2467804d06194c5584f16804a78cfaf427fb1fcbb0b3391d0f1 AS builder
+FROM python:3.15.3-alpine3.25@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b AS builder
 
 ENV PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
@@ -13,10 +13,10 @@ SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 
 # The exact revision is a Renovate-managed pin (renovate.json, custom manager
 # for the repology datasource): Alpine's index keeps only the current revision of
-# a package, so a stale pin stops resolving and the build fails. The alpine_3_23
+# a package, so a stale pin stops resolving and the build fails. The alpine_3_25
 # in depName is the Alpine release of the base image above; change it with it.
-# renovate: datasource=repology depName=alpine_3_23/build-base versioning=loose
-ARG BUILD_BASE_VERSION=0.5-r3
+# renovate: datasource=repology depName=alpine_3_25/build-base versioning=loose
+ARG BUILD_BASE_VERSION=0.5-r4
 RUN apk add --no-cache build-base=${BUILD_BASE_VERSION}
 
 # --require-hashes on both installs: a lockfile that ever lost its hashes fails
@@ -55,7 +55,7 @@ RUN cp -a /opt/venv /opt/venv-test \
 # ---------------------------------------------------------------------------
 # Runtime stage
 # ---------------------------------------------------------------------------
-FROM python:3.15.2-alpine3.23@sha256:32f06114a111c2467804d06194c5584f16804a78cfaf427fb1fcbb0b3391d0f1 AS runtime
+FROM python:3.15.3-alpine3.25@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b AS runtime
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -84,8 +84,8 @@ ENV PYTHONUNBUFFERED=1 \
 # missing.
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 # Renovate-managed exact pin; see the note on BUILD_BASE_VERSION above.
-# renovate: datasource=repology depName=alpine_3_23/file versioning=loose
-ARG FILE_VERSION=5.46-r2
+# renovate: datasource=repology depName=alpine_3_25/file versioning=loose
+ARG FILE_VERSION=5.48-r0
 RUN apk upgrade --no-cache \
  && apk add --no-cache file=${FILE_VERSION} \
  && apk info | grep -v -x -e sqlite-libs -e '\.python-rundeps' | xargs apk add --no-cache \

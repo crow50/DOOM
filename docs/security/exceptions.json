@@ -51,5 +51,27 @@
     ],
     "expires": "2027-03-28",
     "reassessment_trigger": "A fixed Pillow release (then remove the pip-audit ignore, app/app-vex.json and the ImageMath removal in app/Dockerfile), or any change that introduces ImageMath or feeds mode-I TIFF input into an expression; otherwise revisit no later than expiry."
+  },
+  {
+    "id": "EXC-CVE-2026-157324",
+    "finding_ids": [],
+    "owner": "crow50",
+    "approved_by": "crow50",
+    "approval_evidence": [
+      "docs/DECISIONS.md:2842"
+    ],
+    "expires": "2027-03-31",
+    "reassessment_trigger": "An Alpine 3.25 busybox release fixing CVE-2026-157324 (> 1.38.0-r13, tracked in #392; then remove the CVE-2026-157324 VEX statements and this exception), or any base-image change that enables BusyBox httpd; otherwise revisit no later than expiry."
+  },
+  {
+    "id": "EXC-CVE-2026-120664",
+    "finding_ids": [],
+    "owner": "crow50",
+    "approved_by": "crow50",
+    "approval_evidence": [
+      "docs/DECISIONS.md:2842"
+    ],
+    "expires": "2027-03-31",
+    "reassessment_trigger": "An Alpine 3.25 openssl release fixing CVE-2026-120664 (> 3.5.10-r0, tracked in #392; then remove the CVE-2026-120664 VEX statements, db/db-vex.json if empty, and this exception), or any change that introduces an error-accepting TLS verify callback; otherwise revisit no later than expiry."
   }
 ]
