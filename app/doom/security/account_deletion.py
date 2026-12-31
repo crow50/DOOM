@@ -39,6 +39,7 @@ from ..models import (
     PasswordResetToken,
     RecoveryCode,
     User,
+    UserPasskey,
     UserSession,
     Workspace,
     WorkspaceInvite,
@@ -164,6 +165,7 @@ def delete_account(user: User, *, how: str) -> Plan:
     db.session.flush()
     db.session.execute(delete(UserSession).where(UserSession.user_id == user.id))
     db.session.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user.id))
+    db.session.execute(delete(UserPasskey).where(UserPasskey.user_id == user.id))
     db.session.execute(delete(PasswordResetToken).where(PasswordResetToken.user_id == user.id))
 
     user.username = "deleted-" + uuid.uuid4().hex[:24]       # 32 characters, the limit

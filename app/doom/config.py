@@ -196,6 +196,51 @@ def _bounded_int(name: str, default: int, low: int, high: int) -> int:
     return value
 
 
+def _webauthn_config(public_base_url: str) -> tuple[str, str, tuple[str, ...]]:
+    """Derive WebAuthn Relying Party id, name and allowed origins (#372).
+
+    Defaults to ``PUBLIC_BASE_URL`` (never the inbound ``Host`` header, T-14).
+    Deployments answering on extra hostnames (e.g. ``DOOM_EXTRA_HOSTS``) can list
+    additional origins in ``WEBAUTHN_ORIGINS`` (space-separated) and optionally
+    override ``WEBAUTHN_RP_ID``.
+    """
+    from urllib.parse import urlparse
+
+    parsed_base = urlparse(public_base_url)
+    base_host = (parsed_base.hostname or "").strip().lower()
+    if not base_host:
+        raise ConfigError(f"PUBLIC_BASE_URL {public_base_url!r} has no hostname for WebAuthn RP ID.")
+
+    rp_id = os.environ.get("WEBAUTHN_RP_ID", "").strip().lower() or base_host
+    if any(ch.isspace() for ch in rp_id) or "/" in rp_id or ":" in rp_id:
+        raise ConfigError(f"WEBAUTHN_RP_ID must be a bare hostname, got {rp_id!r}.")
+
+    rp_name = os.environ.get("WEBAUTHN_RP_NAME", "DOOM").strip() or "DOOM"
+
+    def _origin_of(url: str) -> str:
+        p = urlparse(url)
+        if p.scheme not in {"https", "http"} or not p.hostname:
+            raise ConfigError(f"Invalid WebAuthn origin {url!r}.")
+        if p.scheme == "http" and p.hostname.lower() not in {"localhost", "127.0.0.1"}:
+            raise ConfigError(f"WebAuthn origin must use https:// (got {url!r}).")
+        if p.path not in {"", "/"} or p.query or p.fragment:
+            raise ConfigError(f"WebAuthn origin must not include a path or query (got {url!r}).")
+        host = p.hostname.lower()
+        default_port = 443 if p.scheme == "https" else 80
+        if p.port and p.port != default_port:
+            return f"{p.scheme}://{host}:{p.port}"
+        return f"{p.scheme}://{host}"
+
+    origins: list[str] = [_origin_of(public_base_url)]
+    raw_extra = os.environ.get("WEBAUTHN_ORIGINS", "").strip()
+    if raw_extra:
+        for item in raw_extra.split():
+            origin = _origin_of(item)
+            if origin not in origins:
+                origins.append(origin)
+    return rp_id, rp_name, tuple(origins)
+
+
 def _flag(name: str, default: bool = False) -> bool:
     return os.environ.get(name, str(default)).strip().lower() in {"1", "true", "yes", "on"}
 
@@ -271,6 +316,7 @@ class Config:
     # generated links, and would bake "localhost" into physical labels that
     # then have to be reprinted (T-14).
     PUBLIC_BASE_URL = _require("PUBLIC_BASE_URL", min_length=8).rstrip("/")
+    WEBAUTHN_RP_ID, WEBAUTHN_RP_NAME, WEBAUTHN_ORIGINS = _webauthn_config(PUBLIC_BASE_URL)
 
     # --- sessions -----------------------------------------------------------
     # The "__Host-" prefix is a browser-enforced binding (ASVS 3.4.4): a cookie

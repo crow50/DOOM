@@ -501,6 +501,21 @@ MFA_PENDING_SECONDS = 300
 MFA_RATE_LIMIT = "10 per 15 minutes"
 
 # ---------------------------------------------------------------------------
+# Passkeys (WebAuthn / FIDO2, #372)
+# ---------------------------------------------------------------------------
+
+#: User-supplied label for a registered passkey ("MacBook Touch ID", "YubiKey 5C").
+PASSKEY_NAME_MAX = 80
+#: Maximum passkeys per account, bounding enumeration and database growth.
+PASSKEY_MAX_PER_USER = 20
+#: How long a single-use WebAuthn registration or login challenge stays valid.
+PASSKEY_CHALLENGE_SECONDS = 120
+#: Allowlisted WebAuthn transport hints returned by authenticators.
+PASSKEY_TRANSPORTS = ("internal", "hybrid", "usb", "nfc", "ble")
+#: Rate limit on passkey sign-in and ceremony endpoints.
+PASSKEY_RATE_LIMIT = "10 per 15 minutes"
+
+# ---------------------------------------------------------------------------
 # Profile
 # ---------------------------------------------------------------------------
 

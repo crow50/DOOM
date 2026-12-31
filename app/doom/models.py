@@ -31,6 +31,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     text,
@@ -180,6 +181,9 @@ class User(UUIDMixin, TimestampMixin, db.Model):
     recovery_codes: Mapped[list["RecoveryCode"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    passkeys: Mapped[list["UserPasskey"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
     reset_tokens: Mapped[list["PasswordResetToken"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
@@ -232,6 +236,11 @@ class User(UUIDMixin, TimestampMixin, db.Model):
         """
         stored = bool(self.totp_secret_enc or self._totp_secret_legacy)
         return stored and self.totp_confirmed_at is not None
+
+    @property
+    def has_passkeys(self) -> bool:
+        """True when the account has at least one registered passkey (#372)."""
+        return bool(self.passkeys)
 
     @property
     def totp_secret(self) -> str | None:
@@ -426,6 +435,56 @@ class PasswordResetToken(UUIDMixin, db.Model):
     @property
     def is_usable(self) -> bool:
         return self.used_at is None and self.expires_at > utcnow()
+
+
+class UserPasskey(UUIDMixin, db.Model):
+    """A WebAuthn / FIDO2 discoverable passkey bound to one account (#372).
+
+    Stores the raw credential identifier, CBOR-encoded COSE public key, and
+    signature counter for cloned-authenticator detection. Uses ``user.id.bytes``
+    as the opaque WebAuthn user handle so no PII is written to authenticators.
+    """
+
+    __tablename__ = "user_passkeys"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    credential_id: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, unique=True)
+    public_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    sign_count: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default=text("0")
+    )
+    name: Mapped[str] = mapped_column(String(v.PASSKEY_NAME_MAX), nullable=False)
+    transports: Mapped[str | None] = mapped_column(String(120))
+    backup_eligible: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    backup_state: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped["User"] = relationship(back_populates="passkeys")
+
+    __table_args__ = (
+        Index("ix_user_passkeys_user", "user_id"),
+        CheckConstraint(
+            f"char_length(name) BETWEEN 1 AND {v.PASSKEY_NAME_MAX}",
+            name="ck_user_passkeys_name_length",
+        ),
+        CheckConstraint("sign_count >= 0", name="ck_user_passkeys_sign_count"),
+    )
+
+    @property
+    def transport_list(self) -> list[str]:
+        if not self.transports:
+            return []
+        return [t for t in self.transports.split(",") if t in v.PASSKEY_TRANSPORTS]
 
 
 # ---------------------------------------------------------------------------
@@ -1283,6 +1342,56 @@ class WorkspaceInvite(UUIDMixin, db.Model):
     @property
     def is_usable(self) -> bool:
         return self.used_at is None and self.expires_at > utcnow()
+
+
+class UserPasskey(UUIDMixin, db.Model):
+    """A WebAuthn / FIDO2 discoverable passkey bound to one account (#372).
+
+    Stores the raw credential identifier, CBOR-encoded COSE public key, and
+    signature counter for cloned-authenticator detection. Uses ``user.id.bytes``
+    as the opaque WebAuthn user handle so no PII is written to authenticators.
+    """
+
+    __tablename__ = "user_passkeys"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    credential_id: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, unique=True)
+    public_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    sign_count: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default=text("0")
+    )
+    name: Mapped[str] = mapped_column(String(v.PASSKEY_NAME_MAX), nullable=False)
+    transports: Mapped[str | None] = mapped_column(String(120))
+    backup_eligible: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    backup_state: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped["User"] = relationship(back_populates="passkeys")
+
+    __table_args__ = (
+        Index("ix_user_passkeys_user", "user_id"),
+        CheckConstraint(
+            f"char_length(name) BETWEEN 1 AND {v.PASSKEY_NAME_MAX}",
+            name="ck_user_passkeys_name_length",
+        ),
+        CheckConstraint("sign_count >= 0", name="ck_user_passkeys_sign_count"),
+    )
+
+    @property
+    def transport_list(self) -> list[str]:
+        if not self.transports:
+            return []
+        return [t for t in self.transports.split(",") if t in v.PASSKEY_TRANSPORTS]
 
 
 # ---------------------------------------------------------------------------
