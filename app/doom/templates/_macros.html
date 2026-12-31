@@ -287,33 +287,35 @@
         {% for a in attachments %}
           <figure class="gallery-item">
             {% if a.kind == 'photo' %}
-              <a href="{{ url_for('files.download', attachment_id=a.id) }}">
+              <a class="gallery-thumb" href="{{ url_for('files.download', attachment_id=a.id) }}">
                 <img src="{{ url_for('files.thumbnail', attachment_id=a.id) }}"
                      alt="{{ a.original_name }}" loading="lazy">
               </a>
             {% else %}
-              <a class="doc-tile" href="{{ url_for('files.download', attachment_id=a.id) }}">
+              <a class="gallery-thumb doc-tile" href="{{ url_for('files.download', attachment_id=a.id) }}">
                 <span class="doc-ext">{{ a.content_type.split('/')[-1] }}</span>
               </a>
             {% endif %}
             <figcaption>
-              <span class="filename">{{ a.original_name }}</span>
-              {% if node_type == 'item' and a.kind == 'photo' %}
-                {% if node.primary_photo and node.primary_photo.id == a.id %}
-                  <span class="badge">cover</span>
-                {% else %}
-                  {% if can('edit') %}
-                  <form class="inline-form" method="post"
-                        action="{{ url_for('files.set_cover', attachment_id=a.id) }}">
-                    {{ confirm_form.hidden_tag() }}
-                    <button class="linkish" type="submit">make cover</button>
-                  </form>
+              <span class="filename" title="{{ a.original_name }}">{{ a.original_name }}</span>
+              {% set is_cover = node_type == 'item' and a.kind == 'photo' and node.primary_photo and node.primary_photo.id == a.id %}
+              {% set can_set_cover = node_type == 'item' and a.kind == 'photo' and not is_cover and can('edit') %}
+              {% if is_cover or can_set_cover or can('delete') %}
+                <span class="gallery-actions">
+                  {% if is_cover %}
+                    <span class="badge">cover</span>
+                  {% elif can_set_cover %}
+                    <form class="inline-form" method="post"
+                          action="{{ url_for('files.set_cover', attachment_id=a.id) }}">
+                      {{ confirm_form.hidden_tag() }}
+                      <button class="linkish" type="submit">make cover</button>
+                    </form>
                   {% endif %}
-                {% endif %}
-              {% endif %}
-              {% if can('delete') %}
-                {# A page that asks first: removing a file cannot be undone (#302). #}
-                <a class="linkish danger" href="{{ url_for('files.delete', attachment_id=a.id) }}">remove</a>
+                  {% if can('delete') %}
+                    {# A page that asks first: removing a file cannot be undone (#302). #}
+                    <a class="linkish danger" href="{{ url_for('files.delete', attachment_id=a.id) }}">remove</a>
+                  {% endif %}
+                </span>
               {% endif %}
             </figcaption>
           </figure>
@@ -490,13 +492,15 @@
               {% endif %}
               {% if e.detail %}<span class="muted"> - {{ e.detail }}</span>{% endif %}
             </span>
+            {% if e.anonymous or e.actor %}
             <span class="tl-actor muted small">
               {% if e.anonymous %}
                 anonymous{% if e.ip %} · {{ e.ip }}{% endif %}
-              {% elif e.actor %}
+              {% else %}
                 by {{ e.actor }}
               {% endif %}
             </span>
+            {% endif %}
           </li>
 {% endmacro %}
 

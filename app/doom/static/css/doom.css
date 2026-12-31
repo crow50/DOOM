@@ -366,6 +366,7 @@ h1, h2, .list li, .tree-link, .breadcrumb, .crumb-current, .notes, .field-errors
   .icon-button { min-width: 44px; }
   .button { display: inline-flex; align-items: center; justify-content: center; }
   .nav a, .brand, .breadcrumb a { display: inline-flex; align-items: center; min-height: 44px; }
+  .gallery-actions .linkish { display: inline-flex; align-items: center; }
   .form-switch a { display: inline-block; padding: 0.8rem 0.25rem; }
   /* Level with a 44px field: the label above it is about 1.7rem tall. */
   .field .pw-reveal { top: 1.7rem; padding: 0 0.7rem; }
@@ -503,8 +504,9 @@ textarea { min-height: 6rem; resize: vertical; }
 .kind { color: var(--ink-muted); text-transform: uppercase; font-size: 0.75rem; letter-spacing: 0.08em; margin: 0 0 1rem; }
 
 /* ---------- attachments ---------- */
-.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 0.9rem; margin-bottom: 1.25rem; }
-.gallery-item { margin: 0; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.9rem; margin-bottom: 1.25rem; }
+.gallery-item { margin: 0; min-width: 0; }
+.gallery-thumb { display: block; }
 .gallery-item img {
   width: 100%; aspect-ratio: 1; object-fit: cover;
   border-radius: 8px; border: 1px solid var(--line); display: block; background: var(--surface-2);
@@ -515,8 +517,30 @@ textarea { min-height: 6rem; resize: vertical; }
   border: 1px dashed var(--line); background: var(--surface-2); text-decoration: none;
 }
 .doc-ext { font-family: ui-monospace, monospace; font-size: 0.8rem; color: var(--ink-muted); text-transform: uppercase; }
-.gallery-item figcaption { display: flex; justify-content: space-between; gap: 0.4rem; align-items: baseline; margin-top: 0.35rem; font-size: 0.78rem; }
-.filename { color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Two lines under each tile: full-width filename, then a non-wrapping action row so 'remove'
+ * and 'make cover' never crush letter-by-letter (#370). */
+.gallery-item figcaption {
+  display: flex; flex-direction: column; gap: 0.25rem;
+  margin-top: 0.4rem; font-size: 0.8rem; min-width: 0;
+}
+.filename { display: block; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gallery-actions {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;
+}
+.gallery-actions .badge, .gallery-actions .linkish {
+  flex: none; white-space: nowrap; overflow-wrap: normal;
+}
+.gallery-actions .linkish.danger { margin-left: auto; }
+@media (max-width: 30rem) {
+  .gallery { grid-template-columns: 1fr; gap: 0; }
+  .gallery-item {
+    display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.75rem; align-items: center;
+    padding: 0.6rem 0; border-bottom: 1px solid var(--line);
+  }
+  .gallery-item:first-child { padding-top: 0; }
+  .gallery-item:last-child { padding-bottom: 0; border-bottom: 0; }
+  .gallery-item figcaption { margin-top: 0; gap: 0.35rem; }
+}
 
 input[type="file"] { padding: 0.45rem; }
 
@@ -565,19 +589,30 @@ input[type="file"] { padding: 0.45rem; }
 .ledger-actor { margin-left: auto; }
 
 /* ---------- unified timeline ---------- */
+/* One horizontal row: time on the left, event in the middle, actor on the right (#369).
+ * .tl-body uses a modest flex-basis (7.5rem, not 12rem) and min-width: 0 so short rows stay
+ * on one line on a phone, while long anonymous actors wrap tightly underneath without crushing
+ * the middle column. */
 .timeline { list-style: none; margin: 0; padding: 0; font-size: 0.88rem; }
 .tl {
-  display: flex; gap: 0.75rem; align-items: baseline; flex-wrap: wrap;
-  padding: 0.5rem 0 0.5rem 0.75rem;
+  display: flex; gap: 0.15rem 0.65rem; align-items: baseline; flex-wrap: wrap;
+  padding: 0.5rem 0.4rem 0.5rem 0.75rem;
   border-bottom: 1px solid var(--line);
   border-left: 2px solid transparent;
 }
 .tl:last-child { border-bottom: 0; }
-.tl-time { color: var(--ink-muted); font-family: ui-monospace, monospace; font-size: 0.8rem; white-space: nowrap; }
-.tl-body { flex: 1; min-width: 12rem; }
+.tl-time { flex: none; color: var(--ink-muted); font-family: ui-monospace, monospace; font-size: 0.8rem; white-space: nowrap; }
+.tl-body { flex: 1 1 7.5rem; min-width: 0; overflow-wrap: break-word; }
 .tl-summary { font-weight: 500; }
-.tl-delta { font-weight: 700; color: var(--accent); margin-left: 0.4rem; }
-.tl-actor { margin-left: auto; white-space: nowrap; }
+.tl-delta { font-weight: 700; color: var(--accent); margin-left: 0.35rem; white-space: nowrap; }
+.tl-actor { flex: 0 1 auto; margin-left: auto; white-space: nowrap; text-align: right; }
+@media (max-width: 30rem) {
+  .tl { gap: 0.15rem 0.35rem; padding: 0.5rem 0.2rem 0.5rem 0.45rem; font-size: 0.78rem; }
+  .tl-time { font-size: 0.7rem; letter-spacing: -0.03em; }
+  .tl-body { flex-basis: 6rem; }
+  .tl-delta { margin-left: 0.1rem; }
+  .tl-actor { font-size: 0.74rem; max-width: 100%; overflow-wrap: anywhere; }
+}
 
 .tl-movement { border-left-color: var(--move-line); }
 .tl-checkout { border-left-color: var(--warn); }
