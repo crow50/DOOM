@@ -368,6 +368,6 @@ class TestTheBarcodeMigration:
             db.session.execute(text("UPDATE items SET barcode = 'AB-1234-C'"))
             db.session.commit()
 
-            # Follow-on email reset migration is purely additive and needs no override.
-            next_result = migrate_guard.deploy(str(REAL_MIGRATIONS), to_revision="a3f9b2c1d847")
-            assert next_result.after == "a3f9b2c1d847"
+            # Follow-on email reset and passkey migrations are purely additive and need no override.
+            next_result = migrate_guard.deploy(str(REAL_MIGRATIONS))
+            assert next_result.after == "b4d8e3f2a190"

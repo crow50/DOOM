@@ -22,8 +22,8 @@ import secrets
 from datetime import timedelta
 
 from flask import (
-    Blueprint, Response, current_app, flash, redirect, render_template, request,
-    session as flask_session, url_for,
+    Blueprint, Response, abort, current_app, flash, jsonify, redirect, render_template,
+    request, session as flask_session, url_for,
 )
 from flask_login import current_user, login_required, logout_user
 from sqlalchemy import delete as sql_delete, func, select
@@ -36,6 +36,9 @@ from ..forms import (
     ChangePasswordForm,
     EmailSendVerificationForm,
     EmailVerifyForm,
+    PasskeyDeleteForm,
+    PasskeyRegisterForm,
+    PasskeyRenameForm,
     StepUpForm,
     ProfileForm,
     RevokeSessionForm,
@@ -50,6 +53,7 @@ from ..models import (
     Location,
     PasswordResetToken,
     User,
+    UserPasskey,
     UserSession,
     utcnow,
 )
@@ -60,7 +64,7 @@ from ..security.authz import coerce_uuid
 from ..security.passwords import hash_password, verify_password
 from ..security.revocation import end_sessions
 from ..blueprints.labels import qr_data_uri
-from ..security import mfa, reset_delivery, totp
+from ..security import mfa, passkeys as passkey_ops, reset_delivery, totp
 from ..security.reauth import reauthenticate
 from ..security.uploads import storage_used
 
@@ -375,6 +379,10 @@ def _profile_context() -> dict:
         email_reset_enabled=reset_delivery.is_enabled(),
         email_verify_form=EmailVerifyForm(),
         email_resend_form=EmailSendVerificationForm(),
+        passkey_count=db.session.scalar(
+            select(func.count()).select_from(UserPasskey)
+            .where(UserPasskey.user_id == current_user.id)
+        ) or 0,
         counts=counts,
         chain_head=chain_head_hash(),
         storage={
@@ -748,6 +756,238 @@ def _sign_out_other_sessions() -> None:
         current_user, action=AuditAction.OTHER_SESSIONS_ENDED,
         keep=coerce_uuid(mine) if mine else None, audit_empty=False,
     )
+
+
+# ---------------------------------------------------------------------------
+# Passkeys (WebAuthn / FIDO2, #372)
+# ---------------------------------------------------------------------------
+
+PASSKEY_REG_KEY = "_doom_passkey_reg"
+
+
+@bp.route("/passkeys", methods=["GET"])
+@login_required
+def passkeys():
+    """List and manage passkeys enrolled for the signed-in account (#372)."""
+    rows = db.session.execute(
+        select(UserPasskey)
+        .where(UserPasskey.user_id == current_user.id)
+        .order_by(UserPasskey.created_at.desc())
+    ).scalars().all()
+    return render_template(
+        "account/passkeys.html",
+        passkeys=rows,
+        register_form=PasskeyRegisterForm(),
+        rename_form=PasskeyRenameForm(),
+        delete_form=PasskeyDeleteForm(),
+        max_passkeys=v.PASSKEY_MAX_PER_USER,
+    )
+
+
+@bp.route("/passkeys/register/begin", methods=["POST"])
+@login_required
+@limiter.limit(v.PASSKEY_RATE_LIMIT)
+def passkey_register_begin():
+    """Re-authenticate and issue a single-use WebAuthn registration challenge (#372).
+
+    Enrolling a passkey adds a passwordless login factor, so it requires full
+    re-authentication (ASVS 5.0.0-7.5.1): current password, plus a current TOTP
+    code when two-factor sign-in is enabled.
+    """
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Invalid request."}), 400
+
+    name = (payload.get("name") or "").strip() if isinstance(payload.get("name"), str) else ""
+    if not (1 <= len(name) <= v.PASSKEY_NAME_MAX):
+        return jsonify({"error": f"Enter a passkey name (1 to {v.PASSKEY_NAME_MAX} characters)."}), 400
+
+    existing = db.session.execute(
+        select(UserPasskey).where(UserPasskey.user_id == current_user.id)
+    ).scalars().all()
+    if len(existing) >= v.PASSKEY_MAX_PER_USER:
+        return jsonify({"error": f"You can have at most {v.PASSKEY_MAX_PER_USER} passkeys."}), 400
+
+    password = payload.get("current_password") if isinstance(payload.get("current_password"), str) else ""
+    totp_step: int | None = None
+    if current_user.has_totp:
+        code = payload.get("code") if isinstance(payload.get("code"), str) else ""
+        totp_step = totp.verify(
+            current_user.totp_secret, code, last_step=current_user.totp_last_step
+        )
+        if not reauthenticate(
+            password,
+            action=AuditAction.PASSKEY_REGISTER_DENIED,
+            detail="password or code not accepted",
+            also=totp_step is not None,
+        ):
+            return jsonify({
+                "error": "That did not match. Enter your current password and a fresh authenticator code."
+            }), 403
+    else:
+        if not reauthenticate(
+            password,
+            action=AuditAction.PASSKEY_REGISTER_DENIED,
+            detail="password not confirmed",
+        ):
+            return jsonify({"error": "That is not your current password."}), 403
+
+    options, state = passkey_ops.begin_registration(current_user._get_current_object(), existing)
+    flask_session[PASSKEY_REG_KEY] = {
+        "state": state,
+        "at": utcnow().timestamp(),
+        "name": name,
+        "sign_out_others": bool(payload.get("sign_out_others")),
+        "totp_step": totp_step,
+    }
+    return jsonify({"options": options})
+
+
+@bp.route("/passkeys/register/complete", methods=["POST"])
+@login_required
+@limiter.limit(v.PASSKEY_RATE_LIMIT)
+def passkey_register_complete():
+    """Verify and store a newly created WebAuthn passkey (#372)."""
+    # Always pop immediately so a registration challenge cannot be replayed.
+    pending = flask_session.pop(PASSKEY_REG_KEY, None)
+    if not isinstance(pending, dict):
+        return jsonify({"error": "That passkey setup expired. Start again."}), 400
+
+    issued = pending.get("at")
+    if not isinstance(issued, (int, float)) or utcnow().timestamp() - issued > v.PASSKEY_CHALLENGE_SECONDS:
+        return jsonify({"error": "That passkey setup expired. Start again."}), 400
+
+    count = db.session.scalar(
+        select(func.count()).select_from(UserPasskey).where(UserPasskey.user_id == current_user.id)
+    ) or 0
+    if count >= v.PASSKEY_MAX_PER_USER:
+        return jsonify({"error": f"You can have at most {v.PASSKEY_MAX_PER_USER} passkeys."}), 400
+
+    payload = request.get_json(silent=True)
+    try:
+        registered = passkey_ops.complete_registration(pending["state"], payload)
+    except passkey_ops.PasskeyError:
+        record_audit(
+            action=AuditAction.PASSKEY_REGISTER_DENIED,
+            object_type="user",
+            object_id=str(current_user.id),
+            detail="attestation verification failed",
+            commit=True,
+        )
+        return jsonify({"error": "The passkey could not be verified. Try again."}), 400
+
+    duplicate = db.session.execute(
+        select(UserPasskey.id).where(UserPasskey.credential_id == registered.credential_id)
+    ).scalar_one_or_none()
+    if duplicate is not None:
+        return jsonify({"error": "That passkey is already registered."}), 409
+
+    name = str(pending.get("name") or "Passkey")[: v.PASSKEY_NAME_MAX]
+    row = UserPasskey(
+        user_id=current_user.id,
+        credential_id=registered.credential_id,
+        public_key=registered.public_key,
+        sign_count=registered.sign_count,
+        name=name,
+        transports=registered.transports,
+        backup_eligible=registered.backup_eligible,
+        backup_state=registered.backup_state,
+    )
+    db.session.add(row)
+
+    totp_step = pending.get("totp_step")
+    if isinstance(totp_step, int) and (
+        current_user.totp_last_step is None or totp_step > current_user.totp_last_step
+    ):
+        current_user.totp_last_step = totp_step
+
+    if pending.get("sign_out_others"):
+        _sign_out_other_sessions()
+
+    record_audit(
+        action=AuditAction.PASSKEY_REGISTERED,
+        object_type="user",
+        object_id=str(current_user.id),
+        detail=name,
+    )
+    db.session.commit()
+    flash(f"Passkey '{name}' added.", "success")
+    return jsonify({"ok": True, "redirect": url_for("account.passkeys")})
+
+
+@bp.route("/passkeys/<passkey_id>/rename", methods=["POST"])
+@login_required
+def passkey_rename(passkey_id: str):
+    """Rename one of the signed-in user's passkeys (owner-scoped)."""
+    parsed = coerce_uuid(passkey_id)
+    if parsed is None:
+        abort(404)
+    row = db.session.execute(
+        select(UserPasskey).where(
+            UserPasskey.id == parsed,
+            UserPasskey.user_id == current_user.id,
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        abort(404)
+
+    form = PasskeyRenameForm()
+    if not form.validate_on_submit():
+        flash(f"Enter a passkey name (1 to {v.PASSKEY_NAME_MAX} characters).", "error")
+        return redirect(url_for("account.passkeys"))
+
+    row.name = form.name.data
+    record_audit(
+        action=AuditAction.PASSKEY_RENAMED,
+        object_type="user",
+        object_id=str(current_user.id),
+        detail=row.name,
+    )
+    db.session.commit()
+    flash("Passkey renamed.", "success")
+    return redirect(url_for("account.passkeys"))
+
+
+@bp.route("/passkeys/<passkey_id>/delete", methods=["POST"])
+@login_required
+def passkey_delete(passkey_id: str):
+    """Remove one of the signed-in user's passkeys after password re-authentication."""
+    parsed = coerce_uuid(passkey_id)
+    if parsed is None:
+        abort(404)
+    row = db.session.execute(
+        select(UserPasskey).where(
+            UserPasskey.id == parsed,
+            UserPasskey.user_id == current_user.id,
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        abort(404)
+
+    form = PasskeyDeleteForm()
+    if not form.validate_on_submit():
+        flash("Enter your current password to remove a passkey.", "error")
+        return redirect(url_for("account.passkeys"))
+
+    if not reauthenticate(
+        form.current_password.data,
+        action=AuditAction.PASSKEY_DELETE_DENIED,
+        detail="password not confirmed",
+    ):
+        flash("That is not your current password.", "error")
+        return redirect(url_for("account.passkeys"))
+
+    label = row.name
+    db.session.delete(row)
+    record_audit(
+        action=AuditAction.PASSKEY_DELETED,
+        object_type="user",
+        object_id=str(current_user.id),
+        detail=label,
+    )
+    db.session.commit()
+    flash(f"Removed passkey '{label}'.", "info")
+    return redirect(url_for("account.passkeys"))
 
 
 @bp.route("/delete", methods=["GET", "POST"])

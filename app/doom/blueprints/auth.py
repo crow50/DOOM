@@ -12,6 +12,7 @@ from flask import (
     abort,
     current_app,
     flash,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -33,9 +34,10 @@ from ..forms import (
     ResetRequestForm,
     TotpForm,
 )
-from ..models import PasswordResetToken, User, UserSession, utcnow
+from ..models import PasswordResetToken, User, UserPasskey, UserSession, utcnow
 from ..security.audit import record_audit
 from ..security import mfa
+from ..security import passkeys as passkey_ops
 from ..security import reset_delivery
 from ..security import totp
 from ..security.passwords import (
@@ -46,7 +48,7 @@ from ..security.passwords import (
     verify_password,
 )
 from ..security.reauth import reauthenticate
-from ..security.redirects import safe_redirect_target
+from ..security.redirects import is_safe_redirect, safe_redirect_target
 from ..security.revocation import end_sessions
 from ..workspaces import lock_inactive_memberships
 
@@ -74,6 +76,13 @@ SESSION_ID_KEY = "_doom_sid"
 #: one that finishes the sign-in. It holds an account id, a timestamp and the
 #: post-login destination, and nothing that is worth anything on its own.
 PENDING_KEY = "_doom_pending"
+
+#: Session key holding a short-lived single-use WebAuthn login challenge (#372).
+PASSKEY_AUTH_KEY = "_doom_passkey_auth"
+
+#: One answer for every passkey sign-in failure so locked, inactive and unknown
+#: credentials are indistinguishable (T-02).
+GENERIC_PASSKEY_LOGIN_FAILURE = "That passkey could not be verified. Try again or sign in with your password."
 
 
 @login_manager.user_loader
@@ -299,6 +308,114 @@ def login():
         form.password.errors.append(GENERIC_LOGIN_FAILURE)
 
     return render_template("auth/login.html", form=form)
+
+
+@bp.route("/login/passkey/begin", methods=["POST"])
+@limiter.limit(v.PASSKEY_RATE_LIMIT)
+def login_passkey_begin():
+    """Start a discoverable WebAuthn passkey sign-in ceremony (#372).
+
+    Returns ``PublicKeyCredentialRequestOptions`` with no ``allowCredentials`` so
+    the endpoint reveals nothing about which accounts exist (T-02).
+    """
+    if current_user.is_authenticated:
+        return jsonify({"redirect": url_for("main.index")})
+
+    payload = request.get_json(silent=True)
+    candidate = payload.get("next") if isinstance(payload, dict) else None
+    destination = (
+        candidate if isinstance(candidate, str) and is_safe_redirect(candidate)
+        else url_for("main.index")
+    )
+
+    options, state = passkey_ops.begin_authentication()
+    session[PASSKEY_AUTH_KEY] = {
+        "state": state,
+        "at": utcnow().timestamp(),
+        "next": destination,
+    }
+    return jsonify({"options": options})
+
+
+@bp.route("/login/passkey/complete", methods=["POST"])
+@limiter.limit(v.PASSKEY_RATE_LIMIT)
+def login_passkey_complete():
+    """Verify a WebAuthn assertion and sign the user in directly (#372).
+
+    Because ``userVerification="required"`` is enforced, a verified passkey proves
+    both possession of the credential and user verification (biometric/PIN) and
+    completes sign-in directly without prompting for TOTP.
+    """
+    if current_user.is_authenticated:
+        return jsonify({"redirect": url_for("main.index")})
+
+    # Always pop immediately so a challenge can never be replayed.
+    pending = session.pop(PASSKEY_AUTH_KEY, None)
+    if not isinstance(pending, dict):
+        return jsonify({"error": "That passkey sign-in expired. Try again."}), 400
+
+    issued = pending.get("at")
+    if not isinstance(issued, (int, float)) or utcnow().timestamp() - issued > v.PASSKEY_CHALLENGE_SECONDS:
+        return jsonify({"error": "That passkey sign-in expired. Try again."}), 400
+
+    payload = request.get_json(silent=True)
+    try:
+        credential_id = passkey_ops.extract_credential_id(payload)
+    except passkey_ops.PasskeyError:
+        record_audit(action=AuditAction.LOGIN_PASSKEY_FAILED, detail="malformed assertion", commit=True)
+        return jsonify({"error": GENERIC_PASSKEY_LOGIN_FAILURE}), 401
+
+    passkey = db.session.execute(
+        select(UserPasskey).where(UserPasskey.credential_id == credential_id)
+    ).scalar_one_or_none()
+    user = passkey.user if passkey is not None else None
+
+    if passkey is None or user is None or not user.is_active:
+        record_audit(action=AuditAction.LOGIN_PASSKEY_FAILED, detail="unknown credential", commit=True)
+        return jsonify({"error": GENERIC_PASSKEY_LOGIN_FAILURE}), 401
+
+    if user.is_locked:
+        record_audit(
+            action=AuditAction.LOGIN_BLOCKED,
+            object_type="user",
+            object_id=str(user.id),
+            detail="account locked",
+            commit=True,
+        )
+        return jsonify({"error": GENERIC_PASSKEY_LOGIN_FAILURE}), 401
+
+    try:
+        verified = passkey_ops.complete_authentication(pending["state"], passkey, payload)
+    except passkey_ops.PasskeyCloneError:
+        record_audit(
+            action=AuditAction.PASSKEY_CLONE_SUSPECTED,
+            object_type="user",
+            object_id=str(user.id),
+            detail=passkey.name,
+            commit=True,
+        )
+        return jsonify({"error": GENERIC_PASSKEY_LOGIN_FAILURE}), 401
+    except passkey_ops.PasskeyError:
+        _record_failure(user)
+        record_audit(
+            action=AuditAction.LOGIN_PASSKEY_FAILED,
+            object_type="user",
+            object_id=str(user.id),
+            commit=True,
+        )
+        return jsonify({"error": GENERIC_PASSKEY_LOGIN_FAILURE}), 401
+
+    passkey.sign_count = verified.sign_count
+    passkey.backup_eligible = verified.backup_eligible
+    passkey.backup_state = verified.backup_state
+    passkey.last_used_at = utcnow()
+
+    destination = pending.get("next")
+    if not isinstance(destination, str) or not is_safe_redirect(destination):
+        destination = url_for("main.index")
+
+    _finish_login(user, audit_action=AuditAction.LOGIN_PASSKEY)
+    return jsonify({"ok": True, "redirect": destination})
 
 
 def _upgrade_password_hash(user: User, plaintext: str) -> None:
@@ -690,7 +807,7 @@ def verify():
     return render_template("auth/verify.html", form=form)
 
 
-def _finish_login(user: User) -> None:
+def _finish_login(user: User, *, audit_action: AuditAction = AuditAction.LOGIN) -> None:
     """Establish an authenticated session."""
     # Session fixation defence (T-04): discard anything an attacker may have
     # planted in the pre-login session before writing the authenticated
@@ -719,7 +836,7 @@ def _finish_login(user: User) -> None:
     session.permanent = True
 
     record_audit(
-        action=AuditAction.LOGIN, object_type="user", object_id=str(user.id), actor_id=user.id
+        action=audit_action, object_type="user", object_id=str(user.id), actor_id=user.id
     )
     db.session.commit()
 

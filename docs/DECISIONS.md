@@ -2852,3 +2852,15 @@ with `apk upgrade`; the no-fix findings would still need an exception).
 - **Normalised, unique, verified emails.** Emails are normalised lowercase (`validation.normalize_email`) with a partial unique index `uq_users_email_lower` (`WHERE email IS NOT NULL`). Changing an email still requires current password re-authentication (ASVS 5.0.0-7.5.1) and clears `email_verified_at`. When delivery is enabled, DOOM sends a one-time verification code that the signed-in user enters on `/account/` (no unauthenticated verification callback). Only verified emails are eligible for password reset.
 - **Token hygiene & MFA preservation.** Reset tokens are 256-bit URL-safe secrets stored only as SHA-256 hashes in `password_reset_tokens` (single-use, 30-minute TTL, per-account 120-second cooldown, prior unused tokens invalidated on new request or password change). Links are built from `PUBLIC_BASE_URL` (T-14) with the token in the URL fragment (`/reset/email#<token>`, ASVS 5.0.0-14.2.1); `static/js/reset-link.js` copies it into the POST form and scrubs it with `history.replaceState` (manual paste works without JS). Tokens and bodies are never logged (#283). Completing a reset revokes all sessions (T-06), enforces the password policy, and **never disables or bypasses TOTP** (CONTROL-6.4.3).
 
+---
+
+## D-78 - Passkey (WebAuthn / FIDO2) login and management (#372)
+
+**Status: Accepted, 2026-12-30** (#372).
+
+- **Library.** Yubico's `fido2` (`python-fido2`) is added to `app/requirements.in`. It is pure Python and depends solely on `cryptography` (already pinned), adding zero extra C extensions or transitive dependencies on Alpine / Python 3.15.
+- **Origin & RP binding.** `WEBAUTHN_RP_ID` and `WEBAUTHN_ORIGINS` default to `PUBLIC_BASE_URL` (never the inbound `Host` header, T-14), with optional overrides for deployments serving `DOOM_EXTRA_HOSTS`. Cross-origin framed ceremonies are rejected (`verify_top_origin=reject_cross_origin`).
+- **Discoverable, user-verified passkeys.** Registration requires `residentKey="required"`, `userVerification="required"`, and `attestation="none"` (no hardware fingerprinting), storing raw credential IDs and CBOR-encoded COSE public keys in `user_passkeys` with opaque `user.id.bytes` as the WebAuthn user handle. Sign-in uses empty `allowCredentials` (zero username enumeration, T-02), verifies `UP`+`UV` and signature counter progression (rejecting and auditing suspected clones when non-zero counters do not advance), and completes sign-in directly through `_finish_login(user)` without also prompting for TOTP because a UV passkey is already a phishing-resistant multi-factor credential.
+- **Re-authentication & recovery.** Enrolling a passkey requires the current password plus a current TOTP code when TOTP is enabled (ASVS 5.0.0-7.5.1), with an optional "sign out other devices" choice (ASVS 7.4.3). Removing a passkey requires the current password. Account deletion erases all `user_passkeys` rows, and `flask reset-passkeys USERNAME` clears passkeys and revokes sessions on host recovery. Sensitive step-up actions (`reauthenticate`) stay password-based for now.
+
+

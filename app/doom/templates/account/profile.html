@@ -87,6 +87,10 @@
       <a href="{{ url_for('account.two_factor') }}">Two-factor sign-in</a> -
       {% if current_user.has_totp %}on{% else %}off{% endif %}.
     </p>
+    <p class="small">
+      <a href="{{ url_for('account.passkeys') }}">Passkeys</a> -
+      {% if passkey_count %}{{ passkey_count }} added{% else %}none{% endif %}.
+    </p>
   </section>
 
   <section class="panel">

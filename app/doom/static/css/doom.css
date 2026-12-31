@@ -310,6 +310,7 @@ code {
 .panel > :last-child { margin-bottom: 0; }
 .panel-narrow { max-width: 32rem; margin: 2rem auto; }
 .panel-danger { border-color: var(--danger-line); }
+.passkey-panel { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
 
 .shell-narrow { max-width: 34rem; }
 .centred { text-align: center; }

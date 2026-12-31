@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% from "_macros.html" import field, submit, state_badge %}
+{% block title %}Passkeys - DOOM{% endblock %}
+
+{% block content %}
+<section class="panel panel-narrow">
+  <h1>Passkeys</h1>
+
+  <p class="state-line">
+    {{ state_badge(passkeys|length > 0) }}
+    {% if passkeys %}
+      {{ passkeys|length }} passkey{{ '' if passkeys|length == 1 else 's' }} registered.
+      A passkey verifies both the key and you, so it completes sign-in directly.
+    {% else %}
+      Sign in without typing your password by using a passkey on your phone, computer,
+      or hardware security key.
+    {% endif %}
+  </p>
+
+  {% if passkeys %}
+    <h2>Your passkeys</h2>
+    <ul class="list">
+      {% for p in passkeys %}
+        <li>
+          <div>
+            <strong>{{ p.name }}</strong>
+            {% if p.backup_state %}
+              <span class="badge badge-shared">synced</span>
+            {% else %}
+              <span class="badge">device-bound</span>
+            {% endif %}
+            <span class="muted small">
+              added {{ p.created_at|local_time('%Y-%m-%d') }}
+              {%- if p.last_used_at %}, last used {{ p.last_used_at|local_time }}{% endif %}
+            </span>
+          </div>
+          <details class="muted small">
+            <summary>Manage</summary>
+            <form method="post" action="{{ url_for('account.passkey_rename', passkey_id=p.id) }}" novalidate>
+              {{ rename_form.hidden_tag() }}
+              {{ field(rename_form.name, id="rename-name-" ~ p.id, placeholder=p.name) }}
+              {{ submit(rename_form.submit, variant="small button-quiet") }}
+            </form>
+            <form method="post" action="{{ url_for('account.passkey_delete', passkey_id=p.id) }}" novalidate>
+              {{ delete_form.hidden_tag() }}
+              {{ field(delete_form.current_password, id="delete-pw-" ~ p.id) }}
+              {{ submit(delete_form.submit, variant="small button-danger") }}
+            </form>
+          </details>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
+  {% if passkeys|length < max_passkeys %}
+    <h2>Add a passkey</h2>
+    <p class="muted small">
+      {% if current_user.has_totp %}
+        Confirm your password and a current authenticator code before registering a new passkey.
+      {% else %}
+        Confirm your password before registering a new passkey.
+      {% endif %}
+    </p>
+    <form id="passkey-register-form" method="post"
+          action="{{ url_for('account.passkey_register_begin') }}"
+          data-begin-url="{{ url_for('account.passkey_register_begin') }}"
+          data-complete-url="{{ url_for('account.passkey_register_complete') }}"
+          novalidate>
+      {{ register_form.hidden_tag() }}
+      {{ field(register_form.name, id="passkey-name", placeholder="MacBook Touch ID") }}
+      {{ field(register_form.current_password, id="passkey-current-password") }}
+      {% if current_user.has_totp %}
+        {{ field(register_form.code, id="passkey-totp-code", placeholder="123456") }}
+      {% endif %}
+      <label class="check">
+        {{ register_form.sign_out_others() }} {{ register_form.sign_out_others.label.text }}
+      </label>
+      {{ submit(register_form.submit) }}
+    </form>
+    <p id="passkey-register-status" class="muted small" role="status" aria-live="polite"></p>
+    <noscript>
+      <p class="muted small">Adding a passkey requires JavaScript and a WebAuthn-capable browser.</p>
+    </noscript>
+  {% else %}
+    <p class="muted small">
+      You have reached the limit of {{ max_passkeys }} passkeys. Remove one before adding another.
+    </p>
+  {% endif %}
+
+  <p class="muted small"><a href="{{ url_for('account.profile') }}">Back to your account</a></p>
+</section>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/passkeys.js') }}" defer></script>
+{% endblock %}

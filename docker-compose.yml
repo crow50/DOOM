@@ -170,6 +170,10 @@ services:
       PASSWORD_RESET_OUTBOX_DIR: ${PASSWORD_RESET_OUTBOX_DIR:-}
       PASSWORD_RESET_WEBHOOK_URL: ${PASSWORD_RESET_WEBHOOK_URL:-}
       PASSWORD_RESET_WEBHOOK_TOKEN_FILE: ${PASSWORD_RESET_WEBHOOK_TOKEN_FILE:-}
+      # Optional WebAuthn passkey RP / origin overrides (#372). Blank: derived from
+      # PUBLIC_BASE_URL (T-14). Set WEBAUTHN_ORIGINS when also serving DOOM_EXTRA_HOSTS.
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-}
+      WEBAUTHN_ORIGINS: ${WEBAUTHN_ORIGINS:-}
     volumes:
       # Writable island in an otherwise read-only filesystem.
       - uploads:/var/lib/doom/uploads:rw

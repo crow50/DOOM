@@ -335,6 +335,57 @@ class EmailResetPasswordForm(FlaskForm):
 
 
 # ---------------------------------------------------------------------------
+# Passkeys (WebAuthn / FIDO2, #372)
+# ---------------------------------------------------------------------------
+
+class PasskeyRegisterForm(FlaskForm):
+    """Re-authenticate before starting a WebAuthn passkey registration (#372)."""
+
+    name = StringField(
+        "Passkey name",
+        filters=REQUIRED_TEXT,
+        validators=[DataRequired(), Length(min=1, max=v.PASSKEY_NAME_MAX)],
+        description="A name to recognise this device (for example, MacBook Touch ID or YubiKey).",
+    )
+    current_password = PasswordField(
+        "Your password",
+        validators=[InputRequired()],
+        render_kw={"autocomplete": "current-password"},
+    )
+    code = StringField(
+        "Authenticator code",
+        filters=[strip],
+        validators=[Optional()],
+        description="Required when two-factor sign-in is on.",
+        render_kw={"autocomplete": "one-time-code"},
+    )
+    sign_out_others = BooleanField("Sign out all other devices when this passkey is added")
+    submit = SubmitField("Add passkey")
+
+
+class PasskeyRenameForm(FlaskForm):
+    """Rename one of the signed-in user's passkeys (#372)."""
+
+    name = StringField(
+        "Name",
+        filters=REQUIRED_TEXT,
+        validators=[DataRequired(), Length(min=1, max=v.PASSKEY_NAME_MAX)],
+    )
+    submit = SubmitField("Rename")
+
+
+class PasskeyDeleteForm(FlaskForm):
+    """Re-authenticate before removing a passkey (#372)."""
+
+    current_password = PasswordField(
+        "Your password",
+        validators=[InputRequired()],
+        render_kw={"autocomplete": "current-password"},
+    )
+    submit = SubmitField("Remove passkey")
+
+
+# ---------------------------------------------------------------------------
 # Inventory
 # ---------------------------------------------------------------------------
 

@@ -107,11 +107,15 @@ SELF_ENDPOINTS = {
     "account.profile", "account.send_email_verification", "account.verify_email",
     "account.activity", "account.export_csv", "account.revoke_session",
     "account.two_factor", "account.two_factor_begin", "account.two_factor_confirm",
-    "account.two_factor_disable", "account.regenerate_recovery_codes", "account.delete",
+    "account.two_factor_disable", "account.regenerate_recovery_codes",
+    "account.passkeys", "account.passkey_register_begin", "account.passkey_register_complete",
+    "account.passkey_rename", "account.passkey_delete",
+    "account.delete",
     "workspaces.index", "workspaces.switch", "workspaces.join", "workspaces.leave",
 }
 PUBLIC_ENDPOINTS = {
     "static", "main.healthz", "main.robots", "auth.register", "auth.login",
+    "auth.login_passkey_begin", "auth.login_passkey_complete",
     "auth.reset", "auth.reset_request", "auth.reset_email", "auth.verify",
     "share.open_share", "share.unlock", "share.view",
 }

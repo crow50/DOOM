@@ -495,11 +495,16 @@ not reveal where in the list a near-miss sat.
 
 ## 15. Authentication pathways — v5.0.0-6.1.3, v5.0.0-6.3.4
 
-There is exactly one way to obtain an authenticated session:
+There are two ways to obtain an authenticated session:
 
-1. `POST /login` with a username and password, verified with Argon2id;
-2. if the account has a confirmed second factor, `POST /login/verify` with a
-   TOTP code or a single-use recovery code.
+1. **Password (+ optional TOTP):** `POST /login` with a username and password,
+   verified with Argon2id; if the account has a confirmed second factor,
+   `POST /login/verify` with a TOTP code or a single-use recovery code.
+2. **Passkey (WebAuthn / FIDO2, D-78):** `POST /login/passkey/begin` and
+   `POST /login/passkey/complete` with a discoverable, user-verified (`UV=1`)
+   passkey previously enrolled on `/account/passkeys` after full
+   re-authentication. Because a user-verified passkey proves both key possession
+   and user verification, it completes sign-in directly.
 
 No other pathway exists. There is no SSO, no OAuth, no API key, no bearer
 token, no "remember me" cookie, no magic link, and no administrative bypass.
