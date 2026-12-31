@@ -1,4 +1,4 @@
-"""WebAuthn / FIDO2 passkey registration, sign-in, management and recovery (#372, D-78).
+"""WebAuthn / FIDO2 passkey registration, sign-in, management and recovery (#372, D-79).
 
 Uses a genuine software ECDSA P-256 authenticator that constructs real WebAuthn
 ``clientDataJSON``, ``authenticatorData``, CBOR ``attestationObject`` and DER

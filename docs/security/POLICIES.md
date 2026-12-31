@@ -500,7 +500,7 @@ There are two ways to obtain an authenticated session:
 1. **Password (+ optional TOTP):** `POST /login` with a username and password,
    verified with Argon2id; if the account has a confirmed second factor,
    `POST /login/verify` with a TOTP code or a single-use recovery code.
-2. **Passkey (WebAuthn / FIDO2, D-78):** `POST /login/passkey/begin` and
+2. **Passkey (WebAuthn / FIDO2, D-79):** `POST /login/passkey/begin` and
    `POST /login/passkey/complete` with a discoverable, user-verified (`UV=1`)
    passkey previously enrolled on `/account/passkeys` after full
    re-authentication. Because a user-verified passkey proves both key possession
@@ -510,7 +510,7 @@ No other pathway exists. There is no SSO, no OAuth, no API key, no bearer
 token, no "remember me" cookie, no magic link, and no administrative bypass.
 Password recovery is either operator-issued one-time codes (`flask issue-reset-code`
 + `/reset`) / `flask set-password`, or — when an operator explicitly configures a
-delivery process (`PASSWORD_RESET_DELIVERY=spool|webhook`, D-77) — a single-use
+delivery process (`PASSWORD_RESET_DELIVERY=spool|webhook`, D-78) — a single-use
 reset link sent to a **verified** email address; in every recovery path the new
 password is subject to the password policy, all existing sessions end, and any
 enrolled second factor (TOTP) stays required on the next sign-in.

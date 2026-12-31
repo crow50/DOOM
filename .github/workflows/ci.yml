@@ -672,10 +672,8 @@ jobs:
           only-fixed: false
           output-format: sarif
 
-        # clamav/clamav-vex.json is static and hand-authored: both findings it
-        # covers are source-verified dead ends (a version-unbounded NVD CPE
-        # match, and a zlib code path this image's call graph never reaches),
-        # not a patch tied to one exact build. See D-43 for the full trace.
+        # clamav/clamav-vex.json is committed, version-pinned, and time-bounded
+        # in docs/security/exceptions.json (D-43, D-77, #392).
       - name: Scan clamav SBOM with grype
         if: steps.gate.outputs.scan == 'true'
         id: grype_clamav
@@ -689,6 +687,8 @@ jobs:
           only-fixed: false
           output-format: sarif
 
+        # db/db-vex.json covers the same exact-version Alpine 3.25 BusyBox and
+        # OpenSSL statements (D-77, #392); remove once Alpine ships fixes.
       - name: Scan db SBOM with grype
         if: steps.gate.outputs.scan == 'true'
         id: grype_db
@@ -696,6 +696,7 @@ jobs:
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6  # v7.4.3
         with:
           sbom: sbom-db.cyclonedx.json
+          vex: db/db-vex.json
           fail-build: true
           severity-cutoff: high
           only-fixed: false

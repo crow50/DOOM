@@ -271,7 +271,7 @@ of which this application imports. If you need to add a package, it goes in
 import check, so the build fails immediately if something still wanted
 `pkg_resources`. The **OS** packages are a separate surface — see the next note.
 
-**The runtime image runs `apk upgrade`.** The base is `python:3.15.2-alpine3.23`
+**The runtime image runs `apk upgrade`.** The base is `python:3.15.3-alpine3.25`
 (it was Debian `-slim`, where the same step was `apt-get upgrade` and hadolint's
 DL3005 was ignored on purpose; D-39 records that decision and its reasoning). A
 pinned base tag freezes the OS packages at whatever shipped the day that tag was
@@ -282,7 +282,7 @@ the diff to explain it; the usual cause is a CVE published but not yet fixed
 in Alpine, and the usual fix is to wait or to remove the package.
 
 **Exact `apk add` pins rot.** `build-base`, `file` and `clamav` carry exact
-revisions (`file=5.46-r2`). Alpine's index holds only the current revision of a
+revisions (`file=5.48-r0`). Alpine's index holds only the current revision of a
 package, so a pin stops resolving the day it is superseded; that has broken CI
 three times (`clamav`, `curl`, `ca-certificates`). The pins are not the source
 of reproducibility: the digest-pinned base and the per-build SBOM are.

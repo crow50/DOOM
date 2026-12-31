@@ -1,4 +1,4 @@
-"""Opt-in email verification and password reset via pluggable delivery (#371, D-77)."""
+"""Opt-in email verification and password reset via pluggable delivery (#371, D-78)."""
 
 from __future__ import annotations
 

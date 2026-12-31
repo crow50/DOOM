@@ -2839,9 +2839,19 @@ with `apk upgrade`; the no-fix findings would still need an exception).
 - **Formats.** Linear codes only: EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, Code 93, Codabar and ITF. QR and Data Matrix are not read, which is also why a label of ours cannot be scanned in as a barcode.
 - **Not done.** No torch or zoom control; the browser's own `BarcodeDetector` is still required (the field stays typeable without it); it was verified in Chromium with a fake camera and a stand-in detector, not on a phone camera.
 
+## D-77 - Accepting unreachable Alpine 3.25 BusyBox (CVE-2026-157324) and OpenSSL (CVE-2026-120664) advisories for 90 days (#392)
+
+**Status: Accepted, 2026-12-31** (EJ approved Option B with exact-version VEX exceptions and tracking issue #392; the agent recorded it, it did not decide it).
+
+- **Base image alignment first.** `app/Dockerfile` is bumped from `python:3.15.2-alpine3.23` (`build-base=0.5-r3`, `file=5.46-r2`) to `python:3.15.3-alpine3.25` (`build-base=0.5-r4`, `file=5.48-r0`), aligning all three gating images (`app`, `clamav`, `db`) on Alpine 3.25 and clearing Python `CVE-2026-124249`. Even on Alpine 3.25 and Alpine `edge`, however, two unpatched HIGH CVEs are reported by Grype (`nvd:cpe`) across all three images with no Alpine fix yet.
+- **CVE-2026-157324 (CVSS 8.3 HIGH, BusyBox `1.38.0-r13`).** HTTPoxy (`Proxy` header → `HTTP_PROXY`) in BusyBox `httpd` CGI handling (`busybox`, `busybox-binsh`, `ssl_client`). Verified inside Alpine 3.25 (`busybox --list`): Alpine's BusyBox binary does not compile in the `httpd` applet at all, so the vulnerable code is absent (`not_affected`, `vulnerable_code_not_present`).
+- **CVE-2026-120664 (CVSS 7.5 HIGH, OpenSSL `3.5.10-r0`).** X.509 path-validation CPU DoS on malformed RFC 3779 `IPAddrBlocks` extensions (`libcrypto3`, `libssl3`), triggered only when an application installs a custom verify callback that accepts `X509_V_ERR_INVALID_EXTENSION` / verification errors. None of DOOM's services (`app`/Gunicorn/Python, `db`/PostgreSQL, `clamav`/freshclam) install an error-accepting verify callback; OpenSSL rejects the invalid extension immediately (`not_affected`, `vulnerable_code_not_in_execute_path`).
+- **Narrow, version-pinned, time-limited.** Exact Alpine 3.25.1 PURLs are placed in `app/app-vex.json`, `clamav/clamav-vex.json` (which also drops the now-inert Alpine 3.24.2 / ClamAV 1.4.6 statements), and `db/db-vex.json` (wired into `.github/workflows/ci.yml` with `fail-build: true` unchanged). Both exceptions (`EXC-CVE-2026-157324` and `EXC-CVE-2026-120664`) live in `docs/security/exceptions.json`, expire **2027-03-31** (90 days), and are enforced by `tools/tests/test_accepted_advisories.py`, which also guards against introducing permissive TLS verification callbacks in DOOM's Python code.
+- **Temporary.** Any upstream Alpine bump of `busybox` (`> 1.38.0-r13`) or `openssl` (`> 3.5.10-r0`) renders the pinned statements inert. Issue #392 tracks removing these statements, exceptions, and `db/db-vex.json` once Alpine ships fixes.
+
 ---
 
-## D-77 - Opt-in password reset by verified email via a pluggable delivery process (#371)
+## D-78 - Opt-in password reset by verified email via a pluggable delivery process (#371)
 
 **Status: Accepted, 2026-12-29** (#371; reopens D-12 when configured, while keeping email optional and delivery off by default).
 
@@ -2854,7 +2864,7 @@ with `apk upgrade`; the no-fix findings would still need an exception).
 
 ---
 
-## D-78 - Passkey (WebAuthn / FIDO2) login and management (#372)
+## D-79 - Passkey (WebAuthn / FIDO2) login and management (#372)
 
 **Status: Accepted, 2026-12-30** (#372).
 
@@ -2862,5 +2872,3 @@ with `apk upgrade`; the no-fix findings would still need an exception).
 - **Origin & RP binding.** `WEBAUTHN_RP_ID` and `WEBAUTHN_ORIGINS` default to `PUBLIC_BASE_URL` (never the inbound `Host` header, T-14), with optional overrides for deployments serving `DOOM_EXTRA_HOSTS`. Cross-origin framed ceremonies are rejected (`verify_top_origin=reject_cross_origin`).
 - **Discoverable, user-verified passkeys.** Registration requires `residentKey="required"`, `userVerification="required"`, and `attestation="none"` (no hardware fingerprinting), storing raw credential IDs and CBOR-encoded COSE public keys in `user_passkeys` with opaque `user.id.bytes` as the WebAuthn user handle. Sign-in uses empty `allowCredentials` (zero username enumeration, T-02), verifies `UP`+`UV` and signature counter progression (rejecting and auditing suspected clones when non-zero counters do not advance), and completes sign-in directly through `_finish_login(user)` without also prompting for TOTP because a UV passkey is already a phishing-resistant multi-factor credential.
 - **Re-authentication & recovery.** Enrolling a passkey requires the current password plus a current TOTP code when TOTP is enabled (ASVS 5.0.0-7.5.1), with an optional "sign out other devices" choice (ASVS 7.4.3). Removing a passkey requires the current password. Account deletion erases all `user_passkeys` rows, and `flask reset-passkeys USERNAME` clears passkeys and revokes sessions on host recovery. Sensitive step-up actions (`reauthenticate`) stay password-based for now.
-
-
