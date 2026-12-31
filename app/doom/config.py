@@ -196,8 +196,85 @@ def _bounded_int(name: str, default: int, low: int, high: int) -> int:
     return value
 
 
+def _webauthn_config(public_base_url: str) -> tuple[str, str, tuple[str, ...]]:
+    """Derive WebAuthn Relying Party id, name and allowed origins (#372).
+
+    Defaults to ``PUBLIC_BASE_URL`` (never the inbound ``Host`` header, T-14).
+    Deployments answering on extra hostnames (e.g. ``DOOM_EXTRA_HOSTS``) can list
+    additional origins in ``WEBAUTHN_ORIGINS`` (space-separated) and optionally
+    override ``WEBAUTHN_RP_ID``.
+    """
+    from urllib.parse import urlparse
+
+    parsed_base = urlparse(public_base_url)
+    base_host = (parsed_base.hostname or "").strip().lower()
+    if not base_host:
+        raise ConfigError(f"PUBLIC_BASE_URL {public_base_url!r} has no hostname for WebAuthn RP ID.")
+
+    rp_id = os.environ.get("WEBAUTHN_RP_ID", "").strip().lower() or base_host
+    if any(ch.isspace() for ch in rp_id) or "/" in rp_id or ":" in rp_id:
+        raise ConfigError(f"WEBAUTHN_RP_ID must be a bare hostname, got {rp_id!r}.")
+
+    rp_name = os.environ.get("WEBAUTHN_RP_NAME", "DOOM").strip() or "DOOM"
+
+    def _origin_of(url: str) -> str:
+        p = urlparse(url)
+        if p.scheme not in {"https", "http"} or not p.hostname:
+            raise ConfigError(f"Invalid WebAuthn origin {url!r}.")
+        if p.scheme == "http" and p.hostname.lower() not in {"localhost", "127.0.0.1"}:
+            raise ConfigError(f"WebAuthn origin must use https:// (got {url!r}).")
+        if p.path not in {"", "/"} or p.query or p.fragment:
+            raise ConfigError(f"WebAuthn origin must not include a path or query (got {url!r}).")
+        host = p.hostname.lower()
+        default_port = 443 if p.scheme == "https" else 80
+        if p.port and p.port != default_port:
+            return f"{p.scheme}://{host}:{p.port}"
+        return f"{p.scheme}://{host}"
+
+    origins: list[str] = [_origin_of(public_base_url)]
+    raw_extra = os.environ.get("WEBAUTHN_ORIGINS", "").strip()
+    if raw_extra:
+        for item in raw_extra.split():
+            origin = _origin_of(item)
+            if origin not in origins:
+                origins.append(origin)
+    return rp_id, rp_name, tuple(origins)
+
+
 def _flag(name: str, default: bool = False) -> bool:
     return os.environ.get(name, str(default)).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _reset_delivery_config() -> tuple[str | None, str | None, str | None, str | None]:
+    """Validate optional email password-reset delivery settings (#371).
+
+    Off by default. When enabled, fails closed if the mode is unknown or its
+    required destination is missing/malformed.
+    """
+    from urllib.parse import urlparse
+
+    mode = os.environ.get("PASSWORD_RESET_DELIVERY", "").strip().lower() or None
+    if mode is None:
+        return None, None, None, None
+    if mode not in v.PASSWORD_RESET_DELIVERY_MODES:
+        allowed = ", ".join(v.PASSWORD_RESET_DELIVERY_MODES)
+        raise ConfigError(
+            f"PASSWORD_RESET_DELIVERY must be one of ({allowed}) or blank; got {mode!r}."
+        )
+    if mode == "spool":
+        outbox = os.environ.get("PASSWORD_RESET_OUTBOX_DIR", "/var/lib/doom/outbox").strip()
+        if not outbox:
+            raise ConfigError("PASSWORD_RESET_OUTBOX_DIR must not be empty when delivery is 'spool'.")
+        return mode, outbox, None, None
+
+    webhook_url = os.environ.get("PASSWORD_RESET_WEBHOOK_URL", "").strip()
+    parsed = urlparse(webhook_url)
+    if not webhook_url or parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ConfigError(
+            "PASSWORD_RESET_WEBHOOK_URL must be an http:// or https:// URL when delivery is 'webhook'."
+        )
+    webhook_token = _read_secret("PASSWORD_RESET_WEBHOOK_TOKEN") or None
+    return mode, None, webhook_url, webhook_token
 
 
 class Config:
@@ -239,6 +316,7 @@ class Config:
     # generated links, and would bake "localhost" into physical labels that
     # then have to be reprinted (T-14).
     PUBLIC_BASE_URL = _require("PUBLIC_BASE_URL", min_length=8).rstrip("/")
+    WEBAUTHN_RP_ID, WEBAUTHN_RP_NAME, WEBAUTHN_ORIGINS = _webauthn_config(PUBLIC_BASE_URL)
 
     # --- sessions -----------------------------------------------------------
     # The "__Host-" prefix is a browser-enforced binding (ASVS 3.4.4): a cookie
@@ -295,6 +373,18 @@ class Config:
     # needs no route off the host; unset, web would have to make the request itself.
     BARCODE_LOOKUP_HELPER_URL = os.environ.get("BARCODE_LOOKUP_HELPER_URL", "").strip() or None
 
+    # --- password reset & email verification delivery (opt-in, off by default, #371) ---
+    # Off when PASSWORD_RESET_DELIVERY is unset: DOOM sends nothing and only
+    # operator-issued reset codes work (D-12). Set to "spool" (atomic JSON files
+    # in PASSWORD_RESET_OUTBOX_DIR for a host process) or "webhook" (internal HTTP
+    # POST to PASSWORD_RESET_WEBHOOK_URL, e.g. http://mail:8082/send).
+    (
+        PASSWORD_RESET_DELIVERY,
+        PASSWORD_RESET_OUTBOX_DIR,
+        PASSWORD_RESET_WEBHOOK_URL,
+        PASSWORD_RESET_WEBHOOK_TOKEN,
+    ) = _reset_delivery_config()
+
     # --- telemetry (opt-in, off by default) ---------------------------------
     # Empty means nothing is sent. See doom/telemetry.py for what is and is
     # never sent, and docs/TELEMETRY.md for the egress decision it needs. The
@@ -344,3 +434,7 @@ class TestConfig(Config):
     # with it rather than asserting a combination no browser would accept.
     SESSION_COOKIE_NAME = "doom_session"
     RATELIMIT_ENABLED = False
+    PASSWORD_RESET_DELIVERY = None
+    PASSWORD_RESET_OUTBOX_DIR = None
+    PASSWORD_RESET_WEBHOOK_URL = None
+    PASSWORD_RESET_WEBHOOK_TOKEN = None

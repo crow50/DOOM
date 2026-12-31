@@ -358,10 +358,16 @@ class TestTheBarcodeMigration:
                     "SELECT gen_random_uuid(), u.id, w.id, 'old', 1, '4006381333931', 'private', now(), now() "
                     "FROM users u, workspaces w"))
                 db.session.commit()
-                migrate_guard.deploy(str(REAL_MIGRATIONS))
+                migrate_guard.deploy(str(REAL_MIGRATIONS), to_revision="e7a2c9d41b58")
             assert blocked.value.case == 3
-            result = migrate_guard.deploy(str(REAL_MIGRATIONS), allow_destructive=True)
+            result = migrate_guard.deploy(
+                str(REAL_MIGRATIONS), to_revision="e7a2c9d41b58", allow_destructive=True
+            )
             assert result.after == "e7a2c9d41b58"
             assert db.session.execute(text("SELECT barcode FROM items")).scalar() == "4006381333931"
             db.session.execute(text("UPDATE items SET barcode = 'AB-1234-C'"))
             db.session.commit()
+
+            # Follow-on email reset and passkey migrations are purely additive and need no override.
+            next_result = migrate_guard.deploy(str(REAL_MIGRATIONS))
+            assert next_result.after == "b4d8e3f2a190"

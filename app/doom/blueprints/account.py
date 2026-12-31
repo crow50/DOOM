@@ -18,20 +18,27 @@ from __future__ import annotations
 import csv
 import io
 import logging
+import secrets
+from datetime import timedelta
 
 from flask import (
-    Blueprint, Response, current_app, flash, redirect, render_template, request,
-    session as flask_session, url_for,
+    Blueprint, Response, abort, current_app, flash, jsonify, redirect, render_template,
+    request, session as flask_session, url_for,
 )
 from flask_login import current_user, login_required, logout_user
-from sqlalchemy import func, select
+from sqlalchemy import delete as sql_delete, func, select
 
 from .. import validation as v
 from ..audit_labels import AuditAction, audit_label
 from ..build_info import build_info
-from ..extensions import db
+from ..extensions import db, limiter
 from ..forms import (
     ChangePasswordForm,
+    EmailSendVerificationForm,
+    EmailVerifyForm,
+    PasskeyDeleteForm,
+    PasskeyRegisterForm,
+    PasskeyRenameForm,
     StepUpForm,
     ProfileForm,
     RevokeSessionForm,
@@ -39,14 +46,25 @@ from ..forms import (
     TotpDisableForm,
     TotpEnrolForm,
 )
-from ..models import Attachment, AuditLog, Item, Location, UserSession, utcnow
+from ..models import (
+    Attachment,
+    AuditLog,
+    Item,
+    Location,
+    PasswordResetToken,
+    User,
+    UserPasskey,
+    UserSession,
+    utcnow,
+)
 from ..workspaces import current_workspace_id
 from ..security.account_deletion import AccountBlocked, delete_account, plan_for
 from ..security.audit import chain_head_hash, record_audit
 from ..security.authz import coerce_uuid
+from ..security.passwords import hash_password, verify_password
 from ..security.revocation import end_sessions
 from ..blueprints.labels import qr_data_uri
-from ..security import mfa, totp
+from ..security import mfa, passkeys as passkey_ops, reset_delivery, totp
 from ..security.reauth import reauthenticate
 from ..security.uploads import storage_used
 
@@ -55,28 +73,77 @@ logger = logging.getLogger(__name__)
 bp = Blueprint("account", __name__, url_prefix="/account")
 
 
+def _clear_email_verification(user: User) -> None:
+    user.email_verify_code_hash = None
+    user.email_verify_expires_at = None
+    user.email_verify_sent_at = None
+    user.email_verify_attempts = 0
+
+
+def _issue_email_verification(user: User) -> bool:
+    """Generate and dispatch a one-time email verification code (#371).
+
+    Returns True if handed off to the delivery backend, False on DeliveryError.
+    """
+    if not user.email or not reset_delivery.is_enabled():
+        return False
+
+    now = utcnow()
+    code = "-".join(secrets.token_hex(2) for _ in range(4))
+    expires_at = now + timedelta(minutes=v.EMAIL_VERIFY_CODE_MINUTES)
+    user.email_verify_code_hash = hash_password(code)
+    user.email_verify_expires_at = expires_at
+    user.email_verify_sent_at = now
+    user.email_verify_attempts = 0
+
+    body = (
+        f"Enter this verification code on your DOOM Account page to confirm your email "
+        f"address (valid once, for {v.EMAIL_VERIFY_CODE_MINUTES} minutes):\n\n"
+        f"{code}\n\n"
+        f"Once verified, this email address can be used to reset a forgotten password.\n"
+        f"If you did not add or change this address, sign in and review your account.\n"
+    )
+    try:
+        reset_delivery.send_message(
+            to=user.email,
+            subject="Verify your DOOM email address",
+            text=body,
+            kind="email_verification",
+            metadata={
+                "code": code,
+                "expires_at": expires_at.isoformat(),
+                "expires_minutes": v.EMAIL_VERIFY_CODE_MINUTES,
+            },
+        )
+    except reset_delivery.DeliveryError:
+        _clear_email_verification(user)
+        return False
+
+    record_audit(
+        action=AuditAction.EMAIL_VERIFICATION_SENT,
+        object_type="user",
+        object_id=str(user.id),
+    )
+    return True
+
+
 @bp.route("/", methods=["GET", "POST"])
 @login_required
 def profile():
     form = ProfileForm(obj=current_user)
 
     if form.validate_on_submit():
-        incoming_email = form.email.data
+        incoming_email = v.normalize_email(form.email.data)
+        current_email = v.normalize_email(current_user.email)
+        email_changed = incoming_email != current_email
 
         # ASVS 5.0.0-7.5.1 - full re-authentication before an account
         # attribute that can affect authentication changes.
         #
-        # Email does not currently unlock anything: there is no mail server
-        # and no reset flow (D-12), so today this is a guard on a field that
-        # is only a label. It is here because the day that stops being true is
-        # the day nobody remembers to add it - a recovery address added later
-        # would silently become a credential that a borrowed session could
-        # rewrite in one POST.
-        #
         # Only on a change. Re-typing a password to edit a display name is the
         # kind of friction that teaches people to keep the password in the
         # clipboard.
-        if incoming_email != current_user.email:
+        if email_changed:
             if not reauthenticate(
                 form.current_password.data,
                 action=AuditAction.EMAIL_CHANGE_DENIED, detail="password not confirmed",
@@ -88,9 +155,30 @@ def profile():
                     "account/profile.html", form=form, **_profile_context()
                 )
 
+            if incoming_email is not None:
+                taken = db.session.execute(
+                    select(User.id).where(
+                        func.lower(User.email) == incoming_email,
+                        User.id != current_user.id,
+                    )
+                ).scalar_one_or_none()
+                if taken is not None:
+                    form.email.errors.append("That email address is already in use.")
+                    return render_template(
+                        "account/profile.html", form=form, **_profile_context()
+                    )
+
             record_audit(
                 action=AuditAction.EMAIL_CHANGED, object_type="user",
                 object_id=str(current_user.id),
+            )
+            current_user.email_verified_at = None
+            _clear_email_verification(current_user)
+            db.session.execute(
+                sql_delete(PasswordResetToken).where(
+                    PasswordResetToken.user_id == current_user.id,
+                    PasswordResetToken.used_at.is_(None),
+                )
             )
 
         # Field by field from a validated form, never **request.form - the
@@ -104,11 +192,136 @@ def profile():
             action=AuditAction.PROFILE_UPDATED, object_type="user",
             object_id=str(current_user.id),
         )
+
+        if email_changed and incoming_email is not None and reset_delivery.is_enabled():
+            sent = _issue_email_verification(current_user)
+            db.session.commit()
+            if sent:
+                flash(
+                    "Profile saved. Enter the verification code sent to your email "
+                    "to enable password resets.",
+                    "success",
+                )
+            else:
+                flash(
+                    "Profile saved, but the verification code could not be sent right now. "
+                    "Try sending it again below.",
+                    "warning",
+                )
+            return redirect(url_for("account.profile"))
+
         db.session.commit()
         flash("Profile saved.", "success")
         return redirect(url_for("account.profile"))
 
     return render_template("account/profile.html", form=form, **_profile_context())
+
+
+@bp.route("/email/send-verification", methods=["POST"])
+@login_required
+@limiter.limit(v.EMAIL_VERIFY_RATE_LIMIT)
+def send_email_verification():
+    """Send or resend a verification code to the signed-in user's email (#371)."""
+    form = EmailSendVerificationForm()
+    if not form.validate_on_submit():
+        flash("That request could not be verified.", "error")
+        return redirect(url_for("account.profile"))
+
+    if not reset_delivery.is_enabled():
+        flash("Email delivery is not configured on this instance.", "info")
+        return redirect(url_for("account.profile"))
+
+    if not current_user.email:
+        flash("Save an email address in your profile first.", "info")
+        return redirect(url_for("account.profile"))
+
+    if current_user.has_verified_email:
+        flash("Your email address is already verified.", "info")
+        return redirect(url_for("account.profile"))
+
+    now = utcnow()
+    if (
+        current_user.email_verify_sent_at is not None
+        and (now - current_user.email_verify_sent_at).total_seconds()
+        < v.EMAIL_VERIFY_COOLDOWN_SECONDS
+    ):
+        flash(
+            "A verification code was sent recently. Wait a moment before asking for another.",
+            "info",
+        )
+        return redirect(url_for("account.profile"))
+
+    sent = _issue_email_verification(current_user)
+    db.session.commit()
+    if sent:
+        flash("Verification code sent. Enter it below to confirm your email address.", "success")
+    else:
+        flash("The verification code could not be sent right now. Try again later.", "error")
+    return redirect(url_for("account.profile"))
+
+
+@bp.route("/email/verify", methods=["POST"])
+@login_required
+@limiter.limit(v.EMAIL_VERIFY_RATE_LIMIT)
+def verify_email():
+    """Confirm the signed-in user's email address with a one-time code (#371)."""
+    form = EmailVerifyForm()
+    if not form.validate_on_submit():
+        flash("Enter the verification code sent to your email.", "error")
+        return redirect(url_for("account.profile"))
+
+    if not current_user.email:
+        flash("Save an email address in your profile first.", "info")
+        return redirect(url_for("account.profile"))
+
+    if current_user.has_verified_email:
+        flash("Your email address is already verified.", "info")
+        return redirect(url_for("account.profile"))
+
+    live = (
+        current_user.email_verify_code_hash is not None
+        and current_user.email_verify_expires_at is not None
+        and current_user.email_verify_expires_at > utcnow()
+        and current_user.email_verify_attempts < v.EMAIL_VERIFY_MAX_ATTEMPTS
+    )
+    ok = (
+        verify_password(
+            current_user.email_verify_code_hash if live else None,
+            form.code.data or "",
+        )
+        and live
+    )
+    if ok:
+        current_user.email_verified_at = utcnow()
+        _clear_email_verification(current_user)
+        record_audit(
+            action=AuditAction.EMAIL_VERIFIED,
+            object_type="user",
+            object_id=str(current_user.id),
+        )
+        db.session.commit()
+        flash(
+            "Email address verified. You can now use it to reset a forgotten password.",
+            "success",
+        )
+        return redirect(url_for("account.profile"))
+
+    if current_user.email_verify_code_hash is not None:
+        current_user.email_verify_attempts += 1
+        if current_user.email_verify_attempts >= v.EMAIL_VERIFY_MAX_ATTEMPTS:
+            current_user.email_verify_code_hash = None
+            current_user.email_verify_expires_at = None
+    record_audit(
+        action=AuditAction.EMAIL_VERIFY_FAILED,
+        object_type="user",
+        object_id=str(current_user.id),
+        commit=True,
+    )
+    flash(
+        "That verification code was not accepted. Request a new code if it expired.",
+        "error",
+    )
+    return redirect(url_for("account.profile"))
 
 
 def _profile_context() -> dict:
@@ -163,6 +376,13 @@ def _profile_context() -> dict:
         current_session_id=flask_session.get(SESSION_ID_KEY),
         revoke_form=RevokeSessionForm(),
         password_form=ChangePasswordForm(),
+        email_reset_enabled=reset_delivery.is_enabled(),
+        email_verify_form=EmailVerifyForm(),
+        email_resend_form=EmailSendVerificationForm(),
+        passkey_count=db.session.scalar(
+            select(func.count()).select_from(UserPasskey)
+            .where(UserPasskey.user_id == current_user.id)
+        ) or 0,
         counts=counts,
         chain_head=chain_head_hash(),
         storage={
@@ -536,6 +756,238 @@ def _sign_out_other_sessions() -> None:
         current_user, action=AuditAction.OTHER_SESSIONS_ENDED,
         keep=coerce_uuid(mine) if mine else None, audit_empty=False,
     )
+
+
+# ---------------------------------------------------------------------------
+# Passkeys (WebAuthn / FIDO2, #372)
+# ---------------------------------------------------------------------------
+
+PASSKEY_REG_KEY = "_doom_passkey_reg"
+
+
+@bp.route("/passkeys", methods=["GET"])
+@login_required
+def passkeys():
+    """List and manage passkeys enrolled for the signed-in account (#372)."""
+    rows = db.session.execute(
+        select(UserPasskey)
+        .where(UserPasskey.user_id == current_user.id)
+        .order_by(UserPasskey.created_at.desc())
+    ).scalars().all()
+    return render_template(
+        "account/passkeys.html",
+        passkeys=rows,
+        register_form=PasskeyRegisterForm(),
+        rename_form=PasskeyRenameForm(),
+        delete_form=PasskeyDeleteForm(),
+        max_passkeys=v.PASSKEY_MAX_PER_USER,
+    )
+
+
+@bp.route("/passkeys/register/begin", methods=["POST"])
+@login_required
+@limiter.limit(v.PASSKEY_RATE_LIMIT)
+def passkey_register_begin():
+    """Re-authenticate and issue a single-use WebAuthn registration challenge (#372).
+
+    Enrolling a passkey adds a passwordless login factor, so it requires full
+    re-authentication (ASVS 5.0.0-7.5.1): current password, plus a current TOTP
+    code when two-factor sign-in is enabled.
+    """
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Invalid request."}), 400
+
+    name = (payload.get("name") or "").strip() if isinstance(payload.get("name"), str) else ""
+    if not (1 <= len(name) <= v.PASSKEY_NAME_MAX):
+        return jsonify({"error": f"Enter a passkey name (1 to {v.PASSKEY_NAME_MAX} characters)."}), 400
+
+    existing = db.session.execute(
+        select(UserPasskey).where(UserPasskey.user_id == current_user.id)
+    ).scalars().all()
+    if len(existing) >= v.PASSKEY_MAX_PER_USER:
+        return jsonify({"error": f"You can have at most {v.PASSKEY_MAX_PER_USER} passkeys."}), 400
+
+    password = payload.get("current_password") if isinstance(payload.get("current_password"), str) else ""
+    totp_step: int | None = None
+    if current_user.has_totp:
+        code = payload.get("code") if isinstance(payload.get("code"), str) else ""
+        totp_step = totp.verify(
+            current_user.totp_secret, code, last_step=current_user.totp_last_step
+        )
+        if not reauthenticate(
+            password,
+            action=AuditAction.PASSKEY_REGISTER_DENIED,
+            detail="password or code not accepted",
+            also=totp_step is not None,
+        ):
+            return jsonify({
+                "error": "That did not match. Enter your current password and a fresh authenticator code."
+            }), 403
+    else:
+        if not reauthenticate(
+            password,
+            action=AuditAction.PASSKEY_REGISTER_DENIED,
+            detail="password not confirmed",
+        ):
+            return jsonify({"error": "That is not your current password."}), 403
+
+    options, state = passkey_ops.begin_registration(current_user._get_current_object(), existing)
+    flask_session[PASSKEY_REG_KEY] = {
+        "state": state,
+        "at": utcnow().timestamp(),
+        "name": name,
+        "sign_out_others": bool(payload.get("sign_out_others")),
+        "totp_step": totp_step,
+    }
+    return jsonify({"options": options})
+
+
+@bp.route("/passkeys/register/complete", methods=["POST"])
+@login_required
+@limiter.limit(v.PASSKEY_RATE_LIMIT)
+def passkey_register_complete():
+    """Verify and store a newly created WebAuthn passkey (#372)."""
+    # Always pop immediately so a registration challenge cannot be replayed.
+    pending = flask_session.pop(PASSKEY_REG_KEY, None)
+    if not isinstance(pending, dict):
+        return jsonify({"error": "That passkey setup expired. Start again."}), 400
+
+    issued = pending.get("at")
+    if not isinstance(issued, (int, float)) or utcnow().timestamp() - issued > v.PASSKEY_CHALLENGE_SECONDS:
+        return jsonify({"error": "That passkey setup expired. Start again."}), 400
+
+    count = db.session.scalar(
+        select(func.count()).select_from(UserPasskey).where(UserPasskey.user_id == current_user.id)
+    ) or 0
+    if count >= v.PASSKEY_MAX_PER_USER:
+        return jsonify({"error": f"You can have at most {v.PASSKEY_MAX_PER_USER} passkeys."}), 400
+
+    payload = request.get_json(silent=True)
+    try:
+        registered = passkey_ops.complete_registration(pending["state"], payload)
+    except passkey_ops.PasskeyError:
+        record_audit(
+            action=AuditAction.PASSKEY_REGISTER_DENIED,
+            object_type="user",
+            object_id=str(current_user.id),
+            detail="attestation verification failed",
+            commit=True,
+        )
+        return jsonify({"error": "The passkey could not be verified. Try again."}), 400
+
+    duplicate = db.session.execute(
+        select(UserPasskey.id).where(UserPasskey.credential_id == registered.credential_id)
+    ).scalar_one_or_none()
+    if duplicate is not None:
+        return jsonify({"error": "That passkey is already registered."}), 409
+
+    name = str(pending.get("name") or "Passkey")[: v.PASSKEY_NAME_MAX]
+    row = UserPasskey(
+        user_id=current_user.id,
+        credential_id=registered.credential_id,
+        public_key=registered.public_key,
+        sign_count=registered.sign_count,
+        name=name,
+        transports=registered.transports,
+        backup_eligible=registered.backup_eligible,
+        backup_state=registered.backup_state,
+    )
+    db.session.add(row)
+
+    totp_step = pending.get("totp_step")
+    if isinstance(totp_step, int) and (
+        current_user.totp_last_step is None or totp_step > current_user.totp_last_step
+    ):
+        current_user.totp_last_step = totp_step
+
+    if pending.get("sign_out_others"):
+        _sign_out_other_sessions()
+
+    record_audit(
+        action=AuditAction.PASSKEY_REGISTERED,
+        object_type="user",
+        object_id=str(current_user.id),
+        detail=name,
+    )
+    db.session.commit()
+    flash(f"Passkey '{name}' added.", "success")
+    return jsonify({"ok": True, "redirect": url_for("account.passkeys")})
+
+
+@bp.route("/passkeys/<passkey_id>/rename", methods=["POST"])
+@login_required
+def passkey_rename(passkey_id: str):
+    """Rename one of the signed-in user's passkeys (owner-scoped)."""
+    parsed = coerce_uuid(passkey_id)
+    if parsed is None:
+        abort(404)
+    row = db.session.execute(
+        select(UserPasskey).where(
+            UserPasskey.id == parsed,
+            UserPasskey.user_id == current_user.id,
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        abort(404)
+
+    form = PasskeyRenameForm()
+    if not form.validate_on_submit():
+        flash(f"Enter a passkey name (1 to {v.PASSKEY_NAME_MAX} characters).", "error")
+        return redirect(url_for("account.passkeys"))
+
+    row.name = form.name.data
+    record_audit(
+        action=AuditAction.PASSKEY_RENAMED,
+        object_type="user",
+        object_id=str(current_user.id),
+        detail=row.name,
+    )
+    db.session.commit()
+    flash("Passkey renamed.", "success")
+    return redirect(url_for("account.passkeys"))
+
+
+@bp.route("/passkeys/<passkey_id>/delete", methods=["POST"])
+@login_required
+def passkey_delete(passkey_id: str):
+    """Remove one of the signed-in user's passkeys after password re-authentication."""
+    parsed = coerce_uuid(passkey_id)
+    if parsed is None:
+        abort(404)
+    row = db.session.execute(
+        select(UserPasskey).where(
+            UserPasskey.id == parsed,
+            UserPasskey.user_id == current_user.id,
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        abort(404)
+
+    form = PasskeyDeleteForm()
+    if not form.validate_on_submit():
+        flash("Enter your current password to remove a passkey.", "error")
+        return redirect(url_for("account.passkeys"))
+
+    if not reauthenticate(
+        form.current_password.data,
+        action=AuditAction.PASSKEY_DELETE_DENIED,
+        detail="password not confirmed",
+    ):
+        flash("That is not your current password.", "error")
+        return redirect(url_for("account.passkeys"))
+
+    label = row.name
+    db.session.delete(row)
+    record_audit(
+        action=AuditAction.PASSKEY_DELETED,
+        object_type="user",
+        object_id=str(current_user.id),
+        detail=label,
+    )
+    db.session.commit()
+    flash(f"Removed passkey '{label}'.", "info")
+    return redirect(url_for("account.passkeys"))
 
 
 @bp.route("/delete", methods=["GET", "POST"])

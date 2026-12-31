@@ -5,11 +5,25 @@
 {% block content %}
 <section class="panel panel-narrow">
   <h1>Reset your password</h1>
-  <p class="muted small">
-    DOOM sends no email. Ask the person who runs this instance for a one-time reset code:
-    it works once, for an hour. Your second factor is not changed, so you still use your
-    authenticator when you sign in.
-  </p>
+  {% if email_reset_enabled %}
+    <p class="muted small">
+      Have a verified email address on your account?
+      <a href="{{ url_for('auth.reset_request') }}">Request a reset link by email</a>
+      or <a href="{{ url_for('auth.reset_email') }}">enter a reset token</a>.
+    </p>
+    <h2>Or use an operator code</h2>
+    <p class="muted small">
+      No verified email? Ask the person who runs this instance for a one-time reset code:
+      it works once, for an hour. Your second factor is not changed, so you still use your
+      authenticator when you sign in.
+    </p>
+  {% else %}
+    <p class="muted small">
+      DOOM sends no email. Ask the person who runs this instance for a one-time reset code:
+      it works once, for an hour. Your second factor is not changed, so you still use your
+      authenticator when you sign in.
+    </p>
+  {% endif %}
   <form method="post" novalidate>
     {{ form.hidden_tag() }}
     {{ field(form.username, autofocus=true) }}

@@ -78,6 +78,8 @@ services:
       REDIS_URL: redis://cache:6379/0
       PUBLIC_BASE_URL: https://localhost:${PREVIEW_PORT:-8443}
       UPLOAD_DIR: /var/lib/doom/uploads
+      PASSWORD_RESET_DELIVERY: ${PASSWORD_RESET_DELIVERY:-}
+      PASSWORD_RESET_OUTBOX_DIR: ${PASSWORD_RESET_OUTBOX_DIR:-}
       GUNICORN_WORKERS: "1"
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     # citext and pg_trgm come from initdb/; seed creates the demo account and

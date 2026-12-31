@@ -19,9 +19,22 @@
     {{ submit(form.submit) }}
   </form>
 
+  <div id="passkey-login-panel" class="passkey-panel" hidden
+       data-begin-url="{{ url_for('auth.login_passkey_begin') }}"
+       data-complete-url="{{ url_for('auth.login_passkey_complete') }}">
+    <button class="button button-quiet" type="button" id="passkey-login-button">
+      Sign in with a passkey
+    </button>
+    <p id="passkey-login-status" class="muted small" role="status" aria-live="polite"></p>
+  </div>
+
   <p class="muted small form-switch">
     No account yet? <a href="{{ url_for('auth.register') }}">Create one</a>.
     <a href="{{ url_for('auth.reset') }}">Forgot your password?</a>
   </p>
 </section>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/passkeys.js') }}" defer></script>
 {% endblock %}

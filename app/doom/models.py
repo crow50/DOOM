@@ -31,6 +31,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     text,
@@ -134,11 +135,18 @@ class User(UUIDMixin, TimestampMixin, db.Model):
     # --- optional profile ---------------------------------------------------
     # All nullable. None of it is required to use the system, because none of
     # it is needed to use the system - data you do not hold cannot leak.
-    # Email in particular is never used for delivery: there is no SMTP and no
-    # password-reset flow (D-12). It exists so an activity trail can name a
-    # person, and nothing else.
+    # Email is normalised lowercase and unique (case-insensitively) when set.
+    # Once verified via a one-time code, it can be used for self-service
+    # password reset when a delivery process is configured (#371).
     display_name: Mapped[str | None] = mapped_column(String(v.DISPLAY_NAME_MAX))
     email: Mapped[str | None] = mapped_column(String(v.EMAIL_MAX))
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    email_verify_code_hash: Mapped[str | None] = mapped_column(String(255))
+    email_verify_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    email_verify_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    email_verify_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
     timezone: Mapped[str | None] = mapped_column(String(v.TIMEZONE_MAX))
 
     # --- second factor (ASVS 5.0.0-6.3.3) -----------------------------------
@@ -173,6 +181,12 @@ class User(UUIDMixin, TimestampMixin, db.Model):
     recovery_codes: Mapped[list["RecoveryCode"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    passkeys: Mapped[list["UserPasskey"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    reset_tokens: Mapped[list["PasswordResetToken"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
     locations: Mapped[list["Location"]] = relationship(
         back_populates="owner", cascade="all, delete-orphan"
@@ -187,7 +201,30 @@ class User(UUIDMixin, TimestampMixin, db.Model):
             name="ck_users_username_length",
         ),
         CheckConstraint("failed_login_count >= 0", name="ck_users_failed_count"),
+        Index(
+            "uq_users_email_lower",
+            text("lower(email)"),
+            unique=True,
+            postgresql_where=text("email IS NOT NULL"),
+        ),
     )
+
+    @property
+    def has_verified_email(self) -> bool:
+        """True when an email address is set and has been verified with a code (#371)."""
+        return bool(self.email and self.email_verified_at is not None)
+
+    @property
+    def has_pending_email_verification(self) -> bool:
+        """True when an unverified email currently has an active verification code."""
+        return bool(
+            self.email
+            and self.email_verified_at is None
+            and self.email_verify_code_hash is not None
+            and self.email_verify_expires_at is not None
+            and self.email_verify_expires_at > utcnow()
+            and self.email_verify_attempts < v.EMAIL_VERIFY_MAX_ATTEMPTS
+        )
 
     @property
     def has_totp(self) -> bool:
@@ -199,6 +236,11 @@ class User(UUIDMixin, TimestampMixin, db.Model):
         """
         stored = bool(self.totp_secret_enc or self._totp_secret_legacy)
         return stored and self.totp_confirmed_at is not None
+
+    @property
+    def has_passkeys(self) -> bool:
+        """True when the account has at least one registered passkey (#372)."""
+        return bool(self.passkeys)
 
     @property
     def totp_secret(self) -> str | None:
@@ -362,6 +404,87 @@ class UserSession(UUIDMixin, db.Model):
                 )
                 return f"{name}{' on ' + platform if platform else ''}"
         return "Unknown device"
+
+
+class PasswordResetToken(UUIDMixin, db.Model):
+    """Single-use, time-bounded token for self-service email password reset (#371).
+
+    Only the SHA-256 hex digest of a 256-bit URL-safe token is stored, matching
+    ``WorkspaceInvite.code_hash``: a database read cannot be turned into a reset link.
+    """
+
+    __tablename__ = "password_reset_tokens"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped["User"] = relationship(back_populates="reset_tokens")
+
+    __table_args__ = (
+        Index("ix_password_reset_tokens_user", "user_id", "created_at"),
+    )
+
+    @property
+    def is_usable(self) -> bool:
+        return self.used_at is None and self.expires_at > utcnow()
+
+
+class UserPasskey(UUIDMixin, db.Model):
+    """A WebAuthn / FIDO2 discoverable passkey bound to one account (#372).
+
+    Stores the raw credential identifier, CBOR-encoded COSE public key, and
+    signature counter for cloned-authenticator detection. Uses ``user.id.bytes``
+    as the opaque WebAuthn user handle so no PII is written to authenticators.
+    """
+
+    __tablename__ = "user_passkeys"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    credential_id: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, unique=True)
+    public_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    sign_count: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default=text("0")
+    )
+    name: Mapped[str] = mapped_column(String(v.PASSKEY_NAME_MAX), nullable=False)
+    transports: Mapped[str | None] = mapped_column(String(120))
+    backup_eligible: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    backup_state: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped["User"] = relationship(back_populates="passkeys")
+
+    __table_args__ = (
+        Index("ix_user_passkeys_user", "user_id"),
+        CheckConstraint(
+            f"char_length(name) BETWEEN 1 AND {v.PASSKEY_NAME_MAX}",
+            name="ck_user_passkeys_name_length",
+        ),
+        CheckConstraint("sign_count >= 0", name="ck_user_passkeys_sign_count"),
+    )
+
+    @property
+    def transport_list(self) -> list[str]:
+        if not self.transports:
+            return []
+        return [t for t in self.transports.split(",") if t in v.PASSKEY_TRANSPORTS]
 
 
 # ---------------------------------------------------------------------------

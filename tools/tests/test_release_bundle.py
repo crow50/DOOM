@@ -31,7 +31,7 @@ def resolved(text):
     with tempfile.TemporaryDirectory() as tmp:
         Path(tmp, "docker-compose.yml").write_text(text)
         env = {"PATH": "/usr/bin:/bin:/usr/local/bin", "PUBLIC_BASE_URL": "https://example.invalid"}
-        out = subprocess.run(["docker", "compose", "--profile", "dev", "--profile", "test", "--profile", "lookup",
+        out = subprocess.run(["docker", "compose", "--profile", "dev", "--profile", "test", "--profile", "lookup", "--profile", "mail",
                               "config", "--format", "json"], cwd=tmp, env=env, capture_output=True, text=True)
         if out.returncode:
             raise unittest.SkipTest("docker compose unavailable here: " + out.stderr[:200])
@@ -47,6 +47,7 @@ class Render(unittest.TestCase):
         self.assertEqual(self.doc["web"]["image"], APP)
         self.assertEqual(self.doc["migrate"]["image"], APP)
         self.assertEqual(self.doc["lookup"]["image"], APP)
+        self.assertEqual(self.doc["mail"]["image"], APP)
         self.assertEqual(self.doc["db"]["image"], DB)
         self.assertEqual(self.doc["clamav"]["image"], CLAMAV)
 
