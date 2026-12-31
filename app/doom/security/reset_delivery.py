@@ -99,12 +99,14 @@ def send_message(
 
     if mode == "spool":
         _deliver_spool(payload, kind=kind)
+        backend = "spool"
     else:
         _deliver_webhook(payload, kind=kind)
+        backend = "webhook"
 
     logger.info(
         "mail_dispatched",
-        extra={"extra_fields": {"kind": kind, "backend": mode}},
+        extra={"extra_fields": {"kind": kind, "backend": backend}},
     )
 
 

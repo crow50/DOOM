@@ -30,8 +30,14 @@ from doom.security import totp
 from doom.security.account_deletion import delete_account
 
 PASSWORD = "a-long-enough-passphrase"
-ORIGIN = "https://test.invalid"
-RP_ID = "test.invalid"
+
+
+def _origin_for(app) -> str:
+    return app.config["WEBAUTHN_ORIGINS"][0]
+
+
+def _rp_id_for(app) -> str:
+    return app.config["WEBAUTHN_RP_ID"]
 
 
 class SoftAuthenticator:
@@ -49,7 +55,7 @@ class SoftAuthenticator:
         self,
         options: dict,
         *,
-        origin: str = ORIGIN,
+        origin: str,
         rp_id: str | None = None,
         uv: bool = True,
         be: bool = True,
@@ -98,7 +104,7 @@ class SoftAuthenticator:
         self,
         options: dict,
         *,
-        origin: str = ORIGIN,
+        origin: str,
         rp_id: str | None = None,
         uv: bool = True,
         be: bool = True,
@@ -108,7 +114,7 @@ class SoftAuthenticator:
         user_handle: bytes | None = None,
     ) -> dict:
         pk = options["publicKey"]
-        effective_rp_id = rp_id or pk.get("rpId") or RP_ID
+        effective_rp_id = rp_id or pk["rpId"]
         client_data = json.dumps(
             {
                 "type": "webauthn.get",
@@ -167,7 +173,7 @@ def _enrol(
         },
     )
     assert begin.status_code == 200, begin.get_json()
-    payload = auth.make_credential(begin.get_json()["options"])
+    payload = auth.make_credential(begin.get_json()["options"], origin=_origin_for(client.application))
     complete = client.post("/account/passkeys/register/complete", json=payload)
     assert complete.status_code == 200, complete.get_json()
     return complete.get_json()
@@ -244,7 +250,7 @@ class TestPasskeyRegistration:
         assert client.post("/account/passkeys/register/complete", json=bad_origin).status_code == 400
 
         # Challenge was popped: replaying a valid response against the same session fails.
-        valid_after_pop = auth.make_credential(begin.get_json()["options"])
+        valid_after_pop = auth.make_credential(begin.get_json()["options"], origin=_origin_for(client.application))
         assert client.post("/account/passkeys/register/complete", json=valid_after_pop).status_code == 400
 
         # UV=0 refused.
@@ -252,7 +258,7 @@ class TestPasskeyRegistration:
             "/account/passkeys/register/begin",
             json={"name": "No UV", "current_password": PASSWORD},
         )
-        no_uv = auth.make_credential(begin2.get_json()["options"], uv=False)
+        no_uv = auth.make_credential(begin2.get_json()["options"], origin=_origin_for(client.application), uv=False)
         assert client.post("/account/passkeys/register/complete", json=no_uv).status_code == 400
 
         # Duplicate credential_id refused.
@@ -261,7 +267,7 @@ class TestPasskeyRegistration:
             "/account/passkeys/register/begin",
             json={"name": "Duplicate", "current_password": PASSWORD},
         )
-        dup_payload = auth.make_credential(begin3.get_json()["options"])
+        dup_payload = auth.make_credential(begin3.get_json()["options"], origin=_origin_for(client.application))
         assert client.post("/account/passkeys/register/complete", json=dup_payload).status_code == 409
 
 
@@ -283,7 +289,7 @@ class TestPasskeySignIn:
         # Empty allowCredentials: zero username enumeration.
         assert "allowCredentials" not in opts["publicKey"] or not opts["publicKey"]["allowCredentials"]
 
-        assertion = auth.get_assertion(opts, counter=0, user_handle=alice.id.bytes)
+        assertion = auth.get_assertion(opts, origin=_origin_for(app), counter=0, user_handle=alice.id.bytes)
         done = fresh.post("/login/passkey/complete", json=assertion)
         assert done.status_code == 200
         assert done.get_json()["redirect"] == "/items/"
@@ -302,7 +308,7 @@ class TestPasskeySignIn:
 
         fresh = app.test_client()
         begin = fresh.post("/login/passkey/begin", json={"next": "https://evil.invalid/phish"})
-        assertion = auth.get_assertion(begin.get_json()["options"])
+        assertion = auth.get_assertion(begin.get_json()["options"], origin=_origin_for(app))
         done = fresh.post("/login/passkey/complete", json=assertion)
         assert done.status_code == 200
         assert done.get_json()["redirect"] == "/"
@@ -317,7 +323,7 @@ class TestPasskeySignIn:
         begin = fresh.post("/login/passkey/begin", json={})
         ok = fresh.post(
             "/login/passkey/complete",
-            json=auth.get_assertion(begin.get_json()["options"], counter=6),
+            json=auth.get_assertion(begin.get_json()["options"], origin=_origin_for(app), counter=6),
         )
         assert ok.status_code == 200
         db.session.expire_all()
@@ -329,7 +335,7 @@ class TestPasskeySignIn:
             b = c.post("/login/passkey/begin", json={})
             res = c.post(
                 "/login/passkey/complete",
-                json=auth.get_assertion(b.get_json()["options"], counter=bad_count),
+                json=auth.get_assertion(b.get_json()["options"], origin=_origin_for(app), counter=bad_count),
             )
             assert res.status_code == 401
         assert AuditLog.query.filter_by(action="passkey_clone_suspected", object_id=str(alice.id)).count() == 2
@@ -340,6 +346,7 @@ class TestPasskeySignIn:
         _enrol(client, auth)
 
         def attempt(**kwargs):
+            kwargs.setdefault("origin", _origin_for(app))
             c = app.test_client()
             b = c.post("/login/passkey/begin", json={})
             return c.post("/login/passkey/complete", json=auth.get_assertion(b.get_json()["options"], **kwargs))
